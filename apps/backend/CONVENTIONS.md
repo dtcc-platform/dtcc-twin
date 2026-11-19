@@ -27,6 +27,11 @@
 - Stored timestamps are written and compared with the database clock (``sql`now()` ``), not `new Date()`.
 - No TypeScript `enum` (lint): use a zod enum from contracts.
 
+### Migrations
+
+- A migration merged into `develop` is final: never edit or delete it. A later change gets a migration of its own.
+- Until then, a branch's own migrations are drafts. Each commit carries the migration for its table changes, so `pnpm check` passes. Before the merge request, delete the branch's own migrations and run `pnpm db:generate` once, so the merge request adds a single migration.
+
 ### Errors
 
 - Don't catch database errors; the exception filter already maps them to 409 and 503.
