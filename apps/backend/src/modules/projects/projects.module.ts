@@ -1,7 +1,11 @@
 import { Module } from "@nestjs/common";
+import { JobsModule } from "../jobs/jobs.module.js";
 import { AreasController } from "./areas/areas.controller.js";
 import { AreasRepository } from "./areas/areas.repository.js";
 import { AreasService } from "./areas/areas.service.js";
+import { LayersController } from "./layers/layers.controller.js";
+import { LayersRepository } from "./layers/layers.repository.js";
+import { LayersService } from "./layers/layers.service.js";
 import { ProjectsController } from "./projects.controller.js";
 import { ProjectsRepository } from "./projects.repository.js";
 import { ProjectsService } from "./projects.service.js";
@@ -10,7 +14,17 @@ import { VersionsRepository } from "./versions/versions.repository.js";
 import { VersionsService } from "./versions/versions.service.js";
 
 @Module({
-  controllers: [ProjectsController, VersionsController, AreasController],
-  providers: [ProjectsService, ProjectsRepository, VersionsService, VersionsRepository, AreasService, AreasRepository],
+  imports: [JobsModule],
+  controllers: [ProjectsController, VersionsController, AreasController, LayersController],
+  providers: [
+    ProjectsService,
+    ProjectsRepository,
+    VersionsService,
+    VersionsRepository,
+    AreasService,
+    AreasRepository,
+    LayersService,
+    LayersRepository,
+  ],
 })
 export class ProjectsModule {}

@@ -58,6 +58,11 @@ export class JobsService {
     return this.refresh(job);
   }
 
+  /** Whether the user has the job, without asking the engine about it as `get` does. */
+  async exists(userId: string, id: string): Promise<boolean> {
+    return (await this.repository.findById(userId, id)) !== undefined;
+  }
+
   /** The completed job's package, from storage: the engine deletes its own copy after 30 days. */
   async package(userId: string, id: string): Promise<JobFile> {
     const job = await this.completed(userId, id);
