@@ -65,6 +65,12 @@ describe("Areas (e2e)", () => {
     return areaPageSchema.parse((await agent.get(`/api/versions/${versionId}/areas`).expect(200)).body).items;
   }
 
+  async function onlyArea(agent: Agent, versionId: string): Promise<Area> {
+    const [area] = await areas(agent, versionId);
+    if (!area) throw new Error("The version has no area");
+    return area;
+  }
+
   // Moves every row a minute into the past, so the next edit is later even within the same millisecond.
   async function backdate(): Promise<void> {
     for (const table of ["projects", "versions", "areas"]) {
@@ -183,6 +189,90 @@ describe("Areas (e2e)", () => {
       expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
       expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
       expect(await areas(grace, graces.id)).toEqual([]);
+      expect(await editedAt(grace, graces)).toEqual(before);
+    });
+  });
+
+  describe("PATCH /api/areas/:id", () => {
+    it("renames or hides the area, and marks its version and project edited", async () => {
+      const version = await newVersion(ada);
+      await createArea(ada, version.id, { name: "Old town", box });
+      await backdate();
+      const area = await onlyArea(ada, version.id);
+      const before = await editedAt(ada, version);
+
+      const response = await ada
+        .patch(`/api/areas/${area.id}`)
+        .send({ name: "  Harbour  ", visible: false })
+        .expect(200);
+
+      const changed = areaSchema.parse(response.body);
+      expect(changed).toMatchObject({ id: area.id, name: "Harbour", box, visible: false, createdAt: area.createdAt });
+      expect(Date.parse(changed.updatedAt)).toBeGreaterThan(Date.parse(area.updatedAt));
+      expectEditedSince(before, await editedAt(ada, version));
+    });
+
+    it("changes nothing for an empty body", async () => {
+      const version = await newVersion(ada);
+      const area = await createArea(ada, version.id);
+      const before = await editedAt(ada, version);
+
+      const response = await ada.patch(`/api/areas/${area.id}`).send({}).expect(200);
+
+      expect(areaSchema.parse(response.body)).toEqual(area);
+      expect(await editedAt(ada, version)).toEqual(before);
+    });
+
+    it("rejects a new box, since an area's box is fixed once drawn", async () => {
+      const version = await newVersion(ada);
+      const area = await createArea(ada, version.id);
+
+      const response = await ada
+        .patch(`/api/areas/${area.id}`)
+        .send({ box: { ...box, west: 11.9 } })
+        .expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.errors?.[0]?.message).toContain("box");
+      expect(await areas(ada, version.id)).toEqual([area]);
+    });
+
+    it("answers NOT_FOUND for another user's area, as for one that does not exist, and leaves it", async () => {
+      const graces = await newVersion(grace);
+      const area = await createArea(grace, graces.id);
+      const before = await editedAt(grace, graces);
+
+      await ada.patch(`/api/areas/${area.id}`).send({ visible: false }).expect(404);
+      await ada.patch(`/api/areas/${missingId}`).send({ visible: false }).expect(404);
+
+      expect(await areas(grace, graces.id)).toEqual([area]);
+      expect(await editedAt(grace, graces)).toEqual(before);
+    });
+  });
+
+  describe("DELETE /api/areas/:id", () => {
+    it("deletes the area and marks its version and project edited", async () => {
+      const version = await newVersion(ada);
+      const area = await createArea(ada, version.id);
+      await backdate();
+      const before = await editedAt(ada, version);
+
+      await ada.delete(`/api/areas/${area.id}`).expect(204);
+
+      expect(await areas(ada, version.id)).toEqual([]);
+      expectEditedSince(before, await editedAt(ada, version));
+    });
+
+    it("answers NOT_FOUND for another user's area, as for one that does not exist, and leaves it", async () => {
+      const graces = await newVersion(grace);
+      const area = await createArea(grace, graces.id);
+      const before = await editedAt(grace, graces);
+
+      const other = await ada.delete(`/api/areas/${area.id}`).expect(404);
+      const missing = await ada.delete(`/api/areas/${missingId}`).expect(404);
+
+      expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+      expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
+      expect(await areas(grace, graces.id)).toEqual([area]);
       expect(await editedAt(grace, graces)).toEqual(before);
     });
   });

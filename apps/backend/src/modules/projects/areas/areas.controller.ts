@@ -1,15 +1,17 @@
-import { Body, Controller, Get, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from "@nestjs/common";
 import {
   areaPageSchema,
   areaSchema,
   createAreaBodySchema,
   idParamsSchema,
   offsetPaginationQuerySchema,
+  updateAreaBodySchema,
   type Area,
   type AreaPage,
   type CreateAreaBody,
   type IdParams,
   type OffsetPaginationQuery,
+  type UpdateAreaBody,
 } from "@repo/contracts";
 import { CurrentUser, Roles, type AuthUser } from "../../../common/decorators/auth.decorators.js";
 import { Serialize } from "../../../common/decorators/serialize.decorator.js";
@@ -39,5 +41,21 @@ export class AreasController {
     @Body({ schema: createAreaBodySchema }) body: CreateAreaBody,
   ): Promise<Area> {
     return this.areas.create(user.userId, versionId, body);
+  }
+
+  @Patch("areas/:id")
+  @Serialize(areaSchema)
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param({ schema: idParamsSchema }) { id }: IdParams,
+    @Body({ schema: updateAreaBodySchema }) body: UpdateAreaBody,
+  ): Promise<Area> {
+    return this.areas.update(user.userId, id, body);
+  }
+
+  @Delete("areas/:id")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(@CurrentUser() user: AuthUser, @Param({ schema: idParamsSchema }) { id }: IdParams): Promise<void> {
+    return this.areas.remove(user.userId, id);
   }
 }
