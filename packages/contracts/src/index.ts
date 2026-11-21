@@ -99,6 +99,16 @@ export {
   type UpdateAreaBody,
 } from "./projects/areas.js";
 export {
+  createLayerBodySchema,
+  layerPageSchema,
+  layerSchema,
+  updateLayerBodySchema,
+  type CreateLayerBody,
+  type Layer,
+  type LayerPage,
+  type UpdateLayerBody,
+} from "./projects/layers.js";
+export {
   createProjectBodySchema,
   projectPageSchema,
   projectSchema,
