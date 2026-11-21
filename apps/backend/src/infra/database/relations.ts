@@ -4,6 +4,7 @@ import { items } from "../../modules/items/items.table.js";
 import { jobs } from "../../modules/jobs/jobs.table.js";
 import { apiKeys } from "../../modules/keys/keys.table.js";
 import { areas } from "../../modules/projects/areas/areas.table.js";
+import { layers } from "../../modules/projects/layers/layers.table.js";
 import { projects } from "../../modules/projects/projects.table.js";
 import { versions } from "../../modules/projects/versions/versions.table.js";
 import { savedAreas } from "../../modules/saved-areas/saved-areas.table.js";
@@ -12,7 +13,7 @@ import { users } from "../../modules/users/users.table.js";
 
 // Add every new table here, even one without relations, or `db.query.<table>` won't exist.
 export const relations = defineRelations(
-  { users, settings, items, sessions, jobs, apiKeys, savedAreas, projects, versions, areas },
+  { users, settings, items, sessions, jobs, apiKeys, savedAreas, projects, versions, areas, layers },
   (r) => ({
     users: {
       settings: r.one.settings({ from: r.users.id, to: r.settings.userId }),
@@ -34,6 +35,7 @@ export const relations = defineRelations(
     },
     jobs: {
       user: r.one.users({ from: r.jobs.userId, to: r.users.id, optional: false }),
+      layers: r.many.layers(),
     },
     apiKeys: {
       user: r.one.users({ from: r.apiKeys.userId, to: r.users.id, optional: false }),
@@ -51,6 +53,11 @@ export const relations = defineRelations(
     },
     areas: {
       version: r.one.versions({ from: r.areas.versionId, to: r.versions.id, optional: false }),
+      layers: r.many.layers(),
+    },
+    layers: {
+      area: r.one.areas({ from: r.layers.areaId, to: r.areas.id, optional: false }),
+      job: r.one.jobs({ from: r.layers.jobId, to: r.jobs.id, optional: false }),
     },
   }),
 );
