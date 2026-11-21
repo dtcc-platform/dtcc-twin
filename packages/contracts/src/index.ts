@@ -89,6 +89,16 @@ export {
   type UserKeyParams,
 } from "./keys/keys.js";
 export {
+  areaPageSchema,
+  areaSchema,
+  createAreaBodySchema,
+  updateAreaBodySchema,
+  type Area,
+  type AreaPage,
+  type CreateAreaBody,
+  type UpdateAreaBody,
+} from "./projects/areas.js";
+export {
   createProjectBodySchema,
   projectPageSchema,
   projectSchema,
