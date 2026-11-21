@@ -1,0 +1,104 @@
+import { Injectable } from "@nestjs/common";
+import { InjectDrizzle } from "@nestjs/drizzle";
+import type { UpdateVersionBody, Version } from "@repo/contracts";
+import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
+import type { Database, Transaction } from "../../../infra/database/database.js";
+import { defaultName } from "../default-name.js";
+import { touchProject } from "../projects.repository.js";
+import { projects } from "../projects.table.js";
+import { versions } from "./versions.table.js";
+
+@Injectable()
+export class VersionsRepository {
+  constructor(@InjectDrizzle() private readonly db: Database) {}
+
+  /** Undefined when the project isn't the user's. */
+  async findPage(
+    userId: string,
+    projectId: string,
+    limit: number,
+    offset: number,
+  ): Promise<{ items: Version[]; total: number } | undefined> {
+    const project = await this.db.$count(projects, and(eq(projects.userId, userId), eq(projects.id, projectId)));
+    if (project === 0) return undefined;
+    const inProject = eq(versions.projectId, projectId);
+    const [rows, total] = await Promise.all([
+      this.db
+        .select()
+        .from(versions)
+        .where(inProject)
+        .orderBy(asc(versions.createdAt), asc(versions.id))
+        .limit(limit)
+        .offset(offset),
+      this.db.$count(versions, inProject),
+    ]);
+    return { items: rows.map(toVersion), total };
+  }
+
+  async findById(userId: string, id: string): Promise<Version | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(versions)
+      .where(and(eq(versions.id, id), this.inUsersProject(userId)));
+    return row && toVersion(row);
+  }
+
+  /** Undefined when the project isn't the user's. Without a name, the version gets the project's next default one. */
+  async insert(userId: string, projectId: string, name: string | undefined): Promise<Version | undefined> {
+    return this.db.transaction(async (tx) => {
+      if (!(await touchProject(tx, userId, projectId))) return undefined;
+      const versionName = name ?? defaultName("Version", await namesIn(tx, projectId));
+      const [row] = await tx.insert(versions).values({ projectId, name: versionName }).returning();
+      if (!row) throw new Error("INSERT … RETURNING returned no row");
+      return toVersion(row);
+    });
+  }
+
+  async update(userId: string, id: string, changes: UpdateVersionBody): Promise<Version | undefined> {
+    if (Object.keys(changes).length === 0) return this.findById(userId, id);
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(versions)
+        .set(changes)
+        .where(and(eq(versions.id, id), this.inUsersProject(userId)))
+        .returning();
+      if (!row) return undefined;
+      await touchProject(tx, userId, row.projectId);
+      return toVersion(row);
+    });
+  }
+
+  async delete(userId: string, id: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .delete(versions)
+        .where(and(eq(versions.id, id), this.inUsersProject(userId)))
+        .returning({ projectId: versions.projectId });
+      if (!row) return false;
+      await touchProject(tx, userId, row.projectId);
+      return true;
+    });
+  }
+
+  private inUsersProject(userId: string): SQL {
+    return inArray(
+      versions.projectId,
+      this.db.select({ id: projects.id }).from(projects).where(eq(projects.userId, userId)),
+    );
+  }
+}
+
+async function namesIn(tx: Transaction, projectId: string): Promise<string[]> {
+  const rows = await tx.select({ name: versions.name }).from(versions).where(eq(versions.projectId, projectId));
+  return rows.map((row) => row.name);
+}
+
+function toVersion(row: typeof versions.$inferSelect): Version {
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    name: row.name,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
