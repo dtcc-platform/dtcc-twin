@@ -2,7 +2,7 @@ import { setWorkerUrl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { useState, type ReactNode } from "react";
-import { Map, NavigationControl, type MapProps } from "react-map-gl/maplibre";
+import { Map, type MapProps } from "react-map-gl/maplibre";
 import { api, apiBaseUrl } from "@/api/client/api-client";
 import { isApiUrl } from "@/api/client/api-url";
 import { HidePointsOfInterest } from "./hide-points-of-interest";
@@ -41,7 +41,6 @@ export function MapView({ children }: { children?: ReactNode }) {
         setLoaded(true);
       }}
     >
-      <NavigationControl position="bottom-right" />
       <HidePointsOfInterest />
       {loaded && children}
     </Map>

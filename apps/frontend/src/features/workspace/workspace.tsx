@@ -15,6 +15,7 @@ import { ResultLayers } from "@/features/layers/map/result-layers";
 import { LayersPanel } from "@/features/layers/panel/layers-panel";
 import { SavedAreasPanel } from "@/features/saved-areas/saved-areas-panel";
 import { HintBar } from "@/features/workspace/hint-bar/hint-bar";
+import { MapControls } from "@/features/workspace/map-controls/map-controls";
 import { MapView } from "@/features/workspace/map/map-view";
 import { Toolbar } from "@/features/workspace/toolbar/toolbar";
 import { TopBar } from "@/features/workspace/top-bar/top-bar";
@@ -89,6 +90,7 @@ export function Workspace() {
               </div>
             )}
             <HintBar />
+            <MapControls />
           </LayersStoreContext>
         </AreaStoreContext>
       </WorkspaceStoreContext>
