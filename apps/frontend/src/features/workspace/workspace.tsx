@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { MapProvider } from "react-map-gl/maplibre";
 import { useStore } from "zustand";
 import { authQueries } from "@/api/auth";
-import { FloatingCard } from "@/components/common/floating-card";
 import { Button } from "@/components/ui/button";
 import { AreaDraw } from "@/features/area/box/area-draw";
 import { AreaSizeLabel } from "@/features/area/box/area-size-label";
@@ -14,7 +13,6 @@ import { DatasetsPanel } from "@/features/datasets/datasets-panel";
 import { DownloadsPanel } from "@/features/jobs/downloads-panel";
 import { LayersStoreContext, createLayersStore } from "@/features/layers/layers-store";
 import { ResultLayers } from "@/features/layers/map/result-layers";
-import { SavedAreasPanel } from "@/features/saved-areas/saved-areas-panel";
 import { HintBar } from "@/features/workspace/hint-bar/hint-bar";
 import { MapControls } from "@/features/workspace/map-controls/map-controls";
 import { MapView } from "@/features/workspace/map/map-view";
@@ -92,11 +90,8 @@ export function Workspace() {
                   "absolute top-17 right-16 bottom-3 z-10 animate-in duration-200 fade-in slide-in-from-right-2",
                 )}
               >
-                {right === "bookmarks" && <SavedAreasPanel onClose={closeRight} />}
                 {right === "datasets" && <DatasetsPanel kind="datasets" onClose={closeRight} />}
-                {right === "simulations" && <DatasetsPanel kind="simulations" onClose={closeRight} />}
                 {right === "downloads" && <DownloadsPanel onClose={closeRight} />}
-                {right === "upload" && <FloatingCard title="Upload" onClose={closeRight} />}
               </div>
             )}
             <PanelButtons />
