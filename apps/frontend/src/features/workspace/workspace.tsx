@@ -17,6 +17,7 @@ import { SavedAreasPanel } from "@/features/saved-areas/saved-areas-panel";
 import { HintBar } from "@/features/workspace/hint-bar/hint-bar";
 import { MapControls } from "@/features/workspace/map-controls/map-controls";
 import { MapView } from "@/features/workspace/map/map-view";
+import { PanelButtons } from "@/features/workspace/panel-buttons/panel-buttons";
 import { Toolbar } from "@/features/workspace/toolbar/toolbar";
 import { TopBar } from "@/features/workspace/top-bar/top-bar";
 import { cn } from "@/lib/utils";
@@ -79,7 +80,7 @@ export function Workspace() {
                 key={right}
                 className={cn(
                   column,
-                  "absolute top-17 right-3 bottom-3 z-10 animate-in duration-200 fade-in slide-in-from-right-2",
+                  "absolute top-17 right-16 bottom-3 z-10 animate-in duration-200 fade-in slide-in-from-right-2",
                 )}
               >
                 {right === "bookmarks" && <SavedAreasPanel onClose={closeRight} />}
@@ -89,6 +90,7 @@ export function Workspace() {
                 {right === "upload" && <FloatingCard title="Upload" onClose={closeRight} />}
               </div>
             )}
+            <PanelButtons />
             <HintBar />
             <MapControls />
           </LayersStoreContext>
