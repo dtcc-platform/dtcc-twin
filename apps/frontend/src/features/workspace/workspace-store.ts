@@ -4,17 +4,18 @@ import { createStore, useStore } from "zustand";
 /** What the panel column on the right of the map can show; one at a time. */
 export type RightContent = "bookmarks" | "datasets" | "simulations" | "downloads" | "upload";
 
-/** What the panel column beside the toolbar can show; one at a time. */
-export type LeftContent = "layers" | "bounds";
-
 type WorkspaceState = {
   right: RightContent | null;
-  left: LeftContent | null;
+  panelOpen: boolean;
+  /** The bounds inspector, beside the Workspace panel. */
+  boundsOpen: boolean;
   actions: {
     setRight: (content: RightContent) => void;
     closeRight: () => void;
-    setLeft: (content: LeftContent) => void;
-    closeLeft: () => void;
+    openPanel: () => void;
+    closePanel: () => void;
+    openBounds: () => void;
+    closeBounds: () => void;
   };
 };
 
@@ -23,12 +24,15 @@ export type WorkspaceStore = ReturnType<typeof createWorkspaceStore>;
 export function createWorkspaceStore() {
   return createStore<WorkspaceState>()((set) => ({
     right: null,
-    left: null,
+    panelOpen: true,
+    boundsOpen: false,
     actions: {
       setRight: (content) => set({ right: content }),
       closeRight: () => set({ right: null }),
-      setLeft: (content) => set({ left: content }),
-      closeLeft: () => set({ left: null }),
+      openPanel: () => set({ panelOpen: true }),
+      closePanel: () => set({ panelOpen: false }),
+      openBounds: () => set({ boundsOpen: true }),
+      closeBounds: () => set({ boundsOpen: false }),
     },
   }));
 }

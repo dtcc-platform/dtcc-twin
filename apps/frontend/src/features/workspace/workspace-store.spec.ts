@@ -2,11 +2,29 @@ import { describe, expect, it } from "vitest";
 import { createWorkspaceStore } from "./workspace-store.ts";
 
 describe("createWorkspaceStore", () => {
-  it("starts with both panel columns empty", () => {
+  it("starts with the Workspace panel open, the right column empty and the bounds inspector closed", () => {
     const store = createWorkspaceStore();
 
+    expect(store.getState().panelOpen).toBe(true);
     expect(store.getState().right).toBeNull();
-    expect(store.getState().left).toBeNull();
+    expect(store.getState().boundsOpen).toBe(false);
+  });
+
+  it("closes and opens the Workspace panel without touching the rest", () => {
+    const store = createWorkspaceStore();
+    const { setRight, openBounds, closePanel, openPanel } = store.getState().actions;
+
+    setRight("datasets");
+    openBounds();
+    closePanel();
+
+    expect(store.getState().panelOpen).toBe(false);
+    expect(store.getState().right).toBe("datasets");
+    expect(store.getState().boundsOpen).toBe(true);
+
+    openPanel();
+
+    expect(store.getState().panelOpen).toBe(true);
   });
 
   it("shows content on the right and replaces whatever was there", () => {
@@ -19,44 +37,31 @@ describe("createWorkspaceStore", () => {
     expect(store.getState().right).toBe("downloads");
   });
 
-  it("closes the right column without touching the left", () => {
+  it("closes the right column without touching the bounds inspector", () => {
     const store = createWorkspaceStore();
-    const { setRight, closeRight, setLeft } = store.getState().actions;
+    const { setRight, closeRight, openBounds } = store.getState().actions;
 
-    setLeft("layers");
-    setRight("bookmarks");
+    openBounds();
+    setRight("datasets");
     closeRight();
 
     expect(store.getState().right).toBeNull();
-    expect(store.getState().left).toBe("layers");
+    expect(store.getState().boundsOpen).toBe(true);
   });
 
-  it("opens and closes the left column without touching the right", () => {
+  it("opens and closes the bounds inspector without touching the right column", () => {
     const store = createWorkspaceStore();
-    const { setRight, setLeft, closeLeft } = store.getState().actions;
+    const { setRight, openBounds, closeBounds } = store.getState().actions;
 
     setRight("datasets");
-    setLeft("layers");
+    openBounds();
 
-    expect(store.getState().left).toBe("layers");
+    expect(store.getState().boundsOpen).toBe(true);
     expect(store.getState().right).toBe("datasets");
 
-    closeLeft();
+    closeBounds();
 
-    expect(store.getState().left).toBeNull();
+    expect(store.getState().boundsOpen).toBe(false);
     expect(store.getState().right).toBe("datasets");
-  });
-
-  it("empties both columns when each is closed", () => {
-    const store = createWorkspaceStore();
-    const { setRight, closeRight, setLeft, closeLeft } = store.getState().actions;
-
-    setRight("upload");
-    setLeft("layers");
-    closeRight();
-    closeLeft();
-
-    expect(store.getState().right).toBeNull();
-    expect(store.getState().left).toBeNull();
   });
 });

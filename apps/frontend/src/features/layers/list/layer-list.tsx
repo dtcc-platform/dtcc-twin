@@ -1,30 +1,29 @@
 import { useQuery } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
 import { jobQueries } from "@/api/jobs";
-import { FloatingCard } from "@/components/common/floating-card";
 import { Button } from "@/components/ui/button";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerStatus } from "./layer-status.ts";
 import { useLayersStore, type ResultLayer } from "../layers-store.ts";
 
 /** The results on the map, newest first, each with its job's status. */
-export function LayersPanel({ onClose }: { onClose: () => void }) {
+export function LayerList() {
   const layers = useLayersStore((state) => state.layers);
 
+  if (layers.length === 0) {
+    return (
+      <p className="px-1 text-sm text-muted-foreground">
+        Nothing on the map yet. Run a Dataset with Add to area, and its result shows up here.
+      </p>
+    );
+  }
+
   return (
-    <FloatingCard title="Layers" onClose={onClose}>
-      {layers.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          Nothing on the map yet. Run a Dataset with Add to area, and its result shows up here.
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {layers.toReversed().map((layer) => (
-            <LayerItem key={layer.jobId} layer={layer} />
-          ))}
-        </ul>
-      )}
-    </FloatingCard>
+    <ul className="flex flex-col gap-2">
+      {layers.toReversed().map((layer) => (
+        <LayerItem key={layer.jobId} layer={layer} />
+      ))}
+    </ul>
   );
 }
 
