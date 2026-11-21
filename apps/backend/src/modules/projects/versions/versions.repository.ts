@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
 import type { UpdateVersionBody, Version } from "@repo/contracts";
-import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { Database, Transaction } from "../../../infra/database/database.js";
 import { defaultName } from "../default-name.js";
 import { touchProject } from "../projects.repository.js";
@@ -39,7 +39,7 @@ export class VersionsRepository {
     const [row] = await this.db
       .select()
       .from(versions)
-      .where(and(eq(versions.id, id), this.inUsersProject(userId)));
+      .where(and(eq(versions.id, id), versionOwnedBy(this.db, userId)));
     return row && toVersion(row);
   }
 
@@ -60,7 +60,7 @@ export class VersionsRepository {
       const [row] = await tx
         .update(versions)
         .set(changes)
-        .where(and(eq(versions.id, id), this.inUsersProject(userId)))
+        .where(and(eq(versions.id, id), versionOwnedBy(tx, userId)))
         .returning();
       if (!row) return undefined;
       await touchProject(tx, userId, row.projectId);
@@ -72,20 +72,29 @@ export class VersionsRepository {
     return this.db.transaction(async (tx) => {
       const [row] = await tx
         .delete(versions)
-        .where(and(eq(versions.id, id), this.inUsersProject(userId)))
+        .where(and(eq(versions.id, id), versionOwnedBy(tx, userId)))
         .returning({ projectId: versions.projectId });
       if (!row) return false;
       await touchProject(tx, userId, row.projectId);
       return true;
     });
   }
+}
 
-  private inUsersProject(userId: string): SQL {
-    return inArray(
-      versions.projectId,
-      this.db.select({ id: projects.id }).from(projects).where(eq(projects.userId, userId)),
-    );
-  }
+/** Versions in the user's projects. */
+export function versionOwnedBy(db: Database | Transaction, userId: string): SQL {
+  return inArray(versions.projectId, db.select({ id: projects.id }).from(projects).where(eq(projects.userId, userId)));
+}
+
+/** Marks the version and its project as edited now, for a change to anything in it. False when it isn't the user's. */
+export async function touchVersion(tx: Transaction, userId: string, id: string): Promise<boolean> {
+  const [row] = await tx
+    .update(versions)
+    .set({ updatedAt: sql`now()` })
+    .where(and(eq(versions.id, id), versionOwnedBy(tx, userId)))
+    .returning({ projectId: versions.projectId });
+  if (!row) return false;
+  return touchProject(tx, userId, row.projectId);
 }
 
 async function namesIn(tx: Transaction, projectId: string): Promise<string[]> {

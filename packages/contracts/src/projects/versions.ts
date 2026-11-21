@@ -6,6 +6,7 @@ export const versionSchema = z.object({
   projectId: z.uuid(),
   name: z.string(),
   createdAt: z.iso.datetime(),
+  /** Also moves when anything in the version changes, so it's when the version was last edited. */
   updatedAt: z.iso.datetime(),
 });
 export type Version = z.infer<typeof versionSchema>;
