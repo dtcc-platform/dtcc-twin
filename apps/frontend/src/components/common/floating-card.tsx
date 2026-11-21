@@ -18,7 +18,7 @@ export function FloatingCard({ title, onClose, onBack, children, className }: Fl
     <Collapsible
       defaultOpen
       render={<section aria-label={title} />}
-      className={cn("flex max-h-full min-h-0 flex-col rounded-3xl border bg-card shadow-md", className)}
+      className={cn("flex max-h-full min-h-0 flex-col rounded-xl border bg-card shadow-md", className)}
     >
       <header className={cn("flex items-center gap-1 py-2 pr-2", onBack ? "pl-2" : "pl-4")}>
         {onBack && (
