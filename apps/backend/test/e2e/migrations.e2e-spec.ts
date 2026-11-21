@@ -26,7 +26,8 @@ describe("Migrations (e2e)", () => {
     databaseUrl = url.toString();
   });
 
-  it("bring an empty database to the schema of the *.table.ts files", async () => {
+  // Push runs drizzle-kit in a child process, which can outlast Vitest's default 5 seconds while the other files run.
+  it("bring an empty database to the schema of the *.table.ts files", { timeout: 30_000 }, async () => {
     await migrateDatabase(databaseUrl);
 
     // A table changed without a new migration makes push find something to do.
