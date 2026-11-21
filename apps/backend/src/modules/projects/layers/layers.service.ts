@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import type { CreateLayerBody, Layer, LayerPage, OffsetPaginationQuery } from "@repo/contracts";
+import type { CreateLayerBody, Layer, LayerPage, OffsetPaginationQuery, UpdateLayerBody } from "@repo/contracts";
 import { JobsService } from "../../jobs/jobs.service.js";
 import { LayersRepository } from "./layers.repository.js";
 
@@ -23,5 +23,16 @@ export class LayersService {
     const layer = await this.repository.insert(userId, areaId, body);
     if (!layer) throw new NotFoundException(`Area ${areaId} not found`);
     return layer;
+  }
+
+  async update(userId: string, id: string, changes: UpdateLayerBody): Promise<Layer> {
+    const layer = await this.repository.update(userId, id, changes);
+    if (!layer) throw new NotFoundException(`Layer ${id} not found`);
+    return layer;
+  }
+
+  async remove(userId: string, id: string): Promise<void> {
+    const deleted = await this.repository.delete(userId, id);
+    if (!deleted) throw new NotFoundException(`Layer ${id} not found`);
   }
 }

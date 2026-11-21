@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
-import type { CreateLayerBody, Layer } from "@repo/contracts";
-import { and, asc, eq } from "drizzle-orm";
+import type { CreateLayerBody, Layer, UpdateLayerBody } from "@repo/contracts";
+import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
 import type { Database, Transaction } from "../../../infra/database/database.js";
 import { areaOwnedBy } from "../areas/areas.repository.js";
 import { areas } from "../areas/areas.table.js";
@@ -35,6 +35,14 @@ export class LayersRepository {
     return { items: rows.map(toLayer), total };
   }
 
+  async findById(userId: string, id: string): Promise<Layer | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(layers)
+      .where(and(eq(layers.id, id), layerOwnedBy(this.db, userId)));
+    return row && toLayer(row);
+  }
+
   /** Undefined when the area isn't the user's. */
   async insert(userId: string, areaId: string, values: CreateLayerBody): Promise<Layer | undefined> {
     return this.db.transaction(async (tx) => {
@@ -47,6 +55,36 @@ export class LayersRepository {
       return toLayer(row);
     });
   }
+
+  async update(userId: string, id: string, changes: UpdateLayerBody): Promise<Layer | undefined> {
+    if (Object.keys(changes).length === 0) return this.findById(userId, id);
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(layers)
+        .set(changes)
+        .where(and(eq(layers.id, id), layerOwnedBy(tx, userId)))
+        .returning();
+      if (!row) return undefined;
+      await touchAreaVersion(tx, userId, row.areaId);
+      return toLayer(row);
+    });
+  }
+
+  async delete(userId: string, id: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .delete(layers)
+        .where(and(eq(layers.id, id), layerOwnedBy(tx, userId)))
+        .returning({ areaId: layers.areaId });
+      if (!row) return false;
+      await touchAreaVersion(tx, userId, row.areaId);
+      return true;
+    });
+  }
+}
+
+function layerOwnedBy(db: Database | Transaction, userId: string): SQL {
+  return inArray(layers.areaId, db.select({ id: areas.id }).from(areas).where(areaOwnedBy(db, userId)));
 }
 
 async function touchAreaVersion(tx: Transaction, userId: string, areaId: string): Promise<boolean> {

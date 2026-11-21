@@ -81,6 +81,12 @@ describe("Layers (e2e)", () => {
     return layerPageSchema.parse((await agent.get(`/api/areas/${areaId}/layers`).expect(200)).body).items;
   }
 
+  async function onlyLayer(agent: Agent, areaId: string): Promise<Layer> {
+    const [layer] = await layers(agent, areaId);
+    if (!layer) throw new Error("The area has no layer");
+    return layer;
+  }
+
   // Moves every row a minute into the past, so the next edit is later even within the same millisecond.
   async function backdate(): Promise<void> {
     for (const table of ["projects", "versions", "areas", "layers"]) {
@@ -209,6 +215,87 @@ describe("Layers (e2e)", () => {
       expect(errorResponseSchema.parse(missing.body).error.message).toContain("Job");
       expect(await layers(ada, area.id)).toEqual([]);
       expect(await editedAt(ada, version)).toEqual(before);
+    });
+  });
+
+  describe("PATCH /api/layers/:id", () => {
+    it("renames, hides or fades the layer, and marks its version and project edited", async () => {
+      const { version, area } = await newArea(ada);
+      await createLayer(ada, area.id, await createJob("ada@example.com"));
+      await backdate();
+      const layer = await onlyLayer(ada, area.id);
+      const before = await editedAt(ada, version);
+
+      const response = await ada
+        .patch(`/api/layers/${layer.id}`)
+        .send({ name: "  Heat  ", visible: false, opacity: 0.5 })
+        .expect(200);
+
+      const changed = layerSchema.parse(response.body);
+      expect(changed).toMatchObject({ id: layer.id, name: "Heat", visible: false, opacity: 0.5 });
+      expect(Date.parse(changed.updatedAt)).toBeGreaterThan(Date.parse(layer.updatedAt));
+      expectEditedSince(before, await editedAt(ada, version));
+    });
+
+    it("changes nothing for an empty body", async () => {
+      const { version, area } = await newArea(ada);
+      const layer = await createLayer(ada, area.id, await createJob("ada@example.com"));
+      const before = await editedAt(ada, version);
+
+      const response = await ada.patch(`/api/layers/${layer.id}`).send({}).expect(200);
+
+      expect(layerSchema.parse(response.body)).toEqual(layer);
+      expect(await editedAt(ada, version)).toEqual(before);
+    });
+
+    it("rejects an opacity above 1", async () => {
+      const { area } = await newArea(ada);
+      const layer = await createLayer(ada, area.id, await createJob("ada@example.com"));
+
+      const response = await ada.patch(`/api/layers/${layer.id}`).send({ opacity: 1.5 }).expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.errors?.map((issue) => issue.path)).toEqual(["opacity"]);
+    });
+
+    it("answers NOT_FOUND for another user's layer, as for one that does not exist, and leaves it", async () => {
+      const { version, area } = await newArea(grace);
+      const layer = await createLayer(grace, area.id, await createJob("grace@example.com"));
+      const before = await editedAt(grace, version);
+
+      await ada.patch(`/api/layers/${layer.id}`).send({ visible: false }).expect(404);
+      await ada.patch(`/api/layers/${missingId}`).send({ visible: false }).expect(404);
+
+      expect(await layers(grace, area.id)).toEqual([layer]);
+      expect(await editedAt(grace, version)).toEqual(before);
+    });
+  });
+
+  describe("DELETE /api/layers/:id", () => {
+    it("removes the layer but not its job, and marks its version and project edited", async () => {
+      const { version, area } = await newArea(ada);
+      const layer = await createLayer(ada, area.id, await createJob("ada@example.com"));
+      await backdate();
+      const before = await editedAt(ada, version);
+
+      await ada.delete(`/api/layers/${layer.id}`).expect(204);
+
+      expect(await layers(ada, area.id)).toEqual([]);
+      expect(await query("select id from jobs")).toHaveLength(1);
+      expectEditedSince(before, await editedAt(ada, version));
+    });
+
+    it("answers NOT_FOUND for another user's layer, as for one that does not exist, and leaves it", async () => {
+      const { version, area } = await newArea(grace);
+      const layer = await createLayer(grace, area.id, await createJob("grace@example.com"));
+      const before = await editedAt(grace, version);
+
+      const other = await ada.delete(`/api/layers/${layer.id}`).expect(404);
+      const missing = await ada.delete(`/api/layers/${missingId}`).expect(404);
+
+      expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+      expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
+      expect(await layers(grace, area.id)).toEqual([layer]);
+      expect(await editedAt(grace, version)).toEqual(before);
     });
   });
 });
