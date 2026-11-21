@@ -134,7 +134,7 @@
 }
 
 :root {
-  --dtcc-orange: oklch(0.638 0.184 40.8);
+  --dtcc-purple: oklch(0.459 0.203 282.9);
   --dtcc-dark: oklch(0.269 0.01 303.8);
   --background: oklch(1 0 0);
   --foreground: var(--dtcc-dark);
@@ -142,7 +142,7 @@
   --card-foreground: var(--dtcc-dark);
   --popover: oklch(1 0 0);
   --popover-foreground: var(--dtcc-dark);
-  --primary: var(--dtcc-orange);
+  --primary: var(--dtcc-purple);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: var(--dtcc-dark);
@@ -153,7 +153,7 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.932 0.003 286.3);
   --input: oklch(0.932 0.003 286.3);
-  --ring: var(--dtcc-orange);
+  --ring: var(--dtcc-purple);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -162,12 +162,12 @@
   --radius: 0.75rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: var(--dtcc-dark);
-  --sidebar-primary: var(--dtcc-orange);
+  --sidebar-primary: var(--dtcc-purple);
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.97 0 0);
   --sidebar-accent-foreground: var(--dtcc-dark);
   --sidebar-border: oklch(0.932 0.003 286.3);
-  --sidebar-ring: var(--dtcc-orange);
+  --sidebar-ring: var(--dtcc-purple);
 }
 
 .dark {
@@ -177,7 +177,8 @@
   --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
-  --primary: var(--dtcc-orange);
+  --dtcc-purple: oklch(0.62 0.18 283);
+  --primary: var(--dtcc-purple);
   --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.269 0 0);
   --secondary-foreground: oklch(0.985 0 0);
@@ -188,7 +189,7 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: var(--dtcc-orange);
+  --ring: var(--dtcc-purple);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -196,12 +197,12 @@
   --chart-5: oklch(0.269 0 0);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: var(--dtcc-orange);
+  --sidebar-primary: var(--dtcc-purple);
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.269 0 0);
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: var(--dtcc-orange);
+  --sidebar-ring: var(--dtcc-purple);
 }
 
 @layer base {
