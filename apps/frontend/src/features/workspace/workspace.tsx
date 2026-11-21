@@ -82,6 +82,7 @@ export function Workspace() {
                 </div>
               )}
             </div>
+            <PanelButtons />
             {right && (
               <div
                 key={right}
@@ -94,7 +95,6 @@ export function Workspace() {
                 {right === "downloads" && <DownloadsPanel onClose={closeRight} />}
               </div>
             )}
-            <PanelButtons />
             <HintBar />
             <MapControls />
           </LayersStoreContext>
