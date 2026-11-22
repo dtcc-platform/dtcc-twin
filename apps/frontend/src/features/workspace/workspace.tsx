@@ -20,6 +20,8 @@ import { PanelButtons } from "@/features/workspace/panel-buttons/panel-buttons";
 import { TopBar } from "@/features/workspace/top-bar/top-bar";
 import { WorkspacePanel } from "@/features/workspace/workspace-panel/workspace-panel";
 import { cn } from "@/lib/utils";
+import { useOpenProject } from "./use-open-project";
+import { useRememberProject } from "./use-remember-project";
 import { WorkspaceStoreContext, createWorkspaceStore } from "./workspace-store";
 
 const column = "pointer-events-none flex w-88 flex-col gap-2 *:pointer-events-auto";
@@ -30,6 +32,8 @@ export function Workspace() {
   const boundsOpen = useStore(store, (state) => state.boundsOpen);
   const { closeRight, closeBounds } = useStore(store, (state) => state.actions);
   const [panelOpen, setPanelOpen] = useState(true);
+  const open = useOpenProject();
+  useRememberProject(open.status === "open" ? open.project.id : null);
   const [areaStore] = useState(createAreaStore);
   const { cancelDrawing } = useStore(areaStore, (state) => state.actions);
   // A fresh store whenever the logged-in user changes, so no one sees, or polls, another user's results.
