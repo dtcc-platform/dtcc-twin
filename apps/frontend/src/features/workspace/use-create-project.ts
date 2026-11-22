@@ -8,16 +8,14 @@ export function useCreateProject() {
   const navigate = useNavigate();
   const create = useMutation(projectMutations.create());
 
+  // The promise, not mutate's callbacks: the empty state that creates the first project is gone once it exists.
   function createProject() {
-    create.mutate(
-      {},
-      {
-        onSuccess: (project) => {
-          void navigate({ to: "/", search: (search) => ({ ...search, project: project.id }) });
-        },
-        onError: (error) => {
-          toast.error("Couldn't create a project", { description: error.message });
-        },
+    create.mutateAsync({}).then(
+      (project) => {
+        void navigate({ to: "/", search: (search) => ({ ...search, project: project.id }) });
+      },
+      (error: unknown) => {
+        toast.error("Couldn't create a project", { description: error instanceof Error ? error.message : undefined });
       },
     );
   }
