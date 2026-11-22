@@ -9,11 +9,15 @@ export const settingsSchema = z.object({
   userId: z.uuid(),
   theme: themeSchema,
   notificationsEnabled: z.boolean(),
+  /** The project the user last opened, which the map reopens; null until there is one. */
+  lastProjectId: z.uuid().nullable(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
 export const updateSettingsBodySchema = z.strictObject({
   theme: themeSchema.optional(),
   notificationsEnabled: z.boolean().optional(),
+  /** One of the user's own projects. */
+  lastProjectId: z.uuid().optional(),
 });
 export type UpdateSettingsBody = z.infer<typeof updateSettingsBodySchema>;

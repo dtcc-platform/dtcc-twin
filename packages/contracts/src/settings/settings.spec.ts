@@ -10,4 +10,12 @@ describe("updateSettingsBodySchema", () => {
   it("rejects an unknown theme", () => {
     expect(updateSettingsBodySchema.safeParse({ theme: "sepia" }).success).toBe(false);
   });
+
+  it("takes a last project only as an id", () => {
+    const lastProjectId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8c";
+
+    expect(updateSettingsBodySchema.parse({ lastProjectId })).toEqual({ lastProjectId });
+    expect(updateSettingsBodySchema.safeParse({ lastProjectId: "Lindholmen" }).success).toBe(false);
+    expect(updateSettingsBodySchema.safeParse({ lastProjectId: null }).success).toBe(false);
+  });
 });
