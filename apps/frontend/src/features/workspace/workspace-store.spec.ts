@@ -2,29 +2,11 @@ import { describe, expect, it } from "vitest";
 import { createWorkspaceStore } from "./workspace-store.ts";
 
 describe("createWorkspaceStore", () => {
-  it("starts with the Workspace panel open, the right column empty and the bounds inspector closed", () => {
+  it("starts with the right column empty and the bounds inspector closed", () => {
     const store = createWorkspaceStore();
 
-    expect(store.getState().panelOpen).toBe(true);
     expect(store.getState().right).toBeNull();
     expect(store.getState().boundsOpen).toBe(false);
-  });
-
-  it("closes and opens the Workspace panel without touching the rest", () => {
-    const store = createWorkspaceStore();
-    const { setRight, openBounds, closePanel, openPanel } = store.getState().actions;
-
-    setRight("datasets");
-    openBounds();
-    closePanel();
-
-    expect(store.getState().panelOpen).toBe(false);
-    expect(store.getState().right).toBe("datasets");
-    expect(store.getState().boundsOpen).toBe(true);
-
-    openPanel();
-
-    expect(store.getState().panelOpen).toBe(true);
   });
 
   it("shows content on the right and replaces whatever was there", () => {

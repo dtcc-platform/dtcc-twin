@@ -44,7 +44,7 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
   const format = jobFormat(choices, chosenFormat);
 
   const create = useMutation(jobMutations.create());
-  const { setRight, openPanel } = useWorkspaceStore((state) => state.actions);
+  const { setRight } = useWorkspaceStore((state) => state.actions);
   const { add: addLayer } = useLayersStore((state) => state.actions);
   const { add: addDownload } = usePendingDownloadsStore((state) => state.actions);
   const runnable = area !== null && me.data?.status === "active" && !create.isPending;
@@ -68,7 +68,6 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
         addLayer({ jobId: job.id, title: dataset.title });
         toast.success("Job submitted", {
           description: `${dataset.title} shows on the map when it's done`,
-          action: { label: "View layers", onClick: openPanel },
         });
       },
       (error: unknown) => {

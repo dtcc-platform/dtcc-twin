@@ -27,9 +27,9 @@ const column = "pointer-events-none flex w-88 flex-col gap-2 *:pointer-events-au
 export function Workspace() {
   const [store] = useState(createWorkspaceStore);
   const right = useStore(store, (state) => state.right);
-  const panelOpen = useStore(store, (state) => state.panelOpen);
   const boundsOpen = useStore(store, (state) => state.boundsOpen);
-  const { closeRight, openPanel, closePanel, closeBounds } = useStore(store, (state) => state.actions);
+  const { closeRight, closeBounds } = useStore(store, (state) => state.actions);
+  const [panelOpen, setPanelOpen] = useState(true);
   const [areaStore] = useState(createAreaStore);
   const { cancelDrawing } = useStore(areaStore, (state) => state.actions);
   // A fresh store whenever the logged-in user changes, so no one sees, or polls, another user's results.
@@ -65,13 +65,19 @@ export function Workspace() {
             <TopBar />
             <div className="pointer-events-none absolute top-17 bottom-3 left-3 z-10 flex items-start gap-2 *:pointer-events-auto">
               {panelOpen ? (
-                <WorkspacePanel onClose={closePanel} />
+                <WorkspacePanel
+                  onClose={() => {
+                    setPanelOpen(false);
+                  }}
+                />
               ) : (
                 <Button
                   variant="outline"
                   className="size-12 rounded-xl bg-card shadow-md [&_svg:not([class*='size-'])]:size-5"
                   aria-label="Open the workspace"
-                  onClick={openPanel}
+                  onClick={() => {
+                    setPanelOpen(true);
+                  }}
                 >
                   <MapIcon className="stroke-[1.5]" />
                 </Button>
