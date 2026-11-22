@@ -2,11 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { authQueries } from "@/api/auth";
 import { AuthDialog } from "@/features/auth/auth-dialog";
-import { authSearchSchema } from "@/features/auth/auth-search";
 import { safeRedirect } from "@/features/auth/safe-redirect";
 import { Workspace } from "@/features/workspace/workspace";
+import { workspaceSearchSchema } from "@/features/workspace/workspace-search";
 
-export const Route = createFileRoute("/")({ validateSearch: authSearchSchema, component: WorkspacePage });
+export const Route = createFileRoute("/")({ validateSearch: workspaceSearchSchema, component: WorkspacePage });
 
 function WorkspacePage() {
   const { auth, redirect } = Route.useSearch();
