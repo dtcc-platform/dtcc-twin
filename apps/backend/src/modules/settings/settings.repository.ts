@@ -32,5 +32,6 @@ function toSettings(row: typeof settings.$inferSelect): Settings {
     theme: row.theme,
     notificationsEnabled: row.notificationsEnabled,
     lastProjectId: row.lastProjectId,
+    lastVersionId: row.lastVersionId,
   };
 }

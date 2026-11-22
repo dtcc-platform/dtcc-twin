@@ -1,5 +1,12 @@
 import type { INestApplication } from "@nestjs/common";
-import { errorResponseSchema, projectSchema, settingsSchema, type Project } from "@repo/contracts";
+import {
+  errorResponseSchema,
+  projectSchema,
+  settingsSchema,
+  versionPageSchema,
+  type Project,
+  type Version,
+} from "@repo/contracts";
 import request, { type Agent } from "supertest";
 import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -39,6 +46,19 @@ describe("Settings (e2e)", () => {
     return projectSchema.parse((await agent.post("/api/projects").send({}).expect(201)).body);
   }
 
+  // A new project's "Version 1".
+  async function createVersion(agent: Agent): Promise<Version> {
+    const project = await createProject(agent);
+    const page = versionPageSchema.parse((await agent.get(`/api/projects/${project.id}/versions`).expect(200)).body);
+    const [version] = page.items;
+    if (!version) throw new Error("The project has no version");
+    return version;
+  }
+
+  async function lastVersionId(agent: Agent): Promise<string | null> {
+    return settingsSchema.parse((await agent.get("/api/settings").expect(200)).body).lastVersionId;
+  }
+
   async function lastProjectId(agent: Agent): Promise<string | null> {
     return settingsSchema.parse((await agent.get("/api/settings").expect(200)).body).lastProjectId;
   }
@@ -51,6 +71,7 @@ describe("Settings (e2e)", () => {
       theme: "system",
       notificationsEnabled: true,
       lastProjectId: null,
+      lastVersionId: null,
     });
   });
 
@@ -61,6 +82,7 @@ describe("Settings (e2e)", () => {
       theme: "dark",
       notificationsEnabled: true,
       lastProjectId: null,
+      lastVersionId: null,
     });
 
     await ada.patch("/api/settings").send({ notificationsEnabled: false }).expect(200);
@@ -71,6 +93,7 @@ describe("Settings (e2e)", () => {
       theme: "dark",
       notificationsEnabled: false,
       lastProjectId: null,
+      lastVersionId: null,
     });
   });
 
@@ -126,6 +149,46 @@ describe("Settings (e2e)", () => {
 
     expect(errorResponseSchema.parse(response.body).error.errors?.map((issue) => issue.path)).toEqual([
       "lastProjectId",
+    ]);
+  });
+
+  it("remembers one of the user's versions as the last one opened", async () => {
+    const version = await createVersion(ada);
+
+    const response = await ada.patch("/api/settings").send({ lastVersionId: version.id }).expect(200);
+
+    expect(settingsSchema.parse(response.body).lastVersionId).toBe(version.id);
+    expect(await lastVersionId(ada)).toBe(version.id);
+  });
+
+  it("answers NOT_FOUND for another user's version, as for one that does not exist, and keeps the last one", async () => {
+    const { agent: grace } = await loggedIn("grace@example.com");
+    const mine = await createVersion(ada);
+    const graces = await createVersion(grace);
+    await ada.patch("/api/settings").send({ lastVersionId: mine.id }).expect(200);
+
+    const other = await ada.patch("/api/settings").send({ lastVersionId: graces.id }).expect(404);
+    const missing = await ada.patch("/api/settings").send({ lastVersionId: missingId }).expect(404);
+
+    expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+    expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
+    expect(await lastVersionId(ada)).toBe(mine.id);
+  });
+
+  it("forgets the last version once it is deleted", async () => {
+    const version = await createVersion(ada);
+    await ada.patch("/api/settings").send({ lastVersionId: version.id }).expect(200);
+
+    await ada.delete(`/api/versions/${version.id}`).expect(204);
+
+    expect(await lastVersionId(ada)).toBeNull();
+  });
+
+  it("rejects a last version that isn't an id", async () => {
+    const response = await ada.patch("/api/settings").send({ lastVersionId: "Version 1" }).expect(400);
+
+    expect(errorResponseSchema.parse(response.body).error.errors?.map((issue) => issue.path)).toEqual([
+      "lastVersionId",
     ]);
   });
 

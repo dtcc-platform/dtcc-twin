@@ -11,6 +11,8 @@ export const settingsSchema = z.object({
   notificationsEnabled: z.boolean(),
   /** The project the user last opened, which the map reopens; null until there is one. */
   lastProjectId: z.uuid().nullable(),
+  /** The version the user last opened, which the map reopens with its project; null until there is one. */
+  lastVersionId: z.uuid().nullable(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -19,5 +21,7 @@ export const updateSettingsBodySchema = z.strictObject({
   notificationsEnabled: z.boolean().optional(),
   /** One of the user's own projects. */
   lastProjectId: z.uuid().optional(),
+  /** One of the user's own versions. */
+  lastVersionId: z.uuid().optional(),
 });
 export type UpdateSettingsBody = z.infer<typeof updateSettingsBodySchema>;

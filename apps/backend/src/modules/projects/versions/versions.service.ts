@@ -18,6 +18,12 @@ export class VersionsService {
     return { ...page, limit, offset };
   }
 
+  async get(userId: string, id: string): Promise<Version> {
+    const version = await this.repository.findById(userId, id);
+    if (!version) throw new NotFoundException(`Version ${id} not found`);
+    return version;
+  }
+
   async create(userId: string, projectId: string, body: CreateVersionBody): Promise<Version> {
     const version = await this.repository.insert(userId, projectId, body.name);
     if (!version) throw new NotFoundException(`Project ${projectId} not found`);
