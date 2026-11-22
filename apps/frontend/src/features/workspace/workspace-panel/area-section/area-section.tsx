@@ -8,7 +8,8 @@ import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 /** The area Datasets run on, drawn with +. */
 export function AreaSection() {
   const area = useAreaStore((state) => state.area);
-  const { startDrawing, clearArea } = useAreaStore((state) => state.actions);
+  const drawing = useAreaStore((state) => state.drawing);
+  const { startDrawing, cancelDrawing, clearArea } = useAreaStore((state) => state.actions);
   const { openBounds } = useWorkspaceStore((state) => state.actions);
 
   return (
@@ -16,7 +17,12 @@ export function AreaSection() {
       title="Area"
       count={area ? 1 : 0}
       addLabel="Draw an area"
+      addPressed={drawing !== null}
       onAdd={() => {
+        if (drawing) {
+          cancelDrawing();
+          return;
+        }
         startDrawing();
         openBounds();
       }}

@@ -9,11 +9,13 @@ type PanelSectionProps = {
   addLabel: string;
   /** Leaving it out disables the add button. */
   onAdd?: () => void;
+  /** Shows the add button as pressed, for an add that runs until it is pressed again. */
+  addPressed?: boolean;
   children?: ReactNode;
 };
 
 /** A part of the Workspace panel that folds away, with how many things it holds and a button to add one. */
-export function PanelSection({ title, count, addLabel, onAdd, children }: PanelSectionProps) {
+export function PanelSection({ title, count, addLabel, onAdd, addPressed, children }: PanelSectionProps) {
   return (
     <Collapsible defaultOpen render={<section aria-label={title} />} className="border-b p-2 last:border-b-0">
       <div className="flex items-center justify-between">
@@ -32,8 +34,9 @@ export function PanelSection({ title, count, addLabel, onAdd, children }: PanelS
         <Button
           variant="ghost"
           size="icon-sm"
-          className="text-primary"
+          className="text-primary aria-pressed:bg-primary/10"
           aria-label={addLabel}
+          aria-pressed={addPressed}
           disabled={!onAdd}
           onClick={onAdd}
         >
