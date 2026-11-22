@@ -27,7 +27,7 @@ export function AreaSection() {
         openBounds();
       }}
     >
-      {area ? (
+      {area && (
         <div className="flex items-center gap-2 rounded-lg bg-primary/10 py-1 pr-1 pl-3 text-sm text-primary">
           <SquareDashedIcon className="size-4" />
           <span className="flex-1">Area</span>
@@ -36,8 +36,6 @@ export function AreaSection() {
             <XIcon />
           </Button>
         </div>
-      ) : (
-        <p className="px-1 text-sm text-muted-foreground">No area yet</p>
       )}
     </PanelSection>
   );

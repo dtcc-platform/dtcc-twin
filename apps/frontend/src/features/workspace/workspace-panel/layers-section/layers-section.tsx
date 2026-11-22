@@ -17,7 +17,7 @@ export function LayersSection() {
         setRight("datasets");
       }}
     >
-      <LayerList />
+      {count > 0 && <LayerList />}
     </PanelSection>
   );
 }

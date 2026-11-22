@@ -10,14 +10,6 @@ import { useLayersStore, type ResultLayer } from "../layers-store.ts";
 export function LayerList() {
   const layers = useLayersStore((state) => state.layers);
 
-  if (layers.length === 0) {
-    return (
-      <p className="px-1 text-sm text-muted-foreground">
-        Nothing on the map yet. Run a Dataset with Add to area, and its result shows up here.
-      </p>
-    );
-  }
-
   return (
     <ul className="flex flex-col gap-2">
       {layers.toReversed().map((layer) => (
