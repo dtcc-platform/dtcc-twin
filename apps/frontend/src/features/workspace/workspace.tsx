@@ -37,7 +37,7 @@ export function Workspace() {
   const [layers, setLayers] = useState(() => ({ userId, store: createLayersStore() }));
   if (layers.userId !== userId) setLayers({ userId, store: createLayersStore() });
 
-  // close the floating panels and cancel a drawing on Esc; the Workspace panel stays
+  // The Workspace panel stays open on Esc.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
