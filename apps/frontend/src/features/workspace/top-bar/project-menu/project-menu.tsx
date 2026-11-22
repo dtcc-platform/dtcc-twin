@@ -44,7 +44,7 @@ export function ProjectMenu() {
               }}
             >
               {projects.data?.items.map((project) => (
-                <DropdownMenuRadioItem key={project.id} value={project.id}>
+                <DropdownMenuRadioItem key={project.id} value={project.id} closeOnClick>
                   <span className="truncate">{project.name}</span>
                 </DropdownMenuRadioItem>
               ))}

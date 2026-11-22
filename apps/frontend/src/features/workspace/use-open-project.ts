@@ -1,4 +1,4 @@
-import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { authQueries } from "@/api/auth";
 import { ApiError } from "@/api/client/api-error";
@@ -12,12 +12,16 @@ export const recentProjects = projectQueries.list({ limit: 100 });
 
 /** The project the workspace shows, or why there is none. */
 export function useOpenProject(): OpenProject | { status: "logged-out" } {
+  const queryClient = useQueryClient();
   const me = useQuery(authQueries.me());
   const { project: requestedId } = workspaceRoute.useSearch();
   const loggedIn = Boolean(me.data);
   const requested = useQuery({
     ...projectQueries.detail(requestedId ?? ""),
     enabled: loggedIn && requestedId !== undefined,
+    // A project picked from the menu shows at once, from the list, while its own request runs.
+    placeholderData: () =>
+      queryClient.getQueryData(recentProjects.queryKey)?.items.find((project) => project.id === requestedId),
   });
   const latest = useQuery({ ...recentProjects, enabled: loggedIn, select: (page) => page.items[0] ?? null });
 
