@@ -1,21 +1,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useCreateProject } from "@/features/workspace/use-create-project";
 import { recentProjects, useOpenProject } from "@/features/workspace/use-open-project";
 
-/** The open project's name, which opens a menu of the user's projects to switch between. */
+/** The open project's name, which opens a menu of the user's projects to switch between or add to. */
 export function ProjectMenu() {
   const open = useOpenProject();
   const projects = useQuery({ ...recentProjects, enabled: open.status === "open" || open.status === "none" });
   const navigate = useNavigate();
+  const { createProject, creating } = useCreateProject();
 
   if (open.status === "logged-out" || open.status === "unavailable") return null;
 
@@ -45,6 +49,11 @@ export function ProjectMenu() {
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
+            {open.status === "open" && <DropdownMenuSeparator />}
+            <DropdownMenuItem className="text-primary" disabled={creating} onClick={createProject}>
+              <PlusIcon />
+              New project
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}
