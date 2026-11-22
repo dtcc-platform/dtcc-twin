@@ -1,11 +1,13 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
+import { z } from "zod";
 import { authQueries } from "@/api/auth";
 import { ApiError } from "@/api/client/api-error";
 import { projectQueries } from "@/api/projects";
 import { openProject, type Lookup, type OpenProject } from "./open-project.ts";
 
 const workspaceRoute = getRouteApi("/");
+const projectIdSchema = z.uuid();
 
 /** The user's projects, latest edited first: the backend's largest page. */
 export const recentProjects = projectQueries.list({ limit: 100 });
@@ -16,9 +18,11 @@ export function useOpenProject(): OpenProject | { status: "logged-out" } {
   const me = useQuery(authQueries.me());
   const { project: requestedId } = workspaceRoute.useSearch();
   const loggedIn = Boolean(me.data);
+  // The backend answers a malformed id with 400, not 404, so one, such as a link cut short, isn't asked for.
+  const malformed = requestedId !== undefined && !projectIdSchema.safeParse(requestedId).success;
   const requested = useQuery({
     ...projectQueries.detail(requestedId ?? ""),
-    enabled: loggedIn && requestedId !== undefined,
+    enabled: loggedIn && requestedId !== undefined && !malformed,
     // A project picked from the menu shows at once, from the list, while its own request runs.
     placeholderData: () =>
       queryClient.getQueryData(recentProjects.queryKey)?.items.find((project) => project.id === requestedId),
@@ -27,7 +31,7 @@ export function useOpenProject(): OpenProject | { status: "logged-out" } {
 
   if (me.data === undefined) return { status: me.isError ? "unavailable" : "pending" };
   if (me.data === null) return { status: "logged-out" };
-  return openProject(requestedId, lookup(requested), lookup(latest));
+  return openProject(requestedId, malformed ? { status: "error", notFound: true } : lookup(requested), lookup(latest));
 }
 
 // Data first: a refetch that fails keeps what the query already had, and only a 404 takes it away.
