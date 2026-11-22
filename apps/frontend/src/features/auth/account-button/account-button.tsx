@@ -33,7 +33,8 @@ export function AccountButton() {
     return (
       <Link
         to="/"
-        search={{ auth: "login" }}
+        from="/"
+        search={(search) => ({ ...search, auth: "login" })}
         className={cn("flex h-12 items-center gap-2 px-5 font-semibold", floating)}
       >
         <CircleUser className="size-5" />

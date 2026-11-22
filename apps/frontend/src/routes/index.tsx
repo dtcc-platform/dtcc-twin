@@ -20,8 +20,11 @@ function WorkspacePage() {
         // Only for nobody: a logged-in user following an old `?auth=` link just sees the map.
         mode={me.data === null ? auth : undefined}
         onModeChange={(mode) => void navigate({ search: (search) => ({ ...search, auth: mode }), replace: true })}
-        onClose={() => void navigate({ search: {}, replace: true })}
-        onDone={() => void navigate({ href: safeRedirect(redirect), replace: true })}
+        onClose={() => void navigate({ search: ({ project }) => ({ project }), replace: true })}
+        onDone={() => {
+          if (redirect) void navigate({ href: safeRedirect(redirect), replace: true });
+          else void navigate({ search: ({ project }) => ({ project }), replace: true });
+        }}
       />
     </main>
   );
