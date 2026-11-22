@@ -12,7 +12,7 @@ import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import { areaSizeProblem, areaSquareMetres, type Area } from "@/features/area/area";
 import { AreaStoreContext, type AreaStore } from "@/features/area/area-store";
 
-const dtccOrange = "#e35a1d";
+const dtccPurple = "#5038c2";
 const white = "#ffffff";
 
 /** Draws the area on the map and lets the user draw, move and resize it; renders nothing itself. */
@@ -42,7 +42,7 @@ function syncAreaDrawing(map: MapLibreMap, store: AreaStore): () => void {
         validation: (feature, { updateType }) =>
           // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-comparison -- Terra Draw doesn't export its UpdateTypes enum
           updateType === "finish" ? withinLimits(feature) : { valid: true },
-        styles: { fillColor: dtccOrange, fillOpacity: 0.2, outlineColor: dtccOrange, outlineWidth: 2 },
+        styles: { fillColor: dtccPurple, fillOpacity: 0.2, outlineColor: dtccPurple, outlineWidth: 2 },
       }),
       new TerraDrawSelectMode({
         keyEvents: null,
@@ -58,13 +58,13 @@ function syncAreaDrawing(map: MapLibreMap, store: AreaStore): () => void {
           },
         },
         styles: {
-          selectedPolygonColor: dtccOrange,
+          selectedPolygonColor: dtccPurple,
           selectedPolygonFillOpacity: 0.2,
-          selectedPolygonOutlineColor: dtccOrange,
+          selectedPolygonOutlineColor: dtccPurple,
           selectedPolygonOutlineWidth: 2,
           selectionPointColor: white,
           selectionPointWidth: 5,
-          selectionPointOutlineColor: dtccOrange,
+          selectionPointOutlineColor: dtccPurple,
           selectionPointOutlineWidth: 2,
         },
       }),
