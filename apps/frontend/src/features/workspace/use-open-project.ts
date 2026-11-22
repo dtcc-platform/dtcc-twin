@@ -4,6 +4,7 @@ import { z } from "zod";
 import { authQueries } from "@/api/auth";
 import { ApiError } from "@/api/client/api-error";
 import { projectQueries } from "@/api/projects";
+import { settingsQueries } from "@/api/settings";
 import { openProject, type Lookup, type OpenProject } from "./open-project.ts";
 
 const workspaceRoute = getRouteApi("/");
@@ -16,10 +17,16 @@ export const recentProjects = projectQueries.list({ limit: 100 });
 export function useOpenProject(): OpenProject | { status: "logged-out" } {
   const queryClient = useQueryClient();
   const me = useQuery(authQueries.me());
-  const { project: requestedId } = workspaceRoute.useSearch();
+  const { project: linkedId } = workspaceRoute.useSearch();
   const loggedIn = Boolean(me.data);
+  const remembered = useQuery({
+    ...settingsQueries.detail(),
+    enabled: loggedIn,
+    select: (settings) => settings.lastProjectId,
+  });
+  const requestedId = linkedId ?? remembered.data ?? undefined;
   // The backend answers a malformed id with 400, not 404, so one, such as a link cut short, isn't asked for.
-  const malformed = requestedId !== undefined && !projectIdSchema.safeParse(requestedId).success;
+  const malformed = linkedId !== undefined && !projectIdSchema.safeParse(linkedId).success;
   const requested = useQuery({
     ...projectQueries.detail(requestedId ?? ""),
     enabled: loggedIn && requestedId !== undefined && !malformed,
@@ -31,7 +38,12 @@ export function useOpenProject(): OpenProject | { status: "logged-out" } {
 
   if (me.data === undefined) return { status: me.isError ? "unavailable" : "pending" };
   if (me.data === null) return { status: "logged-out" };
-  return openProject(requestedId, malformed ? { status: "error", notFound: true } : lookup(requested), lookup(latest));
+  return openProject(
+    linkedId,
+    lookup(remembered),
+    malformed ? { status: "error", notFound: true } : lookup(requested),
+    lookup(latest),
+  );
 }
 
 // Data first: a refetch that fails keeps what the query already had, and only a 404 takes it away.
