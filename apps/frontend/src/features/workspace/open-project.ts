@@ -7,28 +7,36 @@ export type OpenProject =
   | { status: "pending" }
   | { status: "unavailable" }
   | { status: "none" }
-  /** `linkNotFound`: the address named a project that isn't found, so the latest opened instead. */
+  /** `linkNotFound`: the address named a project that isn't found, so another opened instead. */
   | { status: "open"; project: Project; linkNotFound: boolean };
 
-/**
- * The project the address names, else the one the user last opened, else the most recently edited one.
- * `requested` is the lookup of whichever of the first two applies.
- */
-export function openProject(
-  linkedId: string | undefined,
-  remembered: Lookup<string | null>,
-  requested: Lookup<Project>,
-  latest: Lookup<Project | null>,
-): OpenProject {
-  if (linkedId === undefined && remembered.status === "pending") return { status: "pending" };
-  const requestedId = linkedId ?? (remembered.status === "success" ? remembered.data : null);
-  if (requestedId !== null) {
-    if (requested.status === "pending") return { status: "pending" };
-    if (requested.status === "success") return { status: "open", project: requested.data, linkNotFound: false };
-    if (!requested.notFound) return { status: "unavailable" };
+/** Where the open project can come from, each looked up as far as it has got. */
+export type ProjectSources = {
+  linkedId: string | undefined;
+  linked: Lookup<Project>;
+  /** From the user's settings; null when none is remembered. */
+  rememberedId: Lookup<string | null>;
+  remembered: Lookup<Project>;
+  latest: Lookup<Project | null>;
+};
+
+/** The project the address names, else the one the user last opened, else the most recently edited one. */
+export function openProject({ linkedId, linked, rememberedId, remembered, latest }: ProjectSources): OpenProject {
+  let linkNotFound = false;
+  if (linkedId !== undefined) {
+    if (linked.status === "pending") return { status: "pending" };
+    if (linked.status === "success") return { status: "open", project: linked.data, linkNotFound };
+    if (!linked.notFound) return { status: "unavailable" };
+    linkNotFound = true;
+  }
+  if (rememberedId.status === "pending") return { status: "pending" };
+  if (rememberedId.status === "success" && rememberedId.data !== null) {
+    if (remembered.status === "pending") return { status: "pending" };
+    if (remembered.status === "success") return { status: "open", project: remembered.data, linkNotFound };
+    if (!remembered.notFound) return { status: "unavailable" };
   }
   if (latest.status === "pending") return { status: "pending" };
   if (latest.status === "error") return { status: "unavailable" };
   if (!latest.data) return { status: "none" };
-  return { status: "open", project: latest.data, linkNotFound: linkedId !== undefined };
+  return { status: "open", project: latest.data, linkNotFound };
 }

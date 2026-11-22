@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { z } from "zod";
+import type { Project } from "@repo/contracts";
 import { authQueries } from "@/api/auth";
 import { ApiError } from "@/api/client/api-error";
 import { projectQueries } from "@/api/projects";
@@ -19,31 +20,43 @@ export function useOpenProject(): OpenProject | { status: "logged-out" } {
   const me = useQuery(authQueries.me());
   const { project: linkedId } = workspaceRoute.useSearch();
   const loggedIn = Boolean(me.data);
-  const remembered = useQuery({
+
+  // A project picked from the menu shows at once, from the list, while its own request runs.
+  function fromList(id: string | undefined) {
+    return () => queryClient.getQueryData(recentProjects.queryKey)?.items.find((project) => project.id === id);
+  }
+
+  // The backend answers a malformed id with 400, not 404, so one, such as a link cut short, isn't asked for.
+  const malformed = linkedId !== undefined && !projectIdSchema.safeParse(linkedId).success;
+  const linkedQuery = useQuery({
+    ...projectQueries.detail(linkedId ?? ""),
+    enabled: loggedIn && linkedId !== undefined && !malformed,
+    placeholderData: fromList(linkedId),
+  });
+  const linked: Lookup<Project> = malformed ? { status: "error", notFound: true } : lookup(linkedQuery);
+  const rememberedIdQuery = useQuery({
     ...settingsQueries.detail(),
     enabled: loggedIn,
     select: (settings) => settings.lastProjectId,
   });
-  const requestedId = linkedId ?? remembered.data ?? undefined;
-  // The backend answers a malformed id with 400, not 404, so one, such as a link cut short, isn't asked for.
-  const malformed = linkedId !== undefined && !projectIdSchema.safeParse(linkedId).success;
-  const requested = useQuery({
-    ...projectQueries.detail(requestedId ?? ""),
-    enabled: loggedIn && requestedId !== undefined && !malformed,
-    // A project picked from the menu shows at once, from the list, while its own request runs.
-    placeholderData: () =>
-      queryClient.getQueryData(recentProjects.queryKey)?.items.find((project) => project.id === requestedId),
+  const rememberedId = rememberedIdQuery.data ?? undefined;
+  const rememberedQuery = useQuery({
+    ...projectQueries.detail(rememberedId ?? ""),
+    // Only when no link opens a project: the remembered one is the fallback.
+    enabled: loggedIn && rememberedId !== undefined && (linkedId === undefined || linked.status === "error"),
+    placeholderData: fromList(rememberedId),
   });
   const latest = useQuery({ ...recentProjects, enabled: loggedIn, select: (page) => page.items[0] ?? null });
 
   if (me.data === undefined) return { status: me.isError ? "unavailable" : "pending" };
   if (me.data === null) return { status: "logged-out" };
-  return openProject(
+  return openProject({
     linkedId,
-    lookup(remembered),
-    malformed ? { status: "error", notFound: true } : lookup(requested),
-    lookup(latest),
-  );
+    linked,
+    rememberedId: lookup(rememberedIdQuery),
+    remembered: lookup(rememberedQuery),
+    latest: lookup(latest),
+  });
 }
 
 // Data first: a refetch that fails keeps what the query already had, and only a 404 takes it away.
