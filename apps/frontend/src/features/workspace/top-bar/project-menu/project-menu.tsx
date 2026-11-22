@@ -30,7 +30,10 @@ export function ProjectMenu() {
         <Skeleton className="h-5 w-24" />
       ) : (
         <DropdownMenu>
-          <DropdownMenuTrigger className="flex max-w-60 items-center gap-1 rounded-md py-1 pr-1 pl-1.5 font-semibold text-primary outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50">
+          <DropdownMenuTrigger
+            aria-label={`Project: ${open.status === "open" ? open.project.name : "none"}`}
+            className="flex max-w-60 items-center gap-1 rounded-md py-1 pr-1 pl-1.5 font-semibold text-primary outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
             <span className="truncate">
               {open.status === "open" ? open.project.name : <span className="text-muted-foreground">No project</span>}
             </span>
