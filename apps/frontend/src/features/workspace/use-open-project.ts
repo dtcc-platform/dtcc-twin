@@ -25,16 +25,15 @@ export function useOpenProject(): OpenProject | { status: "logged-out" } {
   });
   const latest = useQuery({ ...recentProjects, enabled: loggedIn, select: (page) => page.items[0] ?? null });
 
-  if (me.isPending) return { status: "pending" };
-  if (me.isError) return { status: "unavailable" };
-  if (!me.data) return { status: "logged-out" };
+  if (me.data === undefined) return { status: me.isError ? "unavailable" : "pending" };
+  if (me.data === null) return { status: "logged-out" };
   return openProject(requestedId, lookup(requested), lookup(latest));
 }
 
+// Data first: a refetch that fails keeps what the query already had, and only a 404 takes it away.
 function lookup<T>(query: UseQueryResult<T>): Lookup<T> {
-  if (query.isPending) return { status: "pending" };
-  if (query.isError) {
-    return { status: "error", notFound: query.error instanceof ApiError && query.error.status === 404 };
-  }
-  return { status: "success", data: query.data };
+  if (query.error instanceof ApiError && query.error.status === 404) return { status: "error", notFound: true };
+  if (query.data !== undefined) return { status: "success", data: query.data };
+  if (query.isError) return { status: "error", notFound: false };
+  return { status: "pending" };
 }
