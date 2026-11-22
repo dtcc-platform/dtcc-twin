@@ -1,11 +1,15 @@
 import { ChevronLeftIcon, MapIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useOpenProject } from "@/features/workspace/use-open-project";
 import { AreaSection } from "./area-section/area-section";
 import { LayersSection } from "./layers-section/layers-section";
+import { NoProjects } from "./no-projects/no-projects";
 import { PanelSection } from "./panel-section";
 
 /** The user's work on the left of the map: versions, their areas and the areas' layers. */
 export function WorkspacePanel({ onClose }: { onClose: () => void }) {
+  const open = useOpenProject();
+
   return (
     <section aria-label="Workspace" className="flex max-h-full w-80 flex-col rounded-xl border bg-card shadow-md">
       <header className="flex items-center gap-3 border-b py-2 pr-2 pl-4">
@@ -16,9 +20,15 @@ export function WorkspacePanel({ onClose }: { onClose: () => void }) {
         </Button>
       </header>
       <div className="min-h-0 overflow-y-auto">
-        <PanelSection title="Versions" addLabel="Add a version" />
-        <AreaSection />
-        <LayersSection />
+        {open.status === "none" ? (
+          <NoProjects />
+        ) : (
+          <>
+            <PanelSection title="Versions" addLabel="Add a version" />
+            <AreaSection />
+            <LayersSection />
+          </>
+        )}
       </div>
     </section>
   );
