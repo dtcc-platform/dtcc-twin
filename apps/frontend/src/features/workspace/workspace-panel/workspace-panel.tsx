@@ -16,7 +16,7 @@ export function WorkspacePanel({ onClose }: { onClose: () => void }) {
         </Button>
       </header>
       <div className="min-h-0 overflow-y-auto">
-        <PanelSection title="Version" addLabel="Add a version" />
+        <PanelSection title="Versions" addLabel="Add a version" />
         <AreaSection />
         <LayersSection />
       </div>

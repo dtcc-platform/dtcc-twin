@@ -14,7 +14,7 @@ export function AreaSection() {
 
   return (
     <PanelSection
-      title="Area"
+      title="Areas"
       count={area ? 1 : 0}
       addLabel="Draw an area"
       addPressed={drawing !== null}
