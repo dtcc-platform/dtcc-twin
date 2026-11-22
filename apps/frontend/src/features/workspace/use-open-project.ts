@@ -1,0 +1,36 @@
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
+import { authQueries } from "@/api/auth";
+import { ApiError } from "@/api/client/api-error";
+import { projectQueries } from "@/api/projects";
+import { openProject, type Lookup, type OpenProject } from "./open-project.ts";
+
+const workspaceRoute = getRouteApi("/");
+
+/** The user's projects, latest edited first: the backend's largest page. */
+export const recentProjects = projectQueries.list({ limit: 100 });
+
+/** The project the workspace shows, or why there is none. */
+export function useOpenProject(): OpenProject | { status: "logged-out" } {
+  const me = useQuery(authQueries.me());
+  const { project: requestedId } = workspaceRoute.useSearch();
+  const loggedIn = Boolean(me.data);
+  const requested = useQuery({
+    ...projectQueries.detail(requestedId ?? ""),
+    enabled: loggedIn && requestedId !== undefined,
+  });
+  const latest = useQuery({ ...recentProjects, enabled: loggedIn, select: (page) => page.items[0] ?? null });
+
+  if (me.isPending) return { status: "pending" };
+  if (me.isError) return { status: "unavailable" };
+  if (!me.data) return { status: "logged-out" };
+  return openProject(requestedId, lookup(requested), lookup(latest));
+}
+
+function lookup<T>(query: UseQueryResult<T>): Lookup<T> {
+  if (query.isPending) return { status: "pending" };
+  if (query.isError) {
+    return { status: "error", notFound: query.error instanceof ApiError && query.error.status === 404 };
+  }
+  return { status: "success", data: query.data };
+}
