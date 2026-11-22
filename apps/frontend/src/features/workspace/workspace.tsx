@@ -21,8 +21,9 @@ import { TopBar } from "@/features/workspace/top-bar/top-bar";
 import { WorkspacePanel } from "@/features/workspace/workspace-panel/workspace-panel";
 import { cn } from "@/lib/utils";
 import { useOpenProject } from "./use-open-project";
-import { useProjectInAddress } from "./use-project-in-address";
+import { useOpenVersion } from "./use-open-version";
 import { useRememberProject } from "./use-remember-project";
+import { useSelectionInAddress } from "./use-selection-in-address";
 import { WorkspaceStoreContext, createWorkspaceStore } from "./workspace-store";
 
 const column = "pointer-events-none flex w-88 flex-col gap-2 *:pointer-events-auto";
@@ -35,7 +36,8 @@ export function Workspace() {
   const [panelOpen, setPanelOpen] = useState(true);
   const open = useOpenProject();
   const openId = open.status === "open" ? open.project.id : null;
-  useProjectInAddress(openId);
+  const version = useOpenVersion(openId);
+  useSelectionInAddress(openId, version.status === "open" ? version.version.id : null);
   useRememberProject(openId);
   const [areaStore] = useState(createAreaStore);
   const { cancelDrawing } = useStore(areaStore, (state) => state.actions);

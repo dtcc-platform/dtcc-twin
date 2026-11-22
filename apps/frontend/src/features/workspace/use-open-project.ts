@@ -60,7 +60,7 @@ export function useOpenProject(): OpenProject | { status: "logged-out" } {
 }
 
 // Data first: a refetch that fails keeps what the query already had, and only a 404 takes it away.
-function lookup<T>(query: UseQueryResult<T>): Lookup<T> {
+export function lookup<T>(query: UseQueryResult<T>): Lookup<T> {
   if (query.error instanceof ApiError && query.error.status === 404) return { status: "error", notFound: true };
   if (query.data !== undefined) return { status: "success", data: query.data };
   if (query.isError) return { status: "error", notFound: false };

@@ -4,7 +4,7 @@ import { useOpenProject } from "@/features/workspace/use-open-project";
 import { AreaSection } from "./area-section/area-section";
 import { LayersSection } from "./layers-section/layers-section";
 import { NoProjects } from "./no-projects/no-projects";
-import { PanelSection } from "./panel-section";
+import { VersionsSection } from "./versions-section/versions-section";
 
 /** The user's work on the left of the map: versions, their areas and the areas' layers. */
 export function WorkspacePanel({ onClose }: { onClose: () => void }) {
@@ -24,7 +24,7 @@ export function WorkspacePanel({ onClose }: { onClose: () => void }) {
           <NoProjects />
         ) : (
           <>
-            <PanelSection title="Versions" addLabel="Add a version" />
+            <VersionsSection projectId={open.status === "open" ? open.project.id : null} />
             <AreaSection />
             <LayersSection />
           </>
