@@ -3,7 +3,6 @@ import { Button } from "@/components/ui/button";
 import { useOpenProject } from "@/features/workspace/use-open-project";
 import { AreaSection } from "./area-section/area-section";
 import { LayersSection } from "./layers-section/layers-section";
-import { LinkNotFound } from "./link-not-found/link-not-found";
 import { NoProjects } from "./no-projects/no-projects";
 import { PanelSection } from "./panel-section";
 
@@ -25,7 +24,6 @@ export function WorkspacePanel({ onClose }: { onClose: () => void }) {
           <NoProjects />
         ) : (
           <>
-            {open.status === "open" && open.linkNotFound && <LinkNotFound openId={open.project.id} />}
             <PanelSection title="Versions" addLabel="Add a version" />
             <AreaSection />
             <LayersSection />

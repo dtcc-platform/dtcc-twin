@@ -29,8 +29,8 @@ function sources(changes: Partial<ProjectSources>): ProjectSources {
   };
 }
 
-function opened(open: Project, linkNotFound = false) {
-  return { status: "open", project: open, linkNotFound };
+function opened(open: Project) {
+  return { status: "open", project: open };
 }
 
 describe("openProject", () => {
@@ -57,16 +57,16 @@ describe("openProject", () => {
     expect(openProject(sources({ rememberedId: found(last.id), remembered: notFound }))).toEqual(opened(latest));
   });
 
-  it("falls back to the remembered project, and says so, when the linked one isn't found", () => {
+  it("falls back to the remembered project when the linked one isn't found", () => {
     expect(
       openProject(
         sources({ linkedId: linked.id, linked: notFound, rememberedId: found(last.id), remembered: found(last) }),
       ),
-    ).toEqual(opened(last, true));
+    ).toEqual(opened(last));
   });
 
-  it("falls back to the most recently edited project, and says so, when the linked one isn't found and none is remembered", () => {
-    expect(openProject(sources({ linkedId: linked.id, linked: notFound }))).toEqual(opened(latest, true));
+  it("falls back to the most recently edited project when the linked one isn't found and none is remembered", () => {
+    expect(openProject(sources({ linkedId: linked.id, linked: notFound }))).toEqual(opened(latest));
   });
 
   it("has none to open for a user without projects", () => {
