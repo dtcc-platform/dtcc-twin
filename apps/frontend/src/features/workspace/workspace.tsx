@@ -39,7 +39,11 @@ export function Workspace() {
   const version = useOpenVersion(openId);
   const versionId = version.status === "open" ? version.version.id : null;
   useSelectionInAddress(openId, versionId);
-  useRememberSelection(openId, versionId);
+  useRememberSelection(
+    openId !== null && (version.status === "open" || version.status === "none")
+      ? { projectId: openId, versionId }
+      : null,
+  );
   const [areaStore] = useState(createAreaStore);
   const { cancelDrawing } = useStore(areaStore, (state) => state.actions);
   // A fresh store whenever the logged-in user changes, so no one sees, or polls, another user's results.
