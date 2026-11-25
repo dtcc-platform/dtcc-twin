@@ -24,5 +24,6 @@ describe("updateSettingsBodySchema", () => {
 
     expect(updateSettingsBodySchema.parse({ lastVersionId })).toEqual({ lastVersionId });
     expect(updateSettingsBodySchema.safeParse({ lastVersionId: "Version 1" }).success).toBe(false);
+    expect(updateSettingsBodySchema.safeParse({ lastVersionId: null }).success).toBe(false);
   });
 });
