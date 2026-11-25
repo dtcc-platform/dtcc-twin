@@ -14,16 +14,14 @@ export function VersionsSection({ projectId }: { projectId: string | null }) {
   const navigate = useNavigate();
   const create = useMutation(versionMutations.create());
 
+  // The promise, not mutate's callbacks: closing the panel before the request answers unmounts this section.
   function createVersion(inProject: string) {
-    create.mutate(
-      { projectId: inProject, body: {} },
-      {
-        onSuccess: (version) => {
-          void navigate({ to: "/", search: (search) => ({ ...search, version: version.id }) });
-        },
-        onError: (error) => {
-          toast.error("Couldn't create a version", { description: error.message });
-        },
+    create.mutateAsync({ projectId: inProject, body: {} }).then(
+      (version) => {
+        void navigate({ to: "/", search: (search) => ({ ...search, version: version.id }) });
+      },
+      (error: unknown) => {
+        toast.error("Couldn't create a version", { description: error instanceof Error ? error.message : undefined });
       },
     );
   }
