@@ -1,9 +1,8 @@
+import type { Version } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { settingsQueries } from "@/api/settings";
 import { versionQueries } from "@/api/versions";
-import { openVersion, type OpenVersion } from "./open-version.ts";
-import { lookup } from "./use-open-project.ts";
+import { pickVersion } from "./selection.ts";
 
 const workspaceRoute = getRouteApi("/");
 
@@ -12,20 +11,15 @@ export function projectVersions(projectId: string) {
   return versionQueries.list(projectId, { limit: 100 });
 }
 
-/** The version the workspace shows within the open project, or why there is none. */
+export type OpenVersion = { status: "pending" | "unavailable" | "none" } | { status: "open"; version: Version };
+
+/** The version the address names within the open project, which the route keeps to one of its versions. */
 export function useOpenVersion(projectId: string | null): OpenVersion {
   const { version: linkedId } = workspaceRoute.useSearch();
-  const rememberedId = useQuery({
-    ...settingsQueries.detail(),
-    enabled: projectId !== null,
-    select: (settings) => settings.lastVersionId,
-  });
-  const versions = useQuery({
-    ...projectVersions(projectId ?? ""),
-    enabled: projectId !== null,
-    select: (page) => page.items,
-  });
+  const versions = useQuery({ ...projectVersions(projectId ?? ""), enabled: projectId !== null });
 
   if (projectId === null) return { status: "none" };
-  return openVersion({ linkedId, rememberedId: lookup(rememberedId), versions: lookup(versions) });
+  if (!versions.data) return { status: versions.isError ? "unavailable" : "pending" };
+  const version = pickVersion(versions.data.items, linkedId, null);
+  return version ? { status: "open", version } : { status: "none" };
 }

@@ -20,10 +20,6 @@ import { PanelButtons } from "@/features/workspace/panel-buttons/panel-buttons";
 import { TopBar } from "@/features/workspace/top-bar/top-bar";
 import { WorkspacePanel } from "@/features/workspace/workspace-panel/workspace-panel";
 import { cn } from "@/lib/utils";
-import { useOpenProject } from "./use-open-project";
-import { useOpenVersion } from "./use-open-version";
-import { useRememberSelection } from "./use-remember-selection";
-import { useSelectionInAddress } from "./use-selection-in-address";
 import { WorkspaceStoreContext, createWorkspaceStore } from "./workspace-store";
 
 const column = "pointer-events-none flex w-88 flex-col gap-2 *:pointer-events-auto";
@@ -34,16 +30,6 @@ export function Workspace() {
   const boundsOpen = useStore(store, (state) => state.boundsOpen);
   const { closeRight, closeBounds } = useStore(store, (state) => state.actions);
   const [panelOpen, setPanelOpen] = useState(true);
-  const open = useOpenProject();
-  const openId = open.status === "open" ? open.project.id : null;
-  const version = useOpenVersion(openId);
-  const versionId = version.status === "open" ? version.version.id : null;
-  useSelectionInAddress(openId, versionId);
-  useRememberSelection(
-    openId !== null && (version.status === "open" || version.status === "none")
-      ? { projectId: openId, versionId }
-      : null,
-  );
   const [areaStore] = useState(createAreaStore);
   const { cancelDrawing } = useStore(areaStore, (state) => state.actions);
   // A fresh store whenever the logged-in user changes, so no one sees, or polls, another user's results.

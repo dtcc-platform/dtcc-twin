@@ -1,15 +1,28 @@
 import { useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { authQueries } from "@/api/auth";
 import { AuthDialog } from "@/features/auth/auth-dialog";
 import { safeRedirect } from "@/features/auth/safe-redirect";
+import { rememberSelection, resolveSelection } from "@/features/workspace/resolve-selection";
 import { Workspace } from "@/features/workspace/workspace";
 import { workspaceSearchSchema } from "@/features/workspace/workspace-search";
 
-export const Route = createFileRoute("/")({ validateSearch: workspaceSearchSchema, component: WorkspacePage });
+export const Route = createFileRoute("/")({
+  validateSearch: workspaceSearchSchema,
+  // Here, not in an Effect: every navigation passes through, so the address always names what is open.
+  beforeLoad: async ({ context, search, preload }) => {
+    const selection = await resolveSelection(context.queryClient, search);
+    if (!selection) return;
+    if (selection.project !== search.project || selection.version !== search.version) {
+      throw redirect({ to: "/", search: { ...search, ...selection }, replace: true });
+    }
+    if (!preload) rememberSelection(context.queryClient, selection);
+  },
+  component: WorkspacePage,
+});
 
 function WorkspacePage() {
-  const { auth, redirect } = Route.useSearch();
+  const { auth, redirect: returnTo } = Route.useSearch();
   const navigate = Route.useNavigate();
   const me = useQuery(authQueries.me());
 
@@ -22,7 +35,7 @@ function WorkspacePage() {
         onModeChange={(mode) => void navigate({ search: (search) => ({ ...search, auth: mode }), replace: true })}
         onClose={() => void navigate({ search: ({ project }) => ({ project }), replace: true })}
         onDone={() => {
-          if (redirect) void navigate({ href: safeRedirect(redirect), replace: true });
+          if (returnTo) void navigate({ href: safeRedirect(returnTo), replace: true });
           else void navigate({ search: ({ project }) => ({ project }), replace: true });
         }}
       />
