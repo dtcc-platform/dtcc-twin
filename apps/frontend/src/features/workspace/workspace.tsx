@@ -22,7 +22,7 @@ import { WorkspacePanel } from "@/features/workspace/workspace-panel/workspace-p
 import { cn } from "@/lib/utils";
 import { useOpenProject } from "./use-open-project";
 import { useOpenVersion } from "./use-open-version";
-import { useRememberProject } from "./use-remember-project";
+import { useRememberSelection } from "./use-remember-selection";
 import { useSelectionInAddress } from "./use-selection-in-address";
 import { WorkspaceStoreContext, createWorkspaceStore } from "./workspace-store";
 
@@ -37,8 +37,9 @@ export function Workspace() {
   const open = useOpenProject();
   const openId = open.status === "open" ? open.project.id : null;
   const version = useOpenVersion(openId);
-  useSelectionInAddress(openId, version.status === "open" ? version.version.id : null);
-  useRememberProject(openId);
+  const versionId = version.status === "open" ? version.version.id : null;
+  useSelectionInAddress(openId, versionId);
+  useRememberSelection(openId, versionId);
   const [areaStore] = useState(createAreaStore);
   const { cancelDrawing } = useStore(areaStore, (state) => state.actions);
   // A fresh store whenever the logged-in user changes, so no one sees, or polls, another user's results.
