@@ -1,23 +1,23 @@
 import { LayerList } from "@/features/layers/list/layer-list";
-import { useLayersStore } from "@/features/layers/layers-store";
+import { useOpenLayers } from "@/features/layers/use-open-layers";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 
-/** The results on the map; + opens Datasets to run one. */
+/** The open area's layers; + opens Datasets to add one. */
 export function LayersSection() {
-  const count = useLayersStore((state) => state.layers.length);
+  const layers = useOpenLayers();
   const { setRight } = useWorkspaceStore((state) => state.actions);
 
   return (
     <PanelSection
       title="Layers"
-      count={count}
+      count={layers.length}
       addLabel="Add a layer from Datasets"
       onAdd={() => {
         setRight("datasets");
       }}
     >
-      {count > 0 && <LayerList />}
+      {layers.length > 0 && <LayerList layers={layers} />}
     </PanelSection>
   );
 }

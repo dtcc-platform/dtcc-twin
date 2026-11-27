@@ -12,7 +12,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { FieldError, FieldGroup } from "@/components/ui/field";
 import { areaBounds } from "@/features/area/area";
 import { usePendingDownloadsStore } from "@/features/jobs/pending-downloads-store";
-import { useLayersStore } from "@/features/layers/layers-store";
+import { layerMutations } from "@/api/layers";
 import { useOpenArea } from "@/features/workspace/use-open-area";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { drawsOnMap } from "@/lib/artifact-formats";
@@ -37,7 +37,8 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
     defaultValues: initialValues(fields),
   });
   const me = useQuery(authQueries.me());
-  const area = useOpenArea().area?.box ?? null;
+  const openArea = useOpenArea().area;
+  const area = openArea?.box ?? null;
   const watched = useWatch({ control: form.control });
   const [chosenFormat, setChosenFormat] = useState<string | null>(null);
   const choices = formatChoices(dataset, changedParameters(fields, watched));
@@ -45,12 +46,13 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
 
   const create = useMutation(jobMutations.create());
   const { setRight } = useWorkspaceStore((state) => state.actions);
-  const { add: addLayer } = useLayersStore((state) => state.actions);
+  const createLayer = useMutation(layerMutations.create());
   const { add: addDownload } = usePendingDownloadsStore((state) => state.actions);
   const runnable = area !== null && me.data?.status === "active" && !create.isPending;
 
   function submit(values: DatasetFormValues, action: "add-to-area" | "download") {
-    if (!area) return;
+    if (!openArea || !area) return;
+    const areaId = openArea.id;
     const body: CreateJobBody = { dataset: dataset.name, parameters: jobParameters(fields, values, areaBounds(area)) };
     if (format !== null) body.artifactFormat = format;
     // The promise, not mutate's callbacks: those don't run once the form has closed, and the job must still reach the
@@ -65,10 +67,16 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
           });
           return;
         }
-        addLayer({ jobId: job.id, title: dataset.title });
-        toast.success("Job submitted", {
-          description: `${dataset.title} shows on the map when it's done`,
-        });
+        createLayer.mutateAsync({ areaId, body: { jobId: job.id, name: dataset.title } }).then(
+          () => {
+            toast.success("Job submitted", { description: `${dataset.title} shows on the map when it's done` });
+          },
+          (error: unknown) => {
+            toast.error("Job submitted, but its layer couldn't be added", {
+              description: error instanceof Error ? error.message : undefined,
+            });
+          },
+        );
       },
       (error: unknown) => {
         if (error instanceof ApiError && error.body?.code === "TOO_MANY_REQUESTS") {

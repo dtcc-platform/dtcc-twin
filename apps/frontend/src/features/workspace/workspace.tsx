@@ -1,9 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
 import { MapIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MapProvider } from "react-map-gl/maplibre";
 import { useStore } from "zustand";
-import { authQueries } from "@/api/auth";
 import { Button } from "@/components/ui/button";
 import { AreaBoxes } from "@/features/area/box/area-boxes";
 import { AreaDraw } from "@/features/area/box/area-draw";
@@ -12,7 +10,6 @@ import { AreaStoreContext, createAreaStore } from "@/features/area/area-store";
 import { BoundsInspector } from "@/features/area/bounds-inspector/bounds-inspector";
 import { DatasetsPanel } from "@/features/datasets/datasets-panel";
 import { DownloadsPanel } from "@/features/jobs/downloads-panel";
-import { LayersStoreContext, createLayersStore } from "@/features/layers/layers-store";
 import { ResultLayers } from "@/features/layers/map/result-layers";
 import { HintBar } from "@/features/workspace/hint-bar/hint-bar";
 import { MapControls } from "@/features/workspace/map-controls/map-controls";
@@ -33,10 +30,6 @@ export function Workspace() {
   const [areaStore] = useState(createAreaStore);
   const drawing = useStore(areaStore, (state) => state.drawing !== null);
   const { stopDrawing } = useStore(areaStore, (state) => state.actions);
-  // A fresh store whenever the logged-in user changes, so no one sees, or polls, another user's results.
-  const userId = useQuery(authQueries.me()).data?.id ?? null;
-  const [layers, setLayers] = useState(() => ({ userId, store: createLayersStore() }));
-  if (layers.userId !== userId) setLayers({ userId, store: createLayersStore() });
 
   // The Workspace panel stays open on Esc.
   useEffect(() => {
@@ -56,55 +49,53 @@ export function Workspace() {
     <MapProvider>
       <WorkspaceStoreContext value={store}>
         <AreaStoreContext value={areaStore}>
-          <LayersStoreContext value={layers.store}>
-            <MapView>
-              <AreaBoxes />
-              {drawing && <AreaDraw />}
-              <AreaSizeLabel />
-              <ResultLayers />
-            </MapView>
-            <TopBar />
-            <div className="pointer-events-none absolute top-17 bottom-3 left-3 z-10 flex items-start gap-2 *:pointer-events-auto">
-              {panelOpen ? (
-                <WorkspacePanel
-                  onClose={() => {
-                    setPanelOpen(false);
-                  }}
-                />
-              ) : (
-                <Button
-                  variant="outline"
-                  className="size-12 rounded-xl bg-card shadow-md [&_svg:not([class*='size-'])]:size-5"
-                  aria-label="Open the workspace"
-                  onClick={() => {
-                    setPanelOpen(true);
-                  }}
-                >
-                  <MapIcon className="stroke-[1.5]" />
-                </Button>
-              )}
-              {drawing && (
-                <div className={cn(column, "animate-in duration-200 fade-in slide-in-from-left-2")}>
-                  <BoundsInspector onClose={stopDrawing} />
-                </div>
-              )}
-            </div>
-            <PanelButtons />
-            {right && (
-              <div
-                key={right}
-                className={cn(
-                  column,
-                  "absolute top-17 right-16 bottom-3 z-10 animate-in duration-200 fade-in slide-in-from-right-2",
-                )}
+          <MapView>
+            <AreaBoxes />
+            {drawing && <AreaDraw />}
+            <AreaSizeLabel />
+            <ResultLayers />
+          </MapView>
+          <TopBar />
+          <div className="pointer-events-none absolute top-17 bottom-3 left-3 z-10 flex items-start gap-2 *:pointer-events-auto">
+            {panelOpen ? (
+              <WorkspacePanel
+                onClose={() => {
+                  setPanelOpen(false);
+                }}
+              />
+            ) : (
+              <Button
+                variant="outline"
+                className="size-12 rounded-xl bg-card shadow-md [&_svg:not([class*='size-'])]:size-5"
+                aria-label="Open the workspace"
+                onClick={() => {
+                  setPanelOpen(true);
+                }}
               >
-                {right === "datasets" && <DatasetsPanel kind="datasets" onClose={closeRight} />}
-                {right === "downloads" && <DownloadsPanel onClose={closeRight} />}
+                <MapIcon className="stroke-[1.5]" />
+              </Button>
+            )}
+            {drawing && (
+              <div className={cn(column, "animate-in duration-200 fade-in slide-in-from-left-2")}>
+                <BoundsInspector onClose={stopDrawing} />
               </div>
             )}
-            <HintBar />
-            <MapControls />
-          </LayersStoreContext>
+          </div>
+          <PanelButtons />
+          {right && (
+            <div
+              key={right}
+              className={cn(
+                column,
+                "absolute top-17 right-16 bottom-3 z-10 animate-in duration-200 fade-in slide-in-from-right-2",
+              )}
+            >
+              {right === "datasets" && <DatasetsPanel kind="datasets" onClose={closeRight} />}
+              {right === "downloads" && <DownloadsPanel onClose={closeRight} />}
+            </div>
+          )}
+          <HintBar />
+          <MapControls />
         </AreaStoreContext>
       </WorkspaceStoreContext>
     </MapProvider>
