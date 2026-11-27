@@ -8,6 +8,12 @@ describe("createLayerBodySchema", () => {
     expect(createLayerBodySchema.parse({ jobId, name: "  Urban heat  " })).toEqual({ jobId, name: "Urban heat" });
   });
 
+  it("takes a color as #rrggbb, or none", () => {
+    expect(createLayerBodySchema.parse({ jobId, name: "Heat", color: "#2563eb" }).color).toBe("#2563eb");
+    expect(createLayerBodySchema.safeParse({ jobId, name: "Heat", color: "blue" }).success).toBe(false);
+    expect(updateLayerBodySchema.safeParse({ color: "#2563e" }).success).toBe(false);
+  });
+
   it("rejects a missing name or a job that isn't an id", () => {
     expect(createLayerBodySchema.safeParse({ jobId }).success).toBe(false);
     expect(createLayerBodySchema.safeParse({ jobId: "heat", name: "Urban heat" }).success).toBe(false);

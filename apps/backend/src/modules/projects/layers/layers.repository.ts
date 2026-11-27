@@ -6,6 +6,7 @@ import type { Database, Transaction } from "../../../infra/database/database.js"
 import { areaOwnedBy } from "../areas/areas.repository.js";
 import { areas } from "../areas/areas.table.js";
 import { touchVersion } from "../versions/versions.repository.js";
+import { nextLayerColor } from "./layer-colors.js";
 import { layers } from "./layers.table.js";
 
 @Injectable()
@@ -43,13 +44,14 @@ export class LayersRepository {
     return row && toLayer(row);
   }
 
-  /** Undefined when the area isn't the user's. */
+  /** Undefined when the area isn't the user's. Without a color, the layer gets the palette's next for the area. */
   async insert(userId: string, areaId: string, values: CreateLayerBody): Promise<Layer | undefined> {
     return this.db.transaction(async (tx) => {
       if (!(await touchAreaVersion(tx, userId, areaId))) return undefined;
+      const color = values.color ?? nextLayerColor(await tx.$count(layers, eq(layers.areaId, areaId)));
       const [row] = await tx
         .insert(layers)
-        .values({ areaId, ...values })
+        .values({ areaId, ...values, color })
         .returning();
       if (!row) throw new Error("INSERT … RETURNING returned no row");
       return toLayer(row);
@@ -100,6 +102,7 @@ function toLayer(row: typeof layers.$inferSelect): Layer {
     name: row.name,
     visible: row.visible,
     opacity: row.opacity,
+    color: row.color,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

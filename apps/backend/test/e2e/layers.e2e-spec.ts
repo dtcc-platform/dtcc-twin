@@ -72,8 +72,14 @@ describe("Layers (e2e)", () => {
     return { version, area };
   }
 
-  async function createLayer(agent: Agent, areaId: string, jobId: string, name = "Urban heat"): Promise<Layer> {
-    const response = await agent.post(`/api/areas/${areaId}/layers`).send({ jobId, name }).expect(201);
+  async function createLayer(
+    agent: Agent,
+    areaId: string,
+    jobId: string,
+    name = "Urban heat",
+    color?: string,
+  ): Promise<Layer> {
+    const response = await agent.post(`/api/areas/${areaId}/layers`).send({ jobId, name, color }).expect(201);
     return layerSchema.parse(response.body);
   }
 
@@ -176,6 +182,21 @@ describe("Layers (e2e)", () => {
       expectEditedSince(before, await editedAt(ada, version));
     });
 
+    it("gives each layer of an area the palette's next color, unless one is given", async () => {
+      const { area } = await newArea(ada);
+      const job = await createJob("ada@example.com");
+
+      const first = await createLayer(ada, area.id, job);
+      const second = await createLayer(ada, area.id, job);
+      const chosen = await createLayer(ada, area.id, job, "Chosen", "#123abc");
+      const elsewhere = await createLayer(ada, (await newArea(ada)).area.id, job);
+
+      expect(first.color).toMatch(/^#[0-9a-f]{6}$/);
+      expect(second.color).not.toBe(first.color);
+      expect(chosen.color).toBe("#123abc");
+      expect(elsewhere.color).toBe(first.color);
+    });
+
     it("rejects an invalid body with the path of each issue", async () => {
       const { area } = await newArea(ada);
 
@@ -228,11 +249,11 @@ describe("Layers (e2e)", () => {
 
       const response = await ada
         .patch(`/api/layers/${layer.id}`)
-        .send({ name: "  Heat  ", visible: false, opacity: 0.5 })
+        .send({ name: "  Heat  ", visible: false, opacity: 0.5, color: "#123abc" })
         .expect(200);
 
       const changed = layerSchema.parse(response.body);
-      expect(changed).toMatchObject({ id: layer.id, name: "Heat", visible: false, opacity: 0.5 });
+      expect(changed).toMatchObject({ id: layer.id, name: "Heat", visible: false, opacity: 0.5, color: "#123abc" });
       expect(Date.parse(changed.updatedAt)).toBeGreaterThan(Date.parse(layer.updatedAt));
       expectEditedSince(before, await editedAt(ada, version));
     });
@@ -246,6 +267,15 @@ describe("Layers (e2e)", () => {
 
       expect(layerSchema.parse(response.body)).toEqual(layer);
       expect(await editedAt(ada, version)).toEqual(before);
+    });
+
+    it("rejects a color that isn't #rrggbb", async () => {
+      const { area } = await newArea(ada);
+      const layer = await createLayer(ada, area.id, await createJob("ada@example.com"));
+
+      const response = await ada.patch(`/api/layers/${layer.id}`).send({ color: "blue" }).expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.errors?.map((issue) => issue.path)).toEqual(["color"]);
     });
 
     it("rejects an opacity above 1", async () => {

@@ -19,6 +19,7 @@ export const layers = snakeCase.table(
     name: varchar({ length: 100 }).notNull(),
     visible: boolean().notNull().default(true),
     opacity: doublePrecision().notNull().default(1),
+    color: varchar({ length: 7 }).notNull(),
     ...timestamps,
   },
   (table) => [index("layers_area_id_index").on(table.areaId), index("layers_job_id_index").on(table.jobId)],
