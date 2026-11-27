@@ -197,6 +197,19 @@ describe("Layers (e2e)", () => {
       expect(elsewhere.color).toBe(first.color);
     });
 
+    it("gives a new layer the color of one that was removed, not one still in use", async () => {
+      const { area } = await newArea(ada);
+      const job = await createJob("ada@example.com");
+      const first = await createLayer(ada, area.id, job);
+      const second = await createLayer(ada, area.id, job);
+
+      await ada.delete(`/api/layers/${first.id}`).expect(204);
+      const third = await createLayer(ada, area.id, job);
+
+      expect(third.color).toBe(first.color);
+      expect(third.color).not.toBe(second.color);
+    });
+
     it("rejects an invalid body with the path of each issue", async () => {
       const { area } = await newArea(ada);
 

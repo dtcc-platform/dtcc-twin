@@ -48,7 +48,7 @@ export class LayersRepository {
   async insert(userId: string, areaId: string, values: CreateLayerBody): Promise<Layer | undefined> {
     return this.db.transaction(async (tx) => {
       if (!(await touchAreaVersion(tx, userId, areaId))) return undefined;
-      const color = values.color ?? nextLayerColor(await tx.$count(layers, eq(layers.areaId, areaId)));
+      const color = values.color ?? nextLayerColor(await colorsIn(tx, areaId));
       const [row] = await tx
         .insert(layers)
         .values({ areaId, ...values, color })
@@ -87,6 +87,11 @@ export class LayersRepository {
 
 function layerOwnedBy(db: Database | Transaction, userId: string): SQL {
   return inArray(layers.areaId, db.select({ id: areas.id }).from(areas).where(areaOwnedBy(db, userId)));
+}
+
+async function colorsIn(tx: Transaction, areaId: string): Promise<string[]> {
+  const rows = await tx.select({ color: layers.color }).from(layers).where(eq(layers.areaId, areaId));
+  return rows.map((row) => row.color);
 }
 
 async function touchAreaVersion(tx: Transaction, userId: string, areaId: string): Promise<boolean> {

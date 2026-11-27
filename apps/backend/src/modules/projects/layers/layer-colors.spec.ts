@@ -1,13 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { layerColors, nextLayerColor } from "./layer-colors.js";
 
+const [first, second, third] = layerColors;
+
 describe("nextLayerColor", () => {
   it("goes through the palette as an area gets layers", () => {
-    expect(nextLayerColor(0)).toBe(layerColors[0]);
-    expect(nextLayerColor(1)).toBe(layerColors[1]);
+    expect(nextLayerColor([])).toBe(first);
+    expect(nextLayerColor([first])).toBe(second);
+    expect(nextLayerColor([first, second])).toBe(third);
   });
 
-  it("starts over once the palette runs out", () => {
-    expect(nextLayerColor(layerColors.length)).toBe(layerColors[0]);
+  it("takes a color back up once the layer that had it is gone", () => {
+    expect(nextLayerColor([second, third])).toBe(first);
+  });
+
+  it("passes over colors the palette doesn't have", () => {
+    expect(nextLayerColor(["#123abc"])).toBe(first);
+  });
+
+  it("starts over once every palette color is in use", () => {
+    expect(nextLayerColor([...layerColors])).toBe(first);
+    expect(nextLayerColor([...layerColors, first])).toBe(second);
   });
 });
