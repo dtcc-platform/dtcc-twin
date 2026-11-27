@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { areaSizeProblem, areaSizeProblemText, areaSquareMetres, formatSquareMetres } from "@/features/area/area";
 import { useAreaStore } from "@/features/area/area-store";
 
-/** The size of the box being drawn, moved or resized, at its north-east corner. */
+/** The size of the box being drawn, at its north-east corner. */
 export function AreaSizeLabel() {
   const preview = useAreaStore((state) => state.preview);
   if (!preview) return null;

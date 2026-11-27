@@ -19,6 +19,8 @@ export const areaQueries = {
 export const areaMutations = {
   create: () =>
     mutationOptions({
+      // Keyed, so the map can draw an area's box while it is being saved.
+      mutationKey: [...all, "create"],
       mutationFn: async ({ versionId, body }: { versionId: string; body: CreateAreaBody }) =>
         (await api.post<Area>(`/versions/${versionId}/areas`, body)).data,
       onSuccess: (_area, _variables, _onMutateResult, { client }) => invalidate(client),

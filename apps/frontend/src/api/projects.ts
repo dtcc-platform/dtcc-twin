@@ -11,11 +11,6 @@ export const projectQueries = {
       queryKey: [...all, "list", query],
       queryFn: async ({ signal }) => (await api.get<ProjectPage>("/projects", { params: query, signal })).data,
     }),
-  detail: (id: string) =>
-    queryOptions({
-      queryKey: [...all, "detail", id],
-      queryFn: async ({ signal }) => (await api.get<Project>(`/projects/${id}`, { signal })).data,
-    }),
 };
 
 export const projectMutations = {

@@ -70,7 +70,6 @@ function AreaRow({ area, open }: { area: Area; open: boolean }) {
         variant="ghost"
         size="icon-sm"
         aria-label={area.visible ? `Hide ${area.name}` : `Show ${area.name}`}
-        aria-pressed={!area.visible}
         disabled={update.isPending}
         onClick={() => {
           update.mutate(
