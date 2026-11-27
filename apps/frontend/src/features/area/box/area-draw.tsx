@@ -1,36 +1,31 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useEffectEvent } from "react";
 import { useMap } from "react-map-gl/maplibre";
-import {
-  TerraDraw,
-  TerraDrawRectangleMode,
-  TerraDrawSelectMode,
-  type GeoJSONStoreFeatures,
-  type TerraDrawEventListeners,
-} from "terra-draw";
+import { TerraDraw, TerraDrawRectangleMode, type GeoJSONStoreFeatures, type TerraDrawEventListeners } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import { areaSizeProblem, areaSquareMetres, type Area } from "@/features/area/area";
 import { AreaStoreContext, type AreaStore } from "@/features/area/area-store";
+import { useCreateArea } from "@/features/area/use-create-area";
 
 const dtccPurple = "#5038c2";
-const white = "#ffffff";
 
-/** Draws the area on the map and lets the user draw, move and resize it; renders nothing itself. */
+/** The tool that draws a new area's box on the map; mounted only while drawing, and renders nothing itself. */
 export function AreaDraw() {
   const map = useMap().current?.getMap();
   const store = useContext(AreaStoreContext);
+  const onDrawn = useEffectEvent(useCreateArea());
 
   // Terra Draw lives outside React.
   useEffect(() => {
     if (!map || !store) return;
-    return syncAreaDrawing(map, store);
+    return drawBox(map, store, onDrawn);
   }, [map, store]);
 
   return null;
 }
 
-/** Starts Terra Draw on a loaded map and keeps it and the store in step; returns the cleanup. */
-function syncAreaDrawing(map: MapLibreMap, store: AreaStore): () => void {
+/** Runs Terra Draw on a loaded map until the cleanup it returns, reporting the box as it is drawn and once done. */
+function drawBox(map: MapLibreMap, store: AreaStore, onDrawn: (box: Area) => void): () => void {
   const draw = new TerraDraw({
     adapter: new TerraDrawMapLibreGLAdapter({ map }),
     modes: [
@@ -44,47 +39,14 @@ function syncAreaDrawing(map: MapLibreMap, store: AreaStore): () => void {
           updateType === "finish" ? withinLimits(feature) : { valid: true },
         styles: { fillColor: dtccPurple, fillOpacity: 0.2, outlineColor: dtccPurple, outlineWidth: 2 },
       }),
-      new TerraDrawSelectMode({
-        keyEvents: null,
-        // Always selected, so the box can be dragged without clicking it first.
-        allowManualDeselection: false,
-        flags: {
-          rectangle: {
-            feature: {
-              draggable: true,
-              validation: withinLimits,
-              coordinates: { resizable: "opposite" },
-            },
-          },
-        },
-        styles: {
-          selectedPolygonColor: dtccPurple,
-          selectedPolygonFillOpacity: 0.2,
-          selectedPolygonOutlineColor: dtccPurple,
-          selectedPolygonOutlineWidth: 2,
-          selectionPointColor: white,
-          selectionPointWidth: 5,
-          selectionPointOutlineColor: dtccPurple,
-          selectionPointOutlineWidth: 2,
-        },
-      }),
     ],
   });
-
-  function show(area: Area | null) {
-    draw.clear();
-    draw.setMode("select");
-    if (!area) return;
-    const [result] = draw.addFeatures([toFeature(area)]);
-    if (result?.valid && result.id !== undefined) draw.selectFeature(result.id);
-  }
 
   const onChange: TerraDrawEventListeners["change"] = (ids, type, context) => {
     if (context && "origin" in context) return;
     const { placeFirstCorner, setPreview } = store.getState().actions;
     if (type === "create") placeFirstCorner();
     const feature = ids[0] === undefined ? undefined : draw.getSnapshotFeature(ids[0]);
-    // Selecting and deselecting update properties too; only a changed geometry is a new preview.
     if (type === "update" && context?.target === "geometry" && feature?.geometry.type === "Polygon") {
       setPreview(toArea(feature));
     }
@@ -93,22 +55,12 @@ function syncAreaDrawing(map: MapLibreMap, store: AreaStore): () => void {
   const onFinish: TerraDrawEventListeners["finish"] = (id) => {
     const feature = draw.getSnapshotFeature(id);
     if (feature?.geometry.type !== "Polygon") return;
-    const area = toArea(feature);
-    // trap: Terra Draw is still handling the finished box during this event, so it's redrawn selected only after.
+    const box = toArea(feature);
+    // trap: Terra Draw is still handling the finished box during this event, and reporting it stops Terra Draw.
     queueMicrotask(() => {
-      store.getState().actions.setArea(area);
+      onDrawn(box);
     });
   };
-
-  const unsubscribe = store.subscribe((state, previous) => {
-    if (state.drawing && !previous.drawing) {
-      draw.clear();
-      draw.setMode("rectangle");
-      return;
-    }
-    // A cancelled drawing leaves rectangle mode behind, so show even when there's still no area.
-    if (state.area !== previous.area || (previous.drawing && !state.drawing)) show(state.area);
-  });
 
   // trap: leaving the page removes the map before this cleanup runs, and stopping Terra Draw then clears
   // sources that went with it. The map took Terra Draw's layers along, so there is nothing left to stop.
@@ -121,10 +73,9 @@ function syncAreaDrawing(map: MapLibreMap, store: AreaStore): () => void {
   draw.start();
   draw.on("change", onChange);
   draw.on("finish", onFinish);
-  show(store.getState().area);
+  draw.setMode("rectangle");
 
   return () => {
-    unsubscribe();
     if (mapRemoved) return;
     map.off("remove", onMapRemove);
     draw.stop();
@@ -133,25 +84,6 @@ function syncAreaDrawing(map: MapLibreMap, store: AreaStore): () => void {
 
 function withinLimits(feature: GeoJSONStoreFeatures) {
   return { valid: areaSizeProblem(areaSquareMetres(toArea(feature))) === undefined };
-}
-
-function toFeature({ west, south, east, north }: Area): GeoJSONStoreFeatures {
-  return {
-    type: "Feature",
-    geometry: {
-      type: "Polygon",
-      coordinates: [
-        [
-          [west, south],
-          [east, south],
-          [east, north],
-          [west, north],
-          [west, south],
-        ],
-      ],
-    },
-    properties: { mode: "rectangle" },
-  };
 }
 
 function toArea(feature: GeoJSONStoreFeatures): Area {

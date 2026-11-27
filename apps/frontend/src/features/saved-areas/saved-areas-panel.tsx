@@ -16,7 +16,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { FieldError, FieldGroup } from "@/components/ui/field";
 import { Spinner } from "@/components/ui/spinner";
 import { areaSquareMetres, formatSquareMetres } from "@/features/area/area";
-import { useAreaStore } from "@/features/area/area-store";
+import { useOpenArea } from "@/features/workspace/use-open-area";
 import { workspaceMapId } from "@/features/workspace/map/map-view";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { showSubmitError } from "@/lib/show-submit-error";
@@ -54,7 +54,7 @@ export function SavedAreasPanel({ onClose }: { onClose: () => void }) {
 const nameSchema = createSavedAreaBodySchema.pick({ name: true });
 
 function SaveAreaForm() {
-  const area = useAreaStore((state) => state.area);
+  const area = useOpenArea().area?.box ?? null;
   // The list's own query: one request for both.
   const savedAreas = useQuery(savedAreaQueries.list({ limit }));
   const alreadySaved = findSavedArea(area, savedAreas.data?.items ?? []);
@@ -123,13 +123,11 @@ function SavedAreaList() {
 
 function SavedAreaItem({ savedArea }: { savedArea: SavedArea }) {
   const [renaming, setRenaming] = useState(false);
-  const { setArea } = useAreaStore((state) => state.actions);
   const map = useMap()[workspaceMapId];
   const remove = useMutation(savedAreaMutations.delete());
   const { west, south, east, north } = savedArea.area;
 
   function load() {
-    setArea(savedArea.area);
     map?.fitBounds(
       [
         [west, south],

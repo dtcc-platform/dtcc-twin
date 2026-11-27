@@ -28,11 +28,11 @@ const column = "pointer-events-none flex w-88 flex-col gap-2 *:pointer-events-au
 export function Workspace() {
   const [store] = useState(createWorkspaceStore);
   const right = useStore(store, (state) => state.right);
-  const boundsOpen = useStore(store, (state) => state.boundsOpen);
-  const { closeRight, closeBounds } = useStore(store, (state) => state.actions);
+  const { closeRight } = useStore(store, (state) => state.actions);
   const [panelOpen, setPanelOpen] = useState(true);
   const [areaStore] = useState(createAreaStore);
-  const { cancelDrawing } = useStore(areaStore, (state) => state.actions);
+  const drawing = useStore(areaStore, (state) => state.drawing !== null);
+  const { stopDrawing } = useStore(areaStore, (state) => state.actions);
   // A fresh store whenever the logged-in user changes, so no one sees, or polls, another user's results.
   const userId = useQuery(authQueries.me()).data?.id ?? null;
   const [layers, setLayers] = useState(() => ({ userId, store: createLayersStore() }));
@@ -43,15 +43,14 @@ export function Workspace() {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       closeRight();
-      closeBounds();
-      cancelDrawing();
+      stopDrawing();
     }
 
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [closeRight, closeBounds, cancelDrawing]);
+  }, [closeRight, stopDrawing]);
 
   return (
     <MapProvider>
@@ -60,7 +59,7 @@ export function Workspace() {
           <LayersStoreContext value={layers.store}>
             <MapView>
               <AreaBoxes />
-              <AreaDraw />
+              {drawing && <AreaDraw />}
               <AreaSizeLabel />
               <ResultLayers />
             </MapView>
@@ -84,9 +83,9 @@ export function Workspace() {
                   <MapIcon className="stroke-[1.5]" />
                 </Button>
               )}
-              {boundsOpen && (
+              {drawing && (
                 <div className={cn(column, "animate-in duration-200 fade-in slide-in-from-left-2")}>
-                  <BoundsInspector onClose={closeBounds} />
+                  <BoundsInspector onClose={stopDrawing} />
                 </div>
               )}
             </div>

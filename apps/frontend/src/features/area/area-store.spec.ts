@@ -2,26 +2,21 @@ import { describe, expect, it } from "vitest";
 import type { Area } from "./area.ts";
 import { createAreaStore } from "./area-store.ts";
 
-const first: Area = { west: 11.97, south: 57.686, east: 11.98, north: 57.692 };
-const second: Area = { west: 11.95, south: 57.68, east: 11.96, north: 57.69 };
+const box: Area = { west: 11.97, south: 57.686, east: 11.98, north: 57.692 };
 
 describe("createAreaStore", () => {
-  it("starts with no area and not drawing", () => {
-    const { area, drawing, preview } = createAreaStore().getState();
+  it("starts not drawing", () => {
+    const { drawing, preview } = createAreaStore().getState();
 
-    expect(area).toBeNull();
     expect(drawing).toBeNull();
     expect(preview).toBeNull();
   });
 
-  it("discards the current area when a new drawing starts", () => {
+  it("starts a drawing at its first corner", () => {
     const store = createAreaStore();
-    const { setArea, startDrawing } = store.getState().actions;
 
-    setArea(first);
-    startDrawing();
+    store.getState().actions.startDrawing();
 
-    expect(store.getState().area).toBeNull();
     expect(store.getState().drawing).toBe("first-corner");
   });
 
@@ -43,63 +38,37 @@ describe("createAreaStore", () => {
     expect(store.getState().drawing).toBeNull();
   });
 
-  it("ends the drawing with the drawn box as the area", () => {
+  it("keeps the box as it is being drawn", () => {
     const store = createAreaStore();
-    const { startDrawing, placeFirstCorner, setPreview, setArea } = store.getState().actions;
+    const { startDrawing, setPreview } = store.getState().actions;
+
+    startDrawing();
+    setPreview(box);
+
+    expect(store.getState().preview).toEqual(box);
+  });
+
+  it("leaves nothing behind when the drawing stops, finished or cancelled", () => {
+    const store = createAreaStore();
+    const { startDrawing, placeFirstCorner, setPreview, stopDrawing } = store.getState().actions;
 
     startDrawing();
     placeFirstCorner();
-    setPreview(first);
-    setArea(first);
+    setPreview(box);
+    stopDrawing();
 
-    expect(store.getState().area).toEqual(first);
     expect(store.getState().drawing).toBeNull();
     expect(store.getState().preview).toBeNull();
   });
 
-  it("leaves no area when a drawing is cancelled", () => {
+  it("starts each drawing without the last one's box", () => {
     const store = createAreaStore();
-    const { setArea, startDrawing, placeFirstCorner, setPreview, cancelDrawing } = store.getState().actions;
-
-    setArea(first);
-    startDrawing();
-    placeFirstCorner();
-    setPreview(second);
-    cancelDrawing();
-
-    expect(store.getState().area).toBeNull();
-    expect(store.getState().drawing).toBeNull();
-    expect(store.getState().preview).toBeNull();
-  });
-
-  it("replaces the area when it is moved or resized", () => {
-    const store = createAreaStore();
-    const { setArea, setPreview } = store.getState().actions;
-
-    setArea(first);
-    setPreview(second);
-
-    expect(store.getState().preview).toEqual(second);
-    expect(store.getState().area).toEqual(first);
-
-    setArea(second);
-
-    expect(store.getState().area).toEqual(second);
-    expect(store.getState().preview).toBeNull();
-  });
-
-  it("clears the area, and any drawing in progress", () => {
-    const store = createAreaStore();
-    const { setArea, clearArea, startDrawing } = store.getState().actions;
-
-    setArea(first);
-    clearArea();
-
-    expect(store.getState().area).toBeNull();
+    const { startDrawing, setPreview } = store.getState().actions;
 
     startDrawing();
-    clearArea();
+    setPreview(box);
+    startDrawing();
 
-    expect(store.getState().drawing).toBeNull();
+    expect(store.getState().preview).toBeNull();
   });
 });

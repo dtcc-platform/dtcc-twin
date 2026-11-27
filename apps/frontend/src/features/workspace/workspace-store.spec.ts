@@ -2,11 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createWorkspaceStore } from "./workspace-store.ts";
 
 describe("createWorkspaceStore", () => {
-  it("starts with the right column empty and the bounds inspector closed", () => {
-    const store = createWorkspaceStore();
-
-    expect(store.getState().right).toBeNull();
-    expect(store.getState().boundsOpen).toBe(false);
+  it("starts with the right column empty", () => {
+    expect(createWorkspaceStore().getState().right).toBeNull();
   });
 
   it("shows content on the right and replaces whatever was there", () => {
@@ -19,31 +16,13 @@ describe("createWorkspaceStore", () => {
     expect(store.getState().right).toBe("downloads");
   });
 
-  it("closes the right column without touching the bounds inspector", () => {
+  it("closes the right column", () => {
     const store = createWorkspaceStore();
-    const { setRight, closeRight, openBounds } = store.getState().actions;
+    const { setRight, closeRight } = store.getState().actions;
 
-    openBounds();
     setRight("datasets");
     closeRight();
 
     expect(store.getState().right).toBeNull();
-    expect(store.getState().boundsOpen).toBe(true);
-  });
-
-  it("opens and closes the bounds inspector without touching the right column", () => {
-    const store = createWorkspaceStore();
-    const { setRight, openBounds, closeBounds } = store.getState().actions;
-
-    setRight("datasets");
-    openBounds();
-
-    expect(store.getState().boundsOpen).toBe(true);
-    expect(store.getState().right).toBe("datasets");
-
-    closeBounds();
-
-    expect(store.getState().boundsOpen).toBe(false);
-    expect(store.getState().right).toBe("datasets");
   });
 });

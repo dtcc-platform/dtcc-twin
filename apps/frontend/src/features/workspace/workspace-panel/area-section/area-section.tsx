@@ -10,14 +10,12 @@ import { useAreaStore } from "@/features/area/area-store";
 import { workspaceMapId } from "@/features/workspace/map/map-view";
 import { useOpenArea } from "@/features/workspace/use-open-area";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
-import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 
 /** The open version's areas; choosing one opens it and moves the map to it, and + draws a new one. */
 export function AreaSection() {
   const { versionId, areas, area: open } = useOpenArea();
   const drawing = useAreaStore((state) => state.drawing);
-  const { startDrawing, cancelDrawing } = useAreaStore((state) => state.actions);
-  const { openBounds } = useWorkspaceStore((state) => state.actions);
+  const { startDrawing, stopDrawing } = useAreaStore((state) => state.actions);
 
   return (
     <PanelSection
@@ -25,18 +23,7 @@ export function AreaSection() {
       count={areas.length}
       addLabel="Draw an area"
       addPressed={drawing !== null}
-      onAdd={
-        versionId === null
-          ? undefined
-          : () => {
-              if (drawing) {
-                cancelDrawing();
-                return;
-              }
-              startDrawing();
-              openBounds();
-            }
-      }
+      onAdd={versionId === null ? undefined : drawing ? stopDrawing : startDrawing}
     >
       {areas.length > 0 && (
         <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">

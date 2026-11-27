@@ -6,13 +6,9 @@ export type RightContent = "datasets" | "downloads";
 
 type WorkspaceState = {
   right: RightContent | null;
-  /** The bounds inspector, beside the Workspace panel. */
-  boundsOpen: boolean;
   actions: {
     setRight: (content: RightContent) => void;
     closeRight: () => void;
-    openBounds: () => void;
-    closeBounds: () => void;
   };
 };
 
@@ -21,12 +17,9 @@ export type WorkspaceStore = ReturnType<typeof createWorkspaceStore>;
 export function createWorkspaceStore() {
   return createStore<WorkspaceState>()((set) => ({
     right: null,
-    boundsOpen: false,
     actions: {
       setRight: (content) => set({ right: content }),
       closeRight: () => set({ right: null }),
-      openBounds: () => set({ boundsOpen: true }),
-      closeBounds: () => set({ boundsOpen: false }),
     },
   }));
 }

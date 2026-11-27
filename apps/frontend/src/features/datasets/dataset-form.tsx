@@ -11,9 +11,9 @@ import { jobMutations } from "@/api/jobs";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { FieldError, FieldGroup } from "@/components/ui/field";
 import { areaBounds } from "@/features/area/area";
-import { useAreaStore } from "@/features/area/area-store";
 import { usePendingDownloadsStore } from "@/features/jobs/pending-downloads-store";
 import { useLayersStore } from "@/features/layers/layers-store";
+import { useOpenArea } from "@/features/workspace/use-open-area";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { drawsOnMap } from "@/lib/artifact-formats";
 import { DatasetFieldControl } from "./dataset-field-control.tsx";
@@ -37,7 +37,7 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
     defaultValues: initialValues(fields),
   });
   const me = useQuery(authQueries.me());
-  const area = useAreaStore((state) => state.area);
+  const area = useOpenArea().area?.box ?? null;
   const watched = useWatch({ control: form.control });
   const [chosenFormat, setChosenFormat] = useState<string | null>(null);
   const choices = formatChoices(dataset, changedParameters(fields, watched));
