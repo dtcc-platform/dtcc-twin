@@ -5,6 +5,7 @@ import { MapProvider } from "react-map-gl/maplibre";
 import { useStore } from "zustand";
 import { authQueries } from "@/api/auth";
 import { Button } from "@/components/ui/button";
+import { AreaBoxes } from "@/features/area/box/area-boxes";
 import { AreaDraw } from "@/features/area/box/area-draw";
 import { AreaSizeLabel } from "@/features/area/box/area-size-label";
 import { AreaStoreContext, createAreaStore } from "@/features/area/area-store";
@@ -58,6 +59,7 @@ export function Workspace() {
         <AreaStoreContext value={areaStore}>
           <LayersStoreContext value={layers.store}>
             <MapView>
+              <AreaBoxes />
               <AreaDraw />
               <AreaSizeLabel />
               <ResultLayers />
