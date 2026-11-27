@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { MutationObserver, type QueryClient } from "@tanstack/react-query";
 import { authQueries } from "@/api/auth";
 import { settingsMutations, settingsQueries } from "@/api/settings";
 import { pickArea, pickProject, pickVersion } from "./selection.ts";
@@ -48,10 +48,8 @@ export function rememberSelection(
   const changes = { lastProjectId: project, ...(version ? { lastVersionId: version } : {}) };
   // In the cache at once, so the next navigation doesn't save it again while this request runs.
   queryClient.setQueryData(settingsQueries.detail().queryKey, { ...settings, ...changes });
-  queryClient
-    .getMutationCache()
-    .build(queryClient, settingsMutations.update())
-    .execute(changes)
-    // Nothing to tell the user: the next navigation saves again.
-    .catch(() => undefined);
+  new MutationObserver(queryClient, settingsMutations.update()).mutate(changes).catch(() => {
+    // Nothing to tell the user: with the cache put back, the next navigation saves again.
+    queryClient.setQueryData(settingsQueries.detail().queryKey, settings);
+  });
 }
