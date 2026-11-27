@@ -1,4 +1,4 @@
-import type { Project, Version } from "@repo/contracts";
+import type { Area, Project, Version } from "@repo/contracts";
 
 /** The project the address names, else the one the user last opened, else the most recently edited: the list's first. */
 export function pickProject(
@@ -27,4 +27,9 @@ export function pickVersion(
       undefined,
     )
   );
+}
+
+/** The area the address names, else the first drawn. */
+export function pickArea(areas: Area[], linkedId: string | undefined): Area | undefined {
+  return areas.find((area) => area.id === linkedId) ?? areas[0];
 }

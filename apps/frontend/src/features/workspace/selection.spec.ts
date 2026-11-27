@@ -1,6 +1,6 @@
-import type { Project, Version } from "@repo/contracts";
+import type { Area, Project, Version } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { pickProject, pickVersion } from "./selection.ts";
+import { pickArea, pickProject, pickVersion } from "./selection.ts";
 
 function project(id: string, name: string): Project {
   return { id, name, createdAt: "2026-11-22T10:00:00.000Z", updatedAt: "2026-11-22T10:00:00.000Z" };
@@ -21,6 +21,23 @@ const first = version("b1", "Version 1", "2026-11-22T10:00:00.000Z");
 const edited = version("b2", "Version 2", "2026-11-22T12:00:00.000Z");
 const third = version("b3", "Version 3", "2026-11-22T11:00:00.000Z");
 const versions = [first, edited, third];
+
+function area(id: string, name: string): Area {
+  return {
+    id,
+    versionId: "v",
+    name,
+    box: { west: 11.93, south: 57.7, east: 11.95, north: 57.71 },
+    visible: true,
+    createdAt: "2026-11-22T09:00:00.000Z",
+    updatedAt: "2026-11-22T09:00:00.000Z",
+  };
+}
+
+// Listed in the order they were drawn, as the backend lists areas.
+const oldTown = area("c1", "Old town");
+const harbour = area("c2", "Harbour");
+const areas = [oldTown, harbour];
 
 describe("pickProject", () => {
   it("picks the project the address names, over the remembered one", () => {
@@ -59,5 +76,20 @@ describe("pickVersion", () => {
 
   it("picks none in a project without versions", () => {
     expect(pickVersion([], third.id, first.id)).toBeUndefined();
+  });
+});
+
+describe("pickArea", () => {
+  it("picks the area the address names", () => {
+    expect(pickArea(areas, harbour.id)).toBe(harbour);
+  });
+
+  it("picks the first area when the address names none, or one of another version", () => {
+    expect(pickArea(areas, undefined)).toBe(oldTown);
+    expect(pickArea(areas, "another version's")).toBe(oldTown);
+  });
+
+  it("picks none in a version without areas", () => {
+    expect(pickArea([], harbour.id)).toBeUndefined();
   });
 });

@@ -1,11 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { authQueries } from "@/api/auth";
 import { settingsMutations, settingsQueries } from "@/api/settings";
-import { pickProject, pickVersion } from "./selection.ts";
+import { pickArea, pickProject, pickVersion } from "./selection.ts";
+import { versionAreas } from "./use-open-area.ts";
 import { recentProjects } from "./use-open-project.ts";
 import { projectVersions } from "./use-open-version.ts";
 
-type Selection = { project: string | undefined; version: string | undefined };
+type Selection = { project: string | undefined; version: string | undefined; area: string | undefined };
 
 /**
  * What the map opens for the address: for the route's `beforeLoad`, which redirects to it, so the address always
@@ -24,17 +25,22 @@ export async function resolveSelection(
       queryClient.query({ ...recentProjects, ...cached }),
     ]);
     const project = pickProject(projects.items, linked.project, settings.lastProjectId);
-    if (!project) return { project: undefined, version: undefined };
+    if (!project) return { project: undefined, version: undefined, area: undefined };
     const versions = await queryClient.query({ ...projectVersions(project.id), ...cached });
     const version = pickVersion(versions.items, linked.version, settings.lastVersionId);
-    return { project: project.id, version: version?.id };
+    if (!version) return { project: project.id, version: undefined, area: undefined };
+    const areas = await queryClient.query({ ...versionAreas(version.id), ...cached });
+    return { project: project.id, version: version.id, area: pickArea(areas.items, linked.area)?.id };
   } catch {
     return undefined;
   }
 }
 
 /** Saves what the map opened as the user's last project and version, unless their settings already say so. */
-export function rememberSelection(queryClient: QueryClient, { project, version }: Selection): void {
+export function rememberSelection(
+  queryClient: QueryClient,
+  { project, version }: Pick<Selection, "project" | "version">,
+): void {
   const settings = queryClient.getQueryData(settingsQueries.detail().queryKey);
   if (!project || !settings) return;
   if (settings.lastProjectId === project && (!version || settings.lastVersionId === version)) return;

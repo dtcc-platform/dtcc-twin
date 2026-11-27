@@ -43,7 +43,10 @@ export function ProjectMenu() {
             <DropdownMenuRadioGroup
               value={open.status === "open" ? open.project.id : null}
               onValueChange={(id: string) => {
-                void navigate({ to: "/", search: (search) => ({ ...search, project: id, version: undefined }) });
+                void navigate({
+                  to: "/",
+                  search: (search) => ({ ...search, project: id, version: undefined, area: undefined }),
+                });
               }}
             >
               {projects.data?.items.map((project) => (

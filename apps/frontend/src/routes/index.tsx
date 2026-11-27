@@ -13,7 +13,11 @@ export const Route = createFileRoute("/")({
   beforeLoad: async ({ context, search, preload }) => {
     const selection = await resolveSelection(context.queryClient, search);
     if (!selection) return;
-    if (selection.project !== search.project || selection.version !== search.version) {
+    if (
+      selection.project !== search.project ||
+      selection.version !== search.version ||
+      selection.area !== search.area
+    ) {
       throw redirect({ to: "/", search: { ...search, ...selection }, replace: true });
     }
     if (!preload) rememberSelection(context.queryClient, selection);
@@ -33,10 +37,12 @@ function WorkspacePage() {
         // Only for nobody: a logged-in user following an old `?auth=` link just sees the map.
         mode={me.data === null ? auth : undefined}
         onModeChange={(mode) => void navigate({ search: (search) => ({ ...search, auth: mode }), replace: true })}
-        onClose={() => void navigate({ search: ({ project }) => ({ project }), replace: true })}
+        onClose={() =>
+          void navigate({ search: ({ project, version, area }) => ({ project, version, area }), replace: true })
+        }
         onDone={() => {
           if (returnTo) void navigate({ href: safeRedirect(returnTo), replace: true });
-          else void navigate({ search: ({ project }) => ({ project }), replace: true });
+          else void navigate({ search: ({ project, version, area }) => ({ project, version, area }), replace: true });
         }}
       />
     </main>

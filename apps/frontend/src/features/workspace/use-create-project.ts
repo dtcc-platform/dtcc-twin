@@ -12,7 +12,10 @@ export function useCreateProject() {
   function createProject() {
     create.mutateAsync({}).then(
       (project) => {
-        void navigate({ to: "/", search: (search) => ({ ...search, project: project.id, version: undefined }) });
+        void navigate({
+          to: "/",
+          search: (search) => ({ ...search, project: project.id, version: undefined, area: undefined }),
+        });
       },
       (error: unknown) => {
         toast.error("Couldn't create a project", { description: error instanceof Error ? error.message : undefined });
