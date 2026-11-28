@@ -21,12 +21,12 @@ export function PanelSection({ title, count, addLabel, onAdd, addPressed, childr
       <div className="flex items-center justify-between">
         <CollapsibleTrigger
           render={<Button variant="ghost" size="sm" />}
-          className="gap-2 px-2 font-medium aria-expanded:bg-transparent [&>svg]:transition-transform data-panel-open:[&>svg]:rotate-90"
+          className="gap-2 px-2 font-normal text-neutral-600 aria-expanded:bg-transparent dark:text-muted-foreground [&>svg]:transition-transform data-panel-open:[&>svg]:rotate-90"
         >
           <ChevronRightIcon />
           {title}
           {count !== undefined && (
-            <span className="min-w-5 rounded-full bg-muted px-1.5 text-xs leading-5 text-muted-foreground">
+            <span className="flex size-4.5 items-center justify-center rounded-full bg-neutral-200 text-[10px] text-neutral-600 dark:bg-muted dark:text-muted-foreground">
               {count}
             </span>
           )}
@@ -34,7 +34,7 @@ export function PanelSection({ title, count, addLabel, onAdd, addPressed, childr
         <Button
           variant="ghost"
           size="icon-sm"
-          className="text-primary aria-pressed:bg-primary/10"
+          className="text-primary aria-pressed:bg-primary/10 [&_svg:not([class*='size-'])]:size-5 [&_svg]:stroke-[1.5]"
           aria-label={addLabel}
           aria-pressed={addPressed}
           disabled={!onAdd}
