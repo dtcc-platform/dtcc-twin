@@ -2,13 +2,15 @@ import type { Layer as AreaLayer } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Layer, Source } from "react-map-gl/maplibre";
 import { jobFileUrl, jobQueries } from "@/api/jobs";
+import { useOpenArea } from "@/features/workspace/use-open-area";
 import { useOpenLayers } from "../use-open-layers.ts";
 
-/** The open area's shown layers, on the map. */
+/** The open area's shown layers, on the map; none while the area itself is hidden. */
 export function ResultLayers() {
-  return useOpenLayers()
-    .filter((layer) => layer.visible)
-    .map((layer) => <JobResult key={layer.id} layer={layer} />);
+  const { area } = useOpenArea();
+  const layers = useOpenLayers();
+  if (!area?.visible) return null;
+  return layers.filter((layer) => layer.visible).map((layer) => <JobResult key={layer.id} layer={layer} />);
 }
 
 /** One layer's result, once its job has completed with a file the map draws. */
