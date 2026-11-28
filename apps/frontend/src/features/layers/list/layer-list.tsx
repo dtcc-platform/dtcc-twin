@@ -107,7 +107,7 @@ function OpacitySlider({ layer }: { layer: Layer }) {
     <div className="flex min-w-0 flex-1 items-center gap-2.5">
       <span className="size-3.5 shrink-0 rounded-[4px]" style={{ backgroundColor: layer.color }} aria-hidden />
       <Slider
-        className="[&_[data-slot=slider-range]]:bg-neutral-600 [&_[data-slot=slider-track]]:bg-neutral-400/50"
+        className="[&_[data-slot=slider-range]]:bg-neutral-600 dark:[&_[data-slot=slider-range]]:bg-neutral-300 [&_[data-slot=slider-track]]:bg-neutral-400/50"
         thumbLabel={`Opacity of ${layer.name}`}
         value={percent}
         onValueChange={(value) => {
