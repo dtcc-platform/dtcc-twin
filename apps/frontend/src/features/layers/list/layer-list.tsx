@@ -26,7 +26,6 @@ function LayerItem({ layer }: { layer: Layer }) {
   const job = useQuery(jobQueries.detail(layer.jobId));
   const update = useMutation(layerMutations.update());
   const remove = useMutation(layerMutations.delete());
-  const onError = (error: Error) => toast.error("Couldn't change the layer", { description: error.message });
 
   return (
     <li className="rounded-lg hover:bg-muted data-expanded:bg-muted" data-expanded={expanded || undefined}>
@@ -54,7 +53,7 @@ function LayerItem({ layer }: { layer: Layer }) {
           aria-label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
           disabled={update.isPending}
           onClick={() => {
-            update.mutate({ id: layer.id, body: { visible: !layer.visible } }, { onError });
+            update.mutate({ id: layer.id, body: { visible: !layer.visible } }, { onError: changeFailed });
           }}
         >
           {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
@@ -65,7 +64,7 @@ function LayerItem({ layer }: { layer: Layer }) {
           aria-label={`Remove ${layer.name}`}
           disabled={remove.isPending}
           onClick={() => {
-            remove.mutate(layer.id, { onError });
+            remove.mutate(layer.id, { onError: changeFailed });
           }}
         >
           <XIcon />
@@ -73,15 +72,7 @@ function LayerItem({ layer }: { layer: Layer }) {
       </div>
       {expanded && (
         <div className="flex flex-col gap-2 px-3 pb-3">
-          <OpacitySlider
-            // Starts over from the saved opacity when it changes, such as from another tab.
-            key={layer.opacity}
-            name={layer.name}
-            opacity={layer.opacity}
-            onCommit={(opacity) => {
-              update.mutate({ id: layer.id, body: { opacity } }, { onError });
-            }}
-          />
+          <OpacitySlider layer={layer} />
           {job.data?.state === "completed" && job.data.artifactFormat === "png" && <ImageLegend jobId={layer.jobId} />}
         </div>
       )}
@@ -89,25 +80,35 @@ function LayerItem({ layer }: { layer: Layer }) {
   );
 }
 
-type OpacitySliderProps = { name: string; opacity: number; onCommit: (opacity: number) => void };
-
-/** Follows the pointer in its own state, and reports the opacity once it is let go. */
-function OpacitySlider({ name, opacity, onCommit }: OpacitySliderProps) {
-  const [percent, setPercent] = useState(Math.round(opacity * 100));
+/** Follows the pointer in a draft of its own, and saves the opacity once it is let go. */
+function OpacitySlider({ layer }: { layer: Layer }) {
+  const save = useMutation(layerMutations.update());
+  const [draft, setDraft] = useState<number | null>(null);
+  // The draft while dragging, what was sent while it saves, and the saved opacity otherwise.
+  const opacity = draft ?? (save.isPending ? save.variables.body.opacity : undefined) ?? layer.opacity;
+  const percent = Math.round(opacity * 100);
 
   return (
     <div className="flex items-center gap-3">
       <Slider
-        aria-label={`Opacity of ${name}`}
+        thumbLabel={`Opacity of ${layer.name}`}
         value={percent}
         onValueChange={(value) => {
-          setPercent(typeof value === "number" ? value : (value[0] ?? percent));
+          setDraft((typeof value === "number" ? value : (value[0] ?? percent)) / 100);
         }}
         onValueCommitted={(value) => {
-          onCommit((typeof value === "number" ? value : (value[0] ?? percent)) / 100);
+          setDraft(null);
+          save.mutate(
+            { id: layer.id, body: { opacity: (typeof value === "number" ? value : (value[0] ?? percent)) / 100 } },
+            { onError: changeFailed },
+          );
         }}
       />
       <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{percent}%</span>
     </div>
   );
+}
+
+function changeFailed(error: Error) {
+  toast.error("Couldn't change the layer", { description: error.message });
 }
