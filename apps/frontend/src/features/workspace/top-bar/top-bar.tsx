@@ -27,10 +27,10 @@ export function TopBar() {
       </div>
       <div className="flex items-start gap-2">
         {/* Search and DT-TABLE do nothing yet. */}
-        <button type="button" aria-label="Search" className={`${box} w-12`}>
+        <button type="button" aria-label="Search" aria-disabled className={`${box} w-12`}>
           <SearchIcon className="size-5 stroke-[1.5]" />
         </button>
-        <button type="button" className={`${box} gap-3 px-4 text-sm`}>
+        <button type="button" aria-disabled className={`${box} gap-3 px-4 text-sm`}>
           <LayoutGridIcon className="size-5 fill-current stroke-[1.5]" />
           DT - TABLE
         </button>

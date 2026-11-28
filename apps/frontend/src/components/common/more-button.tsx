@@ -9,6 +9,7 @@ export function MoreButton({ name }: { name: string }) {
       size="icon-sm"
       className="shrink-0 text-neutral-600 dark:text-muted-foreground"
       aria-label={`More for ${name}`}
+      aria-disabled
     >
       <EllipsisVerticalIcon />
     </Button>
