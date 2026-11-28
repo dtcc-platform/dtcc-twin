@@ -1,10 +1,11 @@
 import type { Area } from "@repo/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { EyeIcon, EyeOffIcon, SquareDashedIcon } from "lucide-react";
+import { BookmarkIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { useMap } from "react-map-gl/maplibre";
 import { toast } from "sonner";
 import { areaMutations } from "@/api/areas";
+import { MoreButton } from "@/components/common/more-button";
 import { Button } from "@/components/ui/button";
 import { useAreaStore } from "@/features/area/area-store";
 import { workspaceMapId } from "@/features/workspace/map/map-view";
@@ -44,12 +45,12 @@ function AreaRow({ area, open }: { area: Area; open: boolean }) {
   return (
     <li
       data-open={open || undefined}
-      className="flex items-center rounded-lg pr-1 hover:bg-muted data-open:bg-primary/10 data-open:text-primary"
+      className="flex items-center rounded-md pr-1 hover:bg-muted data-open:bg-primary/10"
     >
       <button
         type="button"
         aria-current={open || undefined}
-        className="flex min-w-0 flex-1 items-center gap-2 rounded-lg py-1.5 pl-3 text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-2 pl-3 text-left text-[13px] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 aria-current:text-primary"
         onClick={() => {
           void navigate({ to: "/", search: (search) => ({ ...search, area: area.id }) });
           const { west, south, east, north } = area.box;
@@ -63,12 +64,13 @@ function AreaRow({ area, open }: { area: Area; open: boolean }) {
           );
         }}
       >
-        <SquareDashedIcon className="size-4 shrink-0" />
+        <BookmarkIcon className="size-4 shrink-0 fill-primary text-primary" />
         <span className="truncate">{area.name}</span>
       </button>
       <Button
         variant="ghost"
         size="icon-sm"
+        className="text-neutral-600 dark:text-muted-foreground"
         aria-label={area.visible ? `Hide ${area.name}` : `Show ${area.name}`}
         disabled={update.isPending}
         onClick={() => {
@@ -80,6 +82,7 @@ function AreaRow({ area, open }: { area: Area; open: boolean }) {
       >
         {area.visible ? <EyeIcon /> : <EyeOffIcon />}
       </Button>
+      <MoreButton name={area.name} />
     </li>
   );
 }
