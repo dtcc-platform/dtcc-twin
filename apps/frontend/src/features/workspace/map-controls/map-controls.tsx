@@ -19,7 +19,7 @@ export function MapControls() {
   const bearing = useSyncExternalStore(subscribe, () => map?.getBearing() ?? 0);
 
   return (
-    <div className="absolute right-3 bottom-16 z-10 flex flex-col rounded-xl border bg-card p-0.5 shadow-md">
+    <div className="absolute right-3 bottom-16 z-10 flex w-12 flex-col rounded-xl border bg-card shadow-md *:h-10 *:w-full *:rounded-xl">
       <Button variant="ghost" size="icon-lg" aria-label="Zoom in" disabled={!map} onClick={() => map?.zoomIn()}>
         <PlusIcon />
       </Button>

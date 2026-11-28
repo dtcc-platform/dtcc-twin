@@ -8,8 +8,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useWorkspaceStore, type RightContent } from "@/features/workspace/workspace-store";
 import { cn } from "@/lib/utils";
 
-const group = "flex flex-col gap-0.5 rounded-xl border bg-card p-0.5 shadow-md";
-const button = "relative [&_svg]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-5";
+const group = "flex w-12 flex-col rounded-xl border bg-card shadow-md";
+const button = "relative size-full h-12 rounded-xl [&_svg]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-6";
 
 /** The buttons down the right of the map that open its panels. */
 export function PanelButtons() {
@@ -24,6 +24,7 @@ export function PanelButtons() {
         <PanelButton content="datasets" label="Datasets">
           <FolderTreeIcon />
         </PanelButton>
+        <span aria-hidden className="mx-2 h-px bg-border" />
         <Button variant="ghost" size="icon-lg" className={button} aria-label="Simulations" disabled>
           <WavesIcon />
         </Button>
