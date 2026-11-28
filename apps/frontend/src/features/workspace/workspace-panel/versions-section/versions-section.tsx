@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { versionMutations } from "@/api/versions";
+import { MoreButton } from "@/components/common/more-button";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useOpenVersion, projectVersions } from "@/features/workspace/use-open-version";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
@@ -42,18 +43,32 @@ export function VersionsSection({ projectId }: { projectId: string | null }) {
       {versions.data && versions.data.items.length > 0 && (
         <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
           {versions.data.items.map((version) => (
-            <li key={version.id}>
+            <li
+              key={version.id}
+              data-open={version.id === openId || undefined}
+              className="group flex items-center rounded-md border border-transparent pr-1 hover:bg-muted data-open:border-primary/70 data-open:bg-primary/10"
+            >
               <button
                 type="button"
                 aria-current={version.id === openId || undefined}
-                className="flex w-full flex-col items-start rounded-lg border border-transparent px-3 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 aria-current:border-primary aria-current:bg-primary/10 aria-current:hover:bg-primary/10"
+                className="flex min-w-0 flex-1 items-center gap-3 rounded-md p-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                 onClick={() => {
                   void navigate({ to: "/", search: (search) => ({ ...search, version: version.id, area: undefined }) });
                 }}
               >
-                <span className="text-sm font-medium">{version.name}</span>
-                <span className="text-xs text-muted-foreground">Edited {formatRelativeTime(version.updatedAt)}</span>
+                {/* Where the version's thumbnail will go. */}
+                <span
+                  aria-hidden
+                  className="size-8 shrink-0 rounded-md bg-slate-100 group-data-open:bg-neutral-300 dark:bg-white/10 dark:group-data-open:bg-white/25"
+                />
+                <span className="min-w-0">
+                  <span className="block truncate text-[13px] font-medium">{version.name}</span>
+                  <span className="block truncate text-[10px] text-slate-400">
+                    Edited {formatRelativeTime(version.updatedAt)}
+                  </span>
+                </span>
               </button>
+              <MoreButton name={version.name} />
             </li>
           ))}
         </ul>
