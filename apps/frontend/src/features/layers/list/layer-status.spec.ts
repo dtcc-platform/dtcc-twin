@@ -1,6 +1,6 @@
 import type { Job, JobState } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { layerStatus } from "./layer-status.ts";
+import { layerProblem } from "./layer-status.ts";
 
 function job(state: JobState, changes: Partial<Job> = {}): Job {
   return {
@@ -19,31 +19,28 @@ function job(state: JobState, changes: Partial<Job> = {}): Job {
   };
 }
 
-describe("layerStatus", () => {
-  it("says a result is on the map once its job has completed with a file the map draws", () => {
-    expect(layerStatus(job("completed"))).toBe("On the map");
+describe("layerProblem", () => {
+  it("has none once the job has completed with a file the map draws", () => {
+    expect(layerProblem(job("completed"))).toBeUndefined();
   });
 
-  it("says a result shows up later while its job is queued or running", () => {
-    expect(layerStatus(job("queued"))).toBe("Shows on the map when the job is done");
-    expect(layerStatus(job("running"))).toBe("Shows on the map when the job is done");
+  it("has none while the job is loading, queued or running", () => {
+    expect(layerProblem(undefined)).toBeUndefined();
+    expect(layerProblem(job("queued"))).toBeUndefined();
+    expect(layerProblem(job("running"))).toBeUndefined();
   });
 
   it("gives the job's error when it failed", () => {
-    expect(layerStatus(job("failed", { error: "The job failed (ValueError)" }))).toBe("The job failed (ValueError)");
-    expect(layerStatus(job("failed"))).toBe("The job failed");
+    expect(layerProblem(job("failed", { error: "The job failed (ValueError)" }))).toBe("The job failed (ValueError)");
+    expect(layerProblem(job("failed"))).toBe("The job failed");
   });
 
   it("says a cancelled job has nothing to show", () => {
-    expect(layerStatus(job("cancelled"))).toBe("The job was cancelled");
+    expect(layerProblem(job("cancelled"))).toBe("The job was cancelled");
   });
 
   it("says a completed job without a file the map draws has nothing to show", () => {
-    expect(layerStatus(job("completed", { artifactFormat: "tif" }))).toBe("No file the map can draw");
-    expect(layerStatus(job("completed", { artifactFormat: null }))).toBe("No file the map can draw");
-  });
-
-  it("waits for the job while it's loading", () => {
-    expect(layerStatus(undefined)).toBe("Loading…");
+    expect(layerProblem(job("completed", { artifactFormat: "tif" }))).toBe("No file the map can draw");
+    expect(layerProblem(job("completed", { artifactFormat: null }))).toBe("No file the map can draw");
   });
 });

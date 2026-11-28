@@ -3,14 +3,15 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRightIcon, EyeIcon, EyeOffIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { jobQueries } from "@/api/jobs";
+import { isActiveJob, jobQueries } from "@/api/jobs";
 import { layerMutations } from "@/api/layers";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { Spinner } from "@/components/ui/spinner";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
-import { layerStatus } from "./layer-status.ts";
+import { layerProblem } from "./layer-status.ts";
 
-/** An area's layers, in the order they were added, each with its job's status. */
+/** An area's layers, in the order they were added, each spinning until its job is done. */
 export function LayerList({ layers }: { layers: Layer[] }) {
   return (
     <ul className="flex flex-col gap-1">
@@ -26,6 +27,8 @@ function LayerItem({ layer }: { layer: Layer }) {
   const job = useQuery(jobQueries.detail(layer.jobId));
   const update = useMutation(layerMutations.update());
   const remove = useMutation(layerMutations.delete());
+  const problem = job.isError ? job.error.message : layerProblem(job.data);
+  const waiting = !job.isError && (!job.data || isActiveJob(job.data));
 
   return (
     <li className="rounded-lg hover:bg-muted data-expanded:bg-muted" data-expanded={expanded || undefined}>
@@ -42,10 +45,13 @@ function LayerItem({ layer }: { layer: Layer }) {
           <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: layer.color }} aria-hidden />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm">{layer.name}</span>
-            <span className="block truncate text-xs text-muted-foreground">
-              {job.isError ? job.error.message : layerStatus(job.data)}
-            </span>
+            {problem && (
+              <span className="line-clamp-2 text-xs text-muted-foreground" title={problem}>
+                {problem}
+              </span>
+            )}
           </span>
+          {waiting && <Spinner className="mr-1 size-3.5 text-muted-foreground" />}
         </button>
         <Button
           variant="ghost"
