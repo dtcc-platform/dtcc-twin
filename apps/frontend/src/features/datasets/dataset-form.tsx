@@ -50,6 +50,26 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
   const { add: addDownload } = usePendingDownloadsStore((state) => state.actions);
   const runnable = area !== null && me.data?.status === "active" && !create.isPending;
 
+  // The job is submitted by now, so a layer that can't be added can be tried again: nothing else attaches it.
+  function addLayer(areaId: string, jobId: string) {
+    createLayer.mutateAsync({ areaId, body: { jobId, name: dataset.title } }).then(
+      () => {
+        toast.success("Job submitted", { description: `${dataset.title} shows on the map when it's done` });
+      },
+      (error: unknown) => {
+        toast.error("Job submitted, but its layer couldn't be added", {
+          description: error instanceof Error ? error.message : undefined,
+          action: {
+            label: "Try again",
+            onClick: () => {
+              addLayer(areaId, jobId);
+            },
+          },
+        });
+      },
+    );
+  }
+
   function submit(values: DatasetFormValues, action: "add-to-area" | "download") {
     if (!openArea || !area) return;
     const areaId = openArea.id;
@@ -67,16 +87,7 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
           });
           return;
         }
-        createLayer.mutateAsync({ areaId, body: { jobId: job.id, name: dataset.title } }).then(
-          () => {
-            toast.success("Job submitted", { description: `${dataset.title} shows on the map when it's done` });
-          },
-          (error: unknown) => {
-            toast.error("Job submitted, but its layer couldn't be added", {
-              description: error instanceof Error ? error.message : undefined,
-            });
-          },
-        );
+        addLayer(areaId, job.id);
       },
       (error: unknown) => {
         if (error instanceof ApiError && error.body?.code === "TOO_MANY_REQUESTS") {
