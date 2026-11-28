@@ -25,7 +25,8 @@ export function PanelSection({ title, count, addLabel, onAdd, addPressed, fill, 
       render={<section aria-label={title} />}
       className={cn(
         "border-b py-2 last:border-b-0",
-        fill ? "flex min-h-0 flex-1 flex-col data-open:min-h-36" : "shrink-0",
+        // With content, it keeps room for a row of it; below that the panel scrolls instead.
+        fill ? cn("flex min-h-0 flex-1 flex-col", children && "data-open:min-h-21") : "shrink-0",
       )}
     >
       <div className="flex items-center justify-between">
