@@ -66,7 +66,8 @@ export function Workspace() {
             ) : (
               <Button
                 variant="outline"
-                className="size-12 rounded-xl bg-card shadow-md [&_svg:not([class*='size-'])]:size-5"
+                // The outline variant is see-through in dark mode; this box is solid, like the others on the map.
+                className="size-12 rounded-xl bg-card shadow-md dark:border-border dark:bg-card dark:hover:bg-accent [&_svg:not([class*='size-'])]:size-5"
                 aria-label="Open the workspace"
                 onClick={() => {
                   setPanelOpen(true);

@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Map, type MapProps } from "react-map-gl/maplibre";
 import { api, apiBaseUrl } from "@/api/client/api-client";
 import { isApiUrl } from "@/api/client/api-url";
+import { useTheme } from "@/hooks/use-theme";
 import { HidePointsOfInterest } from "./hide-points-of-interest";
 
 // trap: MapLibre looks for its worker next to its own module, which Vite's bundling moves; hand it the bundled worker.
@@ -21,7 +22,10 @@ const transformRequest: MapProps["transformRequest"] = (url) => {
   );
 };
 
-const brightStyle = "https://tiles.openfreemap.org/styles/bright";
+const mapStyles = {
+  light: "https://tiles.openfreemap.org/styles/bright",
+  dark: "https://tiles.openfreemap.org/styles/fiord",
+};
 const chalmersView = { longitude: 11.975, latitude: 57.689, zoom: 13 };
 
 /** The map's id under the workspace's `MapProvider`, for code outside the map: `useMap()[workspaceMapId]`. */
@@ -30,12 +34,13 @@ export const workspaceMapId = "workspace";
 /** The full-screen map the workspace is built on; its children render inside the map once it has loaded. */
 export function MapView({ children }: { children?: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
+  const theme = useTheme();
 
   return (
     <Map
       id={workspaceMapId}
       initialViewState={chalmersView}
-      mapStyle={brightStyle}
+      mapStyle={mapStyles[theme]}
       transformRequest={transformRequest}
       onLoad={() => {
         setLoaded(true);
