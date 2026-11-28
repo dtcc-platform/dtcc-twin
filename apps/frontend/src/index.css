@@ -208,6 +208,9 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* Thin and without arrows, as in the design. */
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 40%, transparent) transparent;
   }
   body {
     @apply bg-background text-foreground;
