@@ -17,7 +17,7 @@ type PanelSectionProps = {
 /** A part of the Workspace panel that folds away, with how many things it holds and a button to add one. */
 export function PanelSection({ title, count, addLabel, onAdd, addPressed, children }: PanelSectionProps) {
   return (
-    <Collapsible defaultOpen render={<section aria-label={title} />} className="border-b p-2 last:border-b-0">
+    <Collapsible defaultOpen render={<section aria-label={title} />} className="border-b py-2 last:border-b-0">
       <div className="flex items-center justify-between">
         <CollapsibleTrigger
           render={<Button variant="ghost" size="sm" />}
