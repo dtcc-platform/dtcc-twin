@@ -21,14 +21,14 @@ import { cn } from "@/lib/utils";
 import { initials } from "./initials";
 
 const floating =
-  "rounded-full border bg-card shadow-md outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50";
+  "rounded-xl border bg-card shadow-md outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50";
 
 /** Who is logged in, at a glance: a way to log in for nobody, the account menu for a user. */
 export function AccountButton() {
   const me = useQuery(authQueries.me());
 
   // Not "Log in" while the answer is on its way, so a reload doesn't flash it before the initials.
-  if (me.isPending) return <Skeleton className="size-12 rounded-full shadow-md" />;
+  if (me.isPending) return <Skeleton className="size-12 rounded-xl shadow-md" />;
   if (!me.data) {
     return (
       <Link
@@ -52,9 +52,11 @@ function AccountMenu({ user }: { user: User }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         aria-label={`Account: ${user.name}`}
-        className={cn("flex size-12 items-center justify-center font-semibold", floating)}
+        className={cn("flex size-12 items-center justify-center", floating)}
       >
-        {initials(user.name)}
+        <span className="flex size-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+          {initials(user.name)}
+        </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuGroup>
