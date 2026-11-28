@@ -1,10 +1,11 @@
 import type { Layer } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronRightIcon, EyeIcon, EyeOffIcon, XIcon } from "lucide-react";
+import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { isActiveJob, jobQueries } from "@/api/jobs";
 import { layerMutations } from "@/api/layers";
+import { MoreButton } from "@/components/common/more-button";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
@@ -31,7 +32,10 @@ function LayerItem({ layer }: { layer: Layer }) {
   const waiting = !job.isError && (!job.data || isActiveJob(job.data));
 
   return (
-    <li className="rounded-lg hover:bg-muted data-expanded:bg-muted" data-expanded={expanded || undefined}>
+    <li
+      className="rounded-lg hover:bg-muted data-expanded:bg-neutral-200 dark:data-expanded:bg-muted"
+      data-expanded={expanded || undefined}
+    >
       <div className="flex items-center pr-1">
         <button
           type="button"
@@ -41,10 +45,9 @@ function LayerItem({ layer }: { layer: Layer }) {
             setExpanded(!expanded);
           }}
         >
-          <ChevronRightIcon className="size-4 shrink-0 transition-transform in-aria-expanded:rotate-90" />
-          <span className="size-3 shrink-0 rounded-full" style={{ backgroundColor: layer.color }} aria-hidden />
+          {expanded ? <ChevronUpIcon className="size-4 shrink-0" /> : <ChevronRightIcon className="size-4 shrink-0" />}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm">{layer.name}</span>
+            <span className="block truncate text-[13px]">{layer.name}</span>
             {problem && (
               <span className="line-clamp-2 text-xs text-muted-foreground" title={problem}>
                 {problem}
@@ -56,6 +59,7 @@ function LayerItem({ layer }: { layer: Layer }) {
         <Button
           variant="ghost"
           size="icon-sm"
+          className="text-neutral-600 dark:text-muted-foreground"
           aria-label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
           disabled={update.isPending}
           onClick={() => {
@@ -64,21 +68,26 @@ function LayerItem({ layer }: { layer: Layer }) {
         >
           {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
         </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Remove ${layer.name}`}
-          disabled={remove.isPending}
-          onClick={() => {
-            remove.mutate(layer.id, { onError: changeFailed });
-          }}
-        >
-          <XIcon />
-        </Button>
+        <MoreButton name={layer.name} />
       </div>
       {expanded && (
         <div className="flex flex-col gap-2 px-3 pb-3">
-          <OpacitySlider layer={layer} />
+          <div className="flex items-center gap-1">
+            <OpacitySlider layer={layer} />
+            {/* Here until the three dots get their menu. */}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-neutral-600 dark:text-muted-foreground"
+              aria-label={`Remove ${layer.name}`}
+              disabled={remove.isPending}
+              onClick={() => {
+                remove.mutate(layer.id, { onError: changeFailed });
+              }}
+            >
+              <Trash2Icon />
+            </Button>
+          </div>
           {job.data?.state === "completed" && job.data.artifactFormat === "png" && <ImageLegend jobId={layer.jobId} />}
         </div>
       )}
@@ -95,8 +104,10 @@ function OpacitySlider({ layer }: { layer: Layer }) {
   const percent = Math.round(opacity * 100);
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+      <span className="size-3.5 shrink-0 rounded-[4px]" style={{ backgroundColor: layer.color }} aria-hidden />
       <Slider
+        className="[&_[data-slot=slider-range]]:bg-neutral-600 [&_[data-slot=slider-track]]:bg-neutral-400/50"
         thumbLabel={`Opacity of ${layer.name}`}
         value={percent}
         onValueChange={(value) => {
@@ -110,7 +121,9 @@ function OpacitySlider({ layer }: { layer: Layer }) {
           );
         }}
       />
-      <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{percent}%</span>
+      <span className="w-9 shrink-0 rounded-sm border bg-card py-0.5 text-center text-[10px] text-neutral-600 tabular-nums dark:text-muted-foreground">
+        {percent}%
+      </span>
     </div>
   );
 }
