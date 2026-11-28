@@ -19,7 +19,7 @@ export function WorkspacePanel({ onClose }: { onClose: () => void }) {
           <ChevronLeftIcon />
         </Button>
       </header>
-      <div className="min-h-0 overflow-y-auto px-2">
+      <div className="flex min-h-0 flex-col overflow-y-auto px-2">
         {open.status === "none" ? (
           <NoProjects />
         ) : (

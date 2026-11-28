@@ -2,6 +2,7 @@ import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { cn } from "@/lib/utils";
 
 type PanelSectionProps = {
   title: string;
@@ -11,13 +12,22 @@ type PanelSectionProps = {
   onAdd?: () => void;
   /** Shows the add button as pressed, for an add that runs until it is pressed again. */
   addPressed?: boolean;
+  /** Takes the height the panel has left, and scrolls its content inside it. */
+  fill?: boolean;
   children?: ReactNode;
 };
 
 /** A part of the Workspace panel that folds away, with how many things it holds and a button to add one. */
-export function PanelSection({ title, count, addLabel, onAdd, addPressed, children }: PanelSectionProps) {
+export function PanelSection({ title, count, addLabel, onAdd, addPressed, fill, children }: PanelSectionProps) {
   return (
-    <Collapsible defaultOpen render={<section aria-label={title} />} className="border-b py-2 last:border-b-0">
+    <Collapsible
+      defaultOpen
+      render={<section aria-label={title} />}
+      className={cn(
+        "border-b py-2 last:border-b-0",
+        fill ? "flex min-h-0 flex-1 flex-col data-open:min-h-36" : "shrink-0",
+      )}
+    >
       <div className="flex items-center justify-between">
         <CollapsibleTrigger
           render={<Button variant="ghost" size="sm" />}
@@ -43,7 +53,11 @@ export function PanelSection({ title, count, addLabel, onAdd, addPressed, childr
           <PlusIcon />
         </Button>
       </div>
-      {children && <CollapsibleContent className="px-1 pt-1">{children}</CollapsibleContent>}
+      {children && (
+        <CollapsibleContent className={cn("px-1 pt-1", fill && "min-h-0 flex-1 overflow-y-auto")}>
+          {children}
+        </CollapsibleContent>
+      )}
     </Collapsible>
   );
 }

@@ -27,7 +27,7 @@ export function AreaSection() {
       onAdd={versionId === null ? undefined : drawing ? stopDrawing : startDrawing}
     >
       {areas.length > 0 && (
-        <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
+        <ul className="flex max-h-39 flex-col gap-1 overflow-y-auto">
           {areas.map((area) => (
             <AreaRow key={area.id} area={area} open={area.id === open?.id} />
           ))}

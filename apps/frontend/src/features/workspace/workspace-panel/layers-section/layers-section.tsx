@@ -13,6 +13,7 @@ export function LayersSection() {
       title="Layers"
       count={layers.length}
       addLabel="Add a layer from Datasets"
+      fill
       onAdd={() => {
         setRight("datasets");
       }}

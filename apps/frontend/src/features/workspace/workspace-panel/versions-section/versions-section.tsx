@@ -41,7 +41,7 @@ export function VersionsSection({ projectId }: { projectId: string | null }) {
       }
     >
       {versions.data && versions.data.items.length > 0 && (
-        <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
+        <ul className="flex max-h-52 flex-col gap-1 overflow-y-auto">
           {versions.data.items.map((version) => (
             <li
               key={version.id}
