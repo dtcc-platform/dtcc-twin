@@ -113,14 +113,12 @@ def test_core_builds_a_volume_mesh_of_a_small_city(monkeypatch: pytest.MonkeyPat
     city = flat_city([((10, 10, 18, 18), 10.0), ((24, 10, 32, 18), 12.0)])
     volume_mesh = build_city_volume_mesh(
         city,
-        lod=GeometryType.LOD0,
+        lod="lod1",
         domain_height=40.0,
         max_mesh_size=8.0,
         min_mesh_angle=20.0,
-        merge_buildings=True,
         min_building_detail=0.0,
         min_building_area=1.0,
-        merge_tolerance=0.0,
         smoothing=0,
         boundary_face_markers=False,
         report_mesh_quality=False,

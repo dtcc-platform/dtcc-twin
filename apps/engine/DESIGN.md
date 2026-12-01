@@ -2,7 +2,7 @@
 
 Date: 2026-09-06
 
-Status: Agreed and implemented through increment 5 of the
+Status: Agreed and implemented through increment 7 of the
 [implementation plan](PLAN.md), which records progress and what remains.
 
 ## Purpose and authority
@@ -144,13 +144,13 @@ keeping Dataset definitions, model semantics, and computation in Core and Sim.
 Packaging improvements remain Core-owned upstream work.
 
 The migration must identify existing service consumers and deployment entry
-points, specify their transition to Engine, and verify the required replacement
-behavior. Temporary coexistence is permitted during that transition. The final
+points, specify for each its transition to Engine or record its
+decommissioning, and verify the required replacement behavior. Temporary coexistence is permitted during that transition. The final
 architecture must not retain independently maintained Sim and Engine services
 for the same responsibilities.
 
 Once Engine satisfies the agreed acceptance checks and existing consumers have
-transitioned, retire the original mini-service implementation and its deployment
+transitioned or been decommissioned, retire the original mini-service implementation and its deployment
 entry points from Sim through a separate upstream change. That retirement is
 part of completing the migration; it does not remove Sim's Dataset definitions
 or numerical capabilities. Reference checkouts remain unchanged during Engine
@@ -159,11 +159,12 @@ work.
 Core's `RemoteDatasetDescriptor` is a Python client, not the mini-service being
 replaced. Engine workers invoke local Dataset APIs directly and do not use that
 client for internal task dispatch. Adapting existing Python clients to Engine's
-API, or changing the remote Dataset client's lifecycle, requires a separate
+API, or changing the remote Dataset client's lifecycle, required a separate
 Core compatibility decision, requested in
 [dtcc-core#161](https://github.com/dtcc-platform/dtcc-core/issues/161).
-Replacing the Sim mini-service does not itself authorize removing the Core
-client.
+Core decided to retire the client and removed it in
+[dtcc-core#191](https://github.com/dtcc-platform/dtcc-core/pull/191); the
+commits pinned below include that removal.
 
 ## Discovery and compatibility
 
@@ -338,6 +339,20 @@ is `.dtccpkg`; it must not be confused with a Dataset's legacy `format=` path
 that returns serialized bytes. Any choice of supplementary package artifacts
 must use Core's export contract and must not trigger a second Dataset
 computation merely to serialize an existing realization.
+
+Engine also refuses Dataset parameters that name worker filesystem paths
+(`output_dir`, `mesh_cache_dir`, `mesh_path`, `tetgen_debug_output_dir`,
+`tetgen_debug_output_stem`, `tetgen_quality_failure_output_dir`,
+`tetgen_quality_failure_output_stem`), worker executables (`solver_python`), raw
+solver or mesher options (`tetgen_extra`, `tetgen_switches`, `petsc_options`,
+`petsc_stokes`, `mesh_options`), or caller-supplied upstream URLs (`base_url`,
+`airquality_base_url`, `server_url`) when supplied and not `None`, before Core's
+`validate(...)`, returning HTTP `422` naming the parameter and reason. Because
+`output_dir` is refused, `urban_flood_simulation` and `urban_noise_simulation`
+cannot run through Engine while Sim requires callers to supply `output_dir`.
+Engine still exposes Core's `describe()` schema verbatim, while the Twin
+frontend hides those same parameter names alongside `bounds` and `format` from
+its Dataset form.
 
 Job status distinguishes queued, running, completed, failed, and confirmed
 cancelled work. A job whose submission the broker did not confirm is
@@ -721,13 +736,13 @@ Both targets follow these rules:
 - One image serves both the Engine HTTP service and the Celery worker, matching
   the single installed package described in the runtime architecture.
 - The image installs pinned commits of Core, Sim, and the TetGen wrapper,
-  supplied as build arguments. Core's commit is the one that Sim's `uv.lock`
-  records at Sim's pinned commit. Sim's package metadata asks for Core's
-  `develop` branch, which pip would resolve to its head at build time, so the
-  build installs Sim without its dependencies and fails unless the installed
-  Core and Sim are the pinned commits. Taking Core's commit from Sim's lock
-  file does not establish that the pair works; the checks run after a pin
-  changes do. The build does not read the reference checkouts under `temp/`.
+  supplied as build arguments. Core's commit is the one pinned in Sim's
+  `pyproject.toml` and `uv.lock` at Sim's pinned commit. The build installs
+  Core first and Sim without its dependencies, so only the build arguments
+  choose Core, and fails unless the installed TetGen wrapper, Core, and Sim are
+  the pinned commits. Taking Core's commit from Sim's lock file does not
+  establish that the pair works; the checks run after a pin changes do. The
+  build does not read the reference checkouts under `temp/`.
 - The image includes TetGen because Core uses it to generate the volume meshes
   that Sim's FEniCSx simulations require. The wrapper and TetGen are licensed
   under AGPL-3.0. Review that license before pushing the image to any registry,
@@ -778,11 +793,11 @@ The following observations come from the revisions installed in the development
 image, inspected through GitHub at those commits. They are source observations,
 not claims of passing runtime tests or a verified release combination.
 
-| Reference                         | Inspected revision                         |
-| --------------------------------- | ------------------------------------------ |
-| `dtcc-core`, from Sim's `uv.lock` | `17c6efe44ca7622e6ef4a802627dfce3ef7f6174` |
-| `dtcc-sim`                        | `41055d560c66939a93e23c51f4cc71210541cb26` |
-| `dtcc-tetgen-wrapper`             | `22ab9ff2ee1dd03f82ce24dd0f378f00da7e487c` |
+| Reference                                              | Inspected revision                         |
+| ------------------------------------------------------ | ------------------------------------------ |
+| `dtcc-core`, from Sim's `pyproject.toml` and `uv.lock` | `530fc78c3344b17f061f7441e63e9bec20b5e6cf` |
+| `dtcc-sim`                                             | `7daa2515c64fa9ce544435a30d0a2c1974c88fcc` |
+| `dtcc-tetgen-wrapper`                                  | `1091f4c7092e0186d191929e8eba9b82b886f963` |
 
 ### Reusable interfaces
 
@@ -795,12 +810,12 @@ not claims of passing runtime tests or a verified release combination.
 - Core's model `export()` delegates to
   `dtcc_core/datasets/package.py:export_model_package`. This is the package
   creation boundary to reuse and improve upstream where necessary.
-- Sim's `service/tasks.py` already integrates Dataset invocation with Celery;
-  `service/progress.py` bridges Core's progress callback to task state.
-  `service/routes.py` implements discovery, submission, polling, and
-  cancellation. These are the starting service implementation to evolve under
-  the replacement strategy above. Do not assume service internals are stable
-  public APIs or copy behavior that conflicts with this specification.
+- Sim's `service/tasks.py`, `service/progress.py`, and `service/routes.py` at
+  the earlier `41055d5` commit were the starting service implementation evolved
+  under the replacement strategy above, and were removed with `service/` in
+  [dtcc-sim#20](https://github.com/dtcc-platform/dtcc-sim/pull/20) before the
+  pinned `dtcc-sim` commit. Do not copy legacy behavior that conflicts with
+  this specification.
 
 ### Required upstream and integration work
 
@@ -823,22 +838,27 @@ not claims of passing runtime tests or a verified release combination.
    returns them, and whether they round-trip, is part of that verification.
    Missing semantics or codecs require upstream resolution in Core or Sim.
 3. **Dependency alignment is established for the development image.** The
-   image installs Sim at a pinned commit and Core at the commit that Sim's
-   `uv.lock` records for it. To move the pins, choose a Sim commit; read the
-   Core commit from its `uv.lock`; confirm that Sim's package metadata still
-   declares no dependency other than Core, because Sim is installed without
-   its dependencies; confirm that the Core commit is reachable from Core's
-   `develop`, which shows only that it is reachable today; set both build
-   arguments to full commit IDs; and re-verify the interfaces each increment
-   relies on, running `pnpm engine:check`, `pnpm engine:check:prod`, and Sim's
-   representative Datasets through the worker.
-4. **Remote delivery needs an Engine integration boundary.** Core's existing
-   `RemoteDatasetDescriptor` waits for completion and reads serialized results
-   from a shared filesystem. Sim's result handler writes individual formats or
-   tar archives. These do not directly satisfy asynchronous job submission and
-   `.dtccpkg` delivery over HTTP. Do not reuse them unchanged or restore their
-   legacy shared-volume assumptions. The required Engine HTTP adapter handles
-   discovery and transport while Core retains package semantics.
+   image installs Sim at a pinned commit and Core at the commit pinned in
+   Sim's `pyproject.toml` and `uv.lock` for it. To move the pins, choose a
+   Sim commit; read the Core commit from its `pyproject.toml` and `uv.lock`;
+   confirm that Sim's package metadata still declares no dependency other
+   than Core, because Sim is installed without its dependencies; confirm that
+   the Core commit is reachable from Core's `develop`, which shows only that it
+   is reachable today; set the build arguments to full commit IDs; and
+   re-verify the interfaces each increment relies on, running
+   `pnpm engine:check`, `pnpm engine:check:prod`, `pnpm engine:check:hosts`,
+   and Sim's representative Datasets through the worker.
+4. **Remote delivery needs an Engine integration boundary.** Core's
+   `RemoteDatasetDescriptor` (removed in
+   [dtcc-core#191](https://github.com/dtcc-platform/dtcc-core/pull/191) before
+   `530fc78`) waited for completion and read serialized results from a shared
+   filesystem, and Sim's legacy mini-service result handler (removed with
+   `service/` in [dtcc-sim#20](https://github.com/dtcc-platform/dtcc-sim/pull/20)
+   before `7daa251`) wrote individual formats or tar archives. Neither model
+   satisfies asynchronous job submission and `.dtccpkg` delivery over HTTP; do
+   not reintroduce shared-volume reads or format-only result handlers. The
+   required Engine HTTP boundary handles discovery and transport while Core
+   retains package semantics.
 5. **Celery revocation investigated and superseded.** Source inspection at
    Celery 5.6.3 and the implementation-side experiments recorded in
    [PLAN.md](PLAN.md#increment-4-lifecycle-behavior) motivate using the Engine
@@ -867,24 +887,24 @@ The primary acceptance scenario is: a consumer discovers a Dataset, submits
 valid parameters, polls the job, and downloads a validated `.dtccpkg` through
 one Engine address, whether execution was local or remote.
 
-| Area                 | Required evidence                                                                                                                                                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Generic discovery    | Installed Core and Sim Dataset Definitions are exposed from the shared contracts; adding a conforming definition becomes visible after refresh without Dataset-specific Engine code.                                                                   |
-| Validation           | Invalid parameters, bounds, unknown targets, and incompatible targets fail clearly before execution; selected-target validation matches Core.                                                                                                          |
-| Local execution      | A representative Core job runs through the real broker and worker, reports state, and produces a valid package.                                                                                                                                        |
-| Simulation execution | Representative Sim jobs run with their actual numerical dependencies and preserve their model fields and provenance in the package.                                                                                                                    |
-| Remote execution     | The selected remote worker executes the job directly; status and package download remain available through the entry address without a shared filesystem.                                                                                              |
-| Service replacement  | Existing mini-service consumers and deployment entry points have an explicit migration path; final retirement in Sim is verified through a separate upstream change, leaving one maintained Engine service implementation.                             |
-| Routing              | Automatic local preference, configured remote ordering, explicit targets, and all-hosts-busy queueing follow the routing table.                                                                                                                        |
-| Concurrency          | Concurrent submissions never cause a host to execute more Dataset jobs than its configured worker limit, including when capacity observations race.                                                                                                    |
-| Polling              | Queued and running jobs are distinguishable; upstream progress is retained; missing progress is not fabricated; unknown IDs are not reported as queued.                                                                                                |
-| Failure reporting    | Dataset, required packaging, broker, and host failures produce the specified outcomes without automatic Dataset resubmission or false claims that work stopped.                                                                                        |
-| Cancellation         | The start/cancel gate is exercised with real workers; cancellation winning prevents execution, a start winner prevents cancellation, uncertain responses remain uncertain, and duplicate deliveries preserve terminal outcomes and retention.          |
-| Package correctness  | Core validation confirms manifest integrity, required canonical Protobuf content, and supported schema/root type; model-level tests demonstrate lossless round trips.                                                                                  |
-| Retention            | Completed packages remain retrievable during the configured retention window, 30 days by default, under normal operation, expire from the completion time, and are physically cleaned up; downloads do not reset expiry.                               |
-| Restart behavior     | Separate API, worker, and broker restarts do not promise recovery or force deletion of surviving work; unavailable and unknown state are reported honestly.                                                                                            |
-| Authentication       | HTTP endpoints other than the health route reject missing or invalid tokens and accept the configured token; remote discovery and delivery use the same authentication policy.                                                                         |
-| Container deployment | The production image runs the HTTP service and worker on a Linux host, completes representative Core and Sim jobs with their real numerical dependencies, and produces packages that Core validates; unavailable capabilities are explicitly reported. |
+| Area                 | Required evidence                                                                                                                                                                                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Generic discovery    | Installed Core and Sim Dataset Definitions are exposed from the shared contracts; adding a conforming definition becomes visible after refresh without Dataset-specific Engine code.                                                                     |
+| Validation           | Invalid parameters, bounds, unknown targets, and incompatible targets fail clearly before execution; selected-target validation matches Core.                                                                                                            |
+| Local execution      | A representative Core job runs through the real broker and worker, reports state, and produces a valid package.                                                                                                                                          |
+| Simulation execution | Representative Sim jobs run with their actual numerical dependencies and preserve their model fields and provenance in the package.                                                                                                                      |
+| Remote execution     | The selected remote worker executes the job directly; status and package download remain available through the entry address without a shared filesystem.                                                                                                |
+| Service replacement  | Existing mini-service consumers and deployment entry points have an explicit migration path or a recorded decommissioning; final retirement in Sim is verified through a separate upstream change, leaving one maintained Engine service implementation. |
+| Routing              | Automatic local preference, configured remote ordering, explicit targets, and all-hosts-busy queueing follow the routing table.                                                                                                                          |
+| Concurrency          | Concurrent submissions never cause a host to execute more Dataset jobs than its configured worker limit, including when capacity observations race.                                                                                                      |
+| Polling              | Queued and running jobs are distinguishable; upstream progress is retained; missing progress is not fabricated; unknown IDs are not reported as queued.                                                                                                  |
+| Failure reporting    | Dataset, required packaging, broker, and host failures produce the specified outcomes without automatic Dataset resubmission or false claims that work stopped.                                                                                          |
+| Cancellation         | The start/cancel gate is exercised with real workers; cancellation winning prevents execution, a start winner prevents cancellation, uncertain responses remain uncertain, and duplicate deliveries preserve terminal outcomes and retention.            |
+| Package correctness  | Core validation confirms manifest integrity, required canonical Protobuf content, and supported schema/root type; model-level tests demonstrate lossless round trips.                                                                                    |
+| Retention            | Completed packages remain retrievable during the configured retention window, 30 days by default, under normal operation, expire from the completion time, and are physically cleaned up; downloads do not reset expiry.                                 |
+| Restart behavior     | Separate API, worker, and broker restarts do not promise recovery or force deletion of surviving work; unavailable and unknown state are reported honestly.                                                                                              |
+| Authentication       | HTTP endpoints other than the health route reject missing or invalid tokens and accept the configured token; remote discovery and delivery use the same authentication policy.                                                                           |
+| Container deployment | The production image runs the HTTP service and worker on a Linux host, completes representative Core and Sim jobs with their real numerical dependencies, and produces packages that Core validates; unavailable capabilities are explicitly reported.   |
 
 Use focused contract tests for API translation and routing, and integration
 tests with real Redis and Celery for process and broker behavior. Test doubles
@@ -911,7 +931,8 @@ targets and delivery, lifecycle behavior, and production image and Linux
 deployment verification.
 
 Include an explicit migration from Sim's existing mini-service: identify the
-code and tests being reused or moved, transition existing consumers, and record
+code and tests being reused or moved, transition existing consumers or record
+their decommissioning, and record
 the separate upstream retirement step. Do not treat building Engine alongside
 an indefinitely maintained duplicate service as completed replacement.
 
@@ -930,7 +951,7 @@ retention requirement or removed from the recorded future scope.
 - [Core Dataset contract and package design](../../temp/dtcc-core/DESIGN.md).
 - [Core Dataset registration tests](../../temp/dtcc-core/tests/datasets/test_dataset_registration.py).
 - [Core object package-export tests](../../temp/dtcc-core/tests/datasets/test_object_export_package.py).
-- [Sim service route tests](../../temp/dtcc-sim/tests/test_service_routes.py).
+- [Sim service route tests](https://github.com/dtcc-platform/dtcc-sim/blob/41055d560c66939a93e23c51f4cc71210541cb26/tests/test_service_routes.py), at the earlier `41055d5` commit; Sim's retirement of its mini-service removed them before the pinned commit.
 - [Celery task queues and worker model](https://docs.celeryq.dev/en/stable/getting-started/introduction.html#what-s-a-task-queue).
 - [Celery queue routing](https://docs.celeryq.dev/en/stable/userguide/routing.html).
 - [Celery worker concurrency](https://docs.celeryq.dev/en/stable/userguide/workers.html#concurrency).
@@ -938,6 +959,6 @@ retention requirement or removed from the recorded future scope.
 - [Celery task states, including unknown tasks](https://docs.celeryq.dev/en/stable/userguide/tasks.html#pending).
 - [Celery result retention](https://docs.celeryq.dev/en/stable/userguide/configuration.html#std:setting-result_expires).
 
-The relative Core and Sim links refer to the ignored reference checkouts created
+The relative Core links refer to the ignored reference checkout created
 according to Engine's repository instructions. The recorded revisions identify
 the inspected source; implementation must recheck the selected versions.

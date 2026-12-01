@@ -40,6 +40,31 @@ HOST_TIMEOUT = 5.0
 # RFC 6750 b64token: any other configured token could never match a well-formed Authorization header.
 BEARER_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9\-._~+/]+=*")
 
+_REFUSED_WORKER_PATH = "Engine does not accept worker filesystem paths"
+_REFUSED_WORKER_EXECUTABLE = "Engine does not accept worker executables"
+_REFUSED_RAW_OPTIONS = "Engine does not accept raw solver or mesher options"
+_REFUSED_UPSTREAM_URL = "Engine does not accept caller-supplied upstream URLs"
+
+REFUSED_PARAMETERS: dict[str, str] = {
+    "format": "Engine delivers every job as a canonical .dtccpkg",
+    "output_dir": _REFUSED_WORKER_PATH,
+    "mesh_cache_dir": _REFUSED_WORKER_PATH,
+    "mesh_path": _REFUSED_WORKER_PATH,
+    "tetgen_debug_output_dir": _REFUSED_WORKER_PATH,
+    "tetgen_debug_output_stem": _REFUSED_WORKER_PATH,
+    "tetgen_quality_failure_output_dir": _REFUSED_WORKER_PATH,
+    "tetgen_quality_failure_output_stem": _REFUSED_WORKER_PATH,
+    "solver_python": _REFUSED_WORKER_EXECUTABLE,
+    "tetgen_extra": _REFUSED_RAW_OPTIONS,
+    "tetgen_switches": _REFUSED_RAW_OPTIONS,
+    "petsc_options": _REFUSED_RAW_OPTIONS,
+    "petsc_stokes": _REFUSED_RAW_OPTIONS,
+    "mesh_options": _REFUSED_RAW_OPTIONS,
+    "base_url": _REFUSED_UPSTREAM_URL,
+    "airquality_base_url": _REFUSED_UPSTREAM_URL,
+    "server_url": _REFUSED_UPSTREAM_URL,
+}
+
 
 class JobRequest(BaseModel):
     """A request to run one Dataset as a job."""
@@ -371,11 +396,12 @@ def create_app(api_token: str, jobs: Jobs, remote_targets: dict[str, str] | None
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Target '{request.target}' is not configured on this Engine",
             )
-        if request.parameters.get("format") is not None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Engine delivers every job as a canonical .dtccpkg; remove the 'format' parameter",
-            )
+        for name, reason in REFUSED_PARAMETERS.items():
+            if request.parameters.get(name) is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"{reason}; remove the '{name}' parameter",
+                )
         try:
             registered[request.dataset].validate(dict(request.parameters))
         except ValidationError as error:

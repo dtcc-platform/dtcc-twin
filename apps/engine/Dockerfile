@@ -12,14 +12,15 @@ RUN case "$TARGETARCH" in amd64) platform=linux-64 ;; arm64) platform=linux-aarc
 # Activation sets the conda compiler and data-path variables that native builds and GDAL need.
 SHELL ["conda", "run", "--no-capture-output", "-n", "engine", "/bin/bash", "-c"]
 
-ARG TETGEN_WRAPPER_COMMIT=22ab9ff2ee1dd03f82ce24dd0f378f00da7e487c
+ARG TETGEN_WRAPPER_COMMIT=1091f4c7092e0186d191929e8eba9b82b886f963
 RUN pip install --no-cache-dir \
     "dtcc-tetgen-wrapper @ git+https://github.com/dtcc-platform/dtcc-tetgen-wrapper.git@${TETGEN_WRAPPER_COMMIT}"
 
-# Core is the commit in Sim's uv.lock at DTCC_SIM_COMMIT; Sim's package metadata asks for Core's moving develop branch.
-ARG DTCC_CORE_COMMIT=17c6efe44ca7622e6ef4a802627dfce3ef7f6174
-ARG DTCC_SIM_COMMIT=41055d560c66939a93e23c51f4cc71210541cb26
-# Sim's only dependency is Core, installed first at its pin.
+# Core is the commit pinned in Sim's pyproject.toml and uv.lock at DTCC_SIM_COMMIT.
+ARG DTCC_CORE_COMMIT=530fc78c3344b17f061f7441e63e9bec20b5e6cf
+# Reachable on Sim's develop, from dtcc-sim#24, before People was merged.
+ARG DTCC_SIM_COMMIT=7daa2515c64fa9ce544435a30d0a2c1974c88fcc
+# Sim's only dependency is Core; --no-deps ensures only the build arguments choose Core, enforced by the commit check.
 RUN pip install --no-cache-dir \
         "dtcc-core @ git+https://github.com/dtcc-platform/dtcc-core.git@${DTCC_CORE_COMMIT}" \
     && pip install --no-cache-dir --no-deps \
@@ -34,11 +35,11 @@ if d not in ('dtcc-core', 'dtcc-sim')], sep='\n')" \
         > /engine/requirements.txt \
     && pip install --no-cache-dir -r /engine/requirements.txt
 
-# Fails the build unless every install above left Core and Sim at their pinned commits.
+# Fails the build unless every install above left the TetGen wrapper, Core, and Sim at their pinned commits.
 RUN python -c "import json, sys; from importlib.metadata import distribution; \
-installed = [json.loads(distribution(name).read_text('direct_url.json'))['vcs_info']['commit_id'] for name in ('dtcc-core', 'dtcc-sim')]; \
-sys.exit(None if installed == sys.argv[1:] else f'dtcc-core and dtcc-sim are {installed}, not {sys.argv[1:]}')" \
-    "$DTCC_CORE_COMMIT" "$DTCC_SIM_COMMIT"
+installed = [json.loads(distribution(name).read_text('direct_url.json'))['vcs_info']['commit_id'] for name in ('dtcc-tetgen-wrapper', 'dtcc-core', 'dtcc-sim')]; \
+sys.exit(None if installed == sys.argv[1:] else f'dtcc-tetgen-wrapper, dtcc-core, and dtcc-sim are {installed}, not {sys.argv[1:]}')" \
+    "$TETGEN_WRAPPER_COMMIT" "$DTCC_CORE_COMMIT" "$DTCC_SIM_COMMIT"
 
 # Removes the packages that only the build lock has; no runtime package depends on them.
 SHELL ["/bin/bash", "-c"]
