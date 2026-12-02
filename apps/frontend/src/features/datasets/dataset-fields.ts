@@ -38,8 +38,28 @@ export type DatasetFields = {
   omitted: string[];
 };
 
-// bounds comes from the area, and the engine rejects format: every job is delivered as a package.
-const hiddenFields = new Set(["bounds", "format"]);
+// bounds comes from the area; the rest are refused by the engine (delivery format, worker paths or executables,
+// raw solver or mesher options, and caller-supplied upstream URLs).
+const hiddenFields = new Set([
+  "bounds",
+  "format",
+  "output_dir",
+  "mesh_cache_dir",
+  "mesh_path",
+  "tetgen_debug_output_dir",
+  "tetgen_debug_output_stem",
+  "tetgen_quality_failure_output_dir",
+  "tetgen_quality_failure_output_stem",
+  "solver_python",
+  "tetgen_extra",
+  "tetgen_switches",
+  "petsc_options",
+  "petsc_stokes",
+  "mesh_options",
+  "base_url",
+  "airquality_base_url",
+  "server_url",
+]);
 
 const jsonObject = z.record(z.string(), z.unknown());
 

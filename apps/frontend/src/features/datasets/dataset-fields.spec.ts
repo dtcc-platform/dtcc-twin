@@ -176,11 +176,38 @@ describe("datasetFields", () => {
     expect(fieldsOf({ bounds, format, source })).toEqual({ fields: [], omitted: [] });
   });
 
+  it("hides every parameter the engine refuses, without listing them as left out", () => {
+    const nullableString = { anyOf: [{ type: "string" }, { type: "null" }], default: null };
+    const text = { default: "", type: "string" };
+    const nullableObject = { anyOf: [{ additionalProperties: true, type: "object" }, { type: "null" }], default: null };
+
+    expect(
+      fieldsOf({
+        output_dir: nullableString,
+        mesh_cache_dir: nullableString,
+        mesh_path: nullableString,
+        tetgen_debug_output_dir: nullableString,
+        tetgen_debug_output_stem: nullableString,
+        tetgen_quality_failure_output_dir: nullableString,
+        tetgen_quality_failure_output_stem: nullableString,
+        solver_python: nullableString,
+        tetgen_extra: text,
+        tetgen_switches: nullableObject,
+        petsc_options: nullableObject,
+        petsc_stokes: nullableObject,
+        mesh_options: { additionalProperties: true, type: "object" },
+        base_url: { default: "https://example.invalid", type: "string" },
+        airquality_base_url: { default: "https://example.invalid", type: "string" },
+        server_url: nullableString,
+      }),
+    ).toEqual({ fields: [], omitted: [] });
+  });
+
   it("leaves out the fields it has no control for, and lists them", () => {
     const { fields, omitted } = fieldsOf({
       parameters: { default: [1, 3], items: {}, title: "Parameters", type: "array" },
       operators: { anyOf: [{ items: { type: "string" }, type: "array" }, { type: "null" }], default: null },
-      tetgen_switches: { anyOf: [{ additionalProperties: true, type: "object" }, { type: "null" }], default: null },
+      custom_options: { anyOf: [{ additionalProperties: true, type: "object" }, { type: "null" }], default: null },
       classifications: {
         anyOf: [
           { type: "integer" },
@@ -189,20 +216,14 @@ describe("datasetFields", () => {
         ],
         default: "all",
       },
-      tetgen_debug_output_dir: {
+      multi_string_union: {
         anyOf: [{ type: "string" }, { format: "path", type: "string" }, { type: "null" }],
         default: null,
       },
     });
 
     expect(fields).toEqual([]);
-    expect(omitted).toEqual([
-      "parameters",
-      "operators",
-      "tetgen_switches",
-      "classifications",
-      "tetgen_debug_output_dir",
-    ]);
+    expect(omitted).toEqual(["parameters", "operators", "custom_options", "classifications", "multi_string_union"]);
   });
 
   it("has nothing to show for a schema without properties", () => {
