@@ -223,3 +223,120 @@ def test_host_local_discovery_observes_no_target(monkeypatch: pytest.MonkeyPatch
     assert host.status_code == 200
     assert "targets" not in host.json()
     assert observed == []
+
+
+def set_environment(monkeypatch: pytest.MonkeyPatch, redis_url: str, tmp_path: Path) -> None:
+    for name, value in {
+        "ENGINE_API_TOKEN": TOKEN,
+        "ENGINE_REDIS_URL": redis_url,
+        "ENGINE_TARGET": "this-host",
+        "ENGINE_PACKAGE_DIR": str(tmp_path),
+    }.items():
+        monkeypatch.setenv(name, value)
+    for optional in ("ENGINE_IMAGE_DIGEST", "ENGINE_REMOTE_TARGETS", "ENGINE_WITHHELD_DATASETS"):
+        monkeypatch.delenv(optional, raising=False)
+
+
+@pytest.mark.parametrize("configured", [None, ""], ids=["unset", "empty"])
+def test_unset_or_empty_withheld_datasets_offers_every_registered_dataset(
+    monkeypatch: pytest.MonkeyPatch, redis_url: str, tmp_path: Path, configured: str | None
+) -> None:
+    set_environment(monkeypatch, redis_url, tmp_path)
+    if configured is not None:
+        monkeypatch.setenv("ENGINE_WITHHELD_DATASETS", configured)
+    client = TestClient(create_app_from_environment())
+    expected = json.loads(json.dumps(dataset_catalog()))
+    listing = client.get("/api/v1/datasets", headers=AUTHORIZED).json()
+    host = client.get("/api/v1/host", headers=AUTHORIZED).json()
+    assert set(listing["datasets"]) == set(registered_datasets())
+    assert listing["catalog_revision"] == expected["catalog_revision"]
+    assert host["datasets"] == expected["datasets"]
+    assert host["catalog_revision"] == expected["catalog_revision"]
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected_message"),
+    [
+        ("no_such_dataset", "no_such_dataset"),
+        ("buildings,no_such_dataset", "no_such_dataset"),
+        (",", ""),
+        (",buildings", ""),
+        ("buildings,", ""),
+        ("buildings,,urban_heat_simulation", ""),
+        (" ", ""),
+        (" buildings", ""),
+        ("buildings ", ""),
+        ("buildings,buildings", "buildings"),
+    ],
+    ids=[
+        "unknown",
+        "mixed-unknown",
+        "only-comma",
+        "leading-comma",
+        "trailing-comma",
+        "empty-middle",
+        "only-space",
+        "leading-space",
+        "trailing-space",
+        "duplicate",
+    ],
+)
+def test_unusable_withheld_datasets_are_rejected_at_startup(
+    monkeypatch: pytest.MonkeyPatch, redis_url: str, tmp_path: Path, configured: str, expected_message: str
+) -> None:
+    set_environment(monkeypatch, redis_url, tmp_path)
+    monkeypatch.setenv("ENGINE_WITHHELD_DATASETS", configured)
+    with pytest.raises(ValueError) as error:
+        create_app_from_environment()
+    if expected_message:
+        assert expected_message in str(error.value)
+
+
+def test_create_app_rejects_unknown_withheld_dataset(jobs: Jobs) -> None:
+    with pytest.raises(ValueError) as error:
+        create_app(TOKEN, jobs, withheld_datasets={"no_such_dataset"})
+    assert "no_such_dataset" in str(error.value)
+
+
+def test_withheld_datasets_are_omitted_from_listing_host_and_targets(
+    monkeypatch: pytest.MonkeyPatch, redis_url: str, tmp_path: Path
+) -> None:
+    withheld = {"buildings", "urban_heat_simulation"}
+    set_environment(monkeypatch, redis_url, tmp_path)
+    monkeypatch.setenv("ENGINE_WITHHELD_DATASETS", "buildings,urban_heat_simulation")
+    client = TestClient(create_app_from_environment())
+    unfiltered = dataset_catalog()
+    expected_names = set(registered_datasets()) - withheld
+    expected_descriptions = json.loads(
+        json.dumps({name: registered_datasets()[name].describe() for name in expected_names})
+    )
+
+    listing = client.get("/api/v1/datasets", headers=AUTHORIZED)
+    assert listing.status_code == 200
+    listing_body = listing.json()
+    assert set(listing_body["datasets"]) == expected_names
+    assert set(listing_body["targets"]) == expected_names
+    assert listing_body["datasets"] == expected_descriptions
+    assert listing_body["catalog_revision"].startswith("sha256:")
+    assert listing_body["catalog_revision"] != unfiltered["catalog_revision"]
+
+    host = client.get("/api/v1/host", headers=AUTHORIZED)
+    assert host.status_code == 200
+    host_body = host.json()
+    assert set(host_body["datasets"]) == expected_names
+    assert host_body["catalog_revision"] == listing_body["catalog_revision"]
+
+    targets = client.get("/api/v1/targets", headers=AUTHORIZED)
+    assert targets.status_code == 200
+    local_target = targets.json()["targets"][0]
+    assert local_target["host"]["datasets"] == sorted(expected_names)
+    assert local_target["host"]["catalog_revision"] == listing_body["catalog_revision"]
+
+
+def test_withheld_dataset_is_not_found_on_describe(jobs: Jobs) -> None:
+    client = TestClient(create_app(TOKEN, jobs, withheld_datasets={"buildings"}))
+    withheld = client.get("/api/v1/datasets/buildings", headers=AUTHORIZED)
+    assert withheld.status_code == 404
+    assert withheld.json() == {"detail": "Dataset 'buildings' is not registered"}
+    offered = client.get("/api/v1/datasets/urban_heat_simulation", headers=AUTHORIZED)
+    assert offered.status_code == 200

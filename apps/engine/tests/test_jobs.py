@@ -1132,3 +1132,53 @@ def test_job_runs_when_its_worker_has_the_image_at_submission_or_none_was_record
     assert deliver(Jobs(redis_url, jobs.target, tmp_path, worker_digest), job_id, request) == "SUCCESS"
     assert runs == [job_id]
     assert client.get(f"/api/v1/jobs/{job_id}", headers=AUTHORIZED).json()["state"] == "completed"
+
+
+def test_withheld_dataset_submission_is_rejected_as_unregistered(jobs: Jobs, monkeypatch: pytest.MonkeyPatch) -> None:
+    observed: list[str] = []
+
+    def observe(target: str) -> dict[str, str | None]:
+        observed.append(target)
+        return {"state": "busy", "reason": None}
+
+    monkeypatch.setattr(jobs, "observe", observe)
+    client = TestClient(create_app(TOKEN, jobs, withheld_datasets={"smoke"}))
+    before = job_count(jobs)
+
+    requests = [
+        SMOKE,
+        {"dataset": "smoke", "parameters": {"bounds": BOUNDS, "output_dir": "/tmp/x"}},
+        {"dataset": "smoke", "parameters": {"bounds": BOUNDS}, "target": "no-such-target"},
+    ]
+    for request in requests:
+        response = client.post("/api/v1/jobs", json=request, headers=AUTHORIZED)
+        assert response.status_code == 422
+        assert response.json() == {"detail": "Dataset 'smoke' is not registered"}
+
+    assert job_count(jobs) == before
+    assert observed == []
+
+
+def test_existing_job_and_package_stay_readable_after_dataset_is_withheld(
+    served_client: TestClient, served_jobs: Jobs
+) -> None:
+    job_id = submit(served_client, SMOKE)
+    wait_until(served_client, job_id, lambda job: job["state"] == "completed")
+    expected_package = served_client.get(f"/api/v1/jobs/{job_id}/package", headers=AUTHORIZED)
+    assert expected_package.status_code == 200
+
+    withheld_client = TestClient(create_app(TOKEN, served_jobs, withheld_datasets={"smoke"}))
+    status_response = withheld_client.get(f"/api/v1/jobs/{job_id}", headers=AUTHORIZED)
+    assert status_response.status_code == 200
+    status_body = status_response.json()
+    assert status_body["state"] == "completed"
+    assert status_body["dataset"] == "smoke"
+    assert status_body["package"]["available"] is True
+
+    package_response = withheld_client.get(f"/api/v1/jobs/{job_id}/package", headers=AUTHORIZED)
+    assert package_response.status_code == 200
+    assert package_response.content == expected_package.content
+
+    rejected = withheld_client.post("/api/v1/jobs", json=SMOKE, headers=AUTHORIZED)
+    assert rejected.status_code == 422
+    assert rejected.json() == {"detail": "Dataset 'smoke' is not registered"}
