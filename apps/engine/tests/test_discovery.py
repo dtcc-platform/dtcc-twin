@@ -259,13 +259,13 @@ def test_unset_or_empty_withheld_datasets_offers_every_registered_dataset(
     [
         ("no_such_dataset", "no_such_dataset"),
         ("buildings,no_such_dataset", "no_such_dataset"),
-        (",", ""),
-        (",buildings", ""),
-        ("buildings,", ""),
-        ("buildings,,urban_heat_simulation", ""),
-        (" ", ""),
-        (" buildings", ""),
-        ("buildings ", ""),
+        (",", "ENGINE_WITHHELD_DATASETS"),
+        (",buildings", "ENGINE_WITHHELD_DATASETS"),
+        ("buildings,", "ENGINE_WITHHELD_DATASETS"),
+        ("buildings,,urban_heat_simulation", "ENGINE_WITHHELD_DATASETS"),
+        (" ", "ENGINE_WITHHELD_DATASETS"),
+        (" buildings", "ENGINE_WITHHELD_DATASETS"),
+        ("buildings ", "ENGINE_WITHHELD_DATASETS"),
         ("buildings,buildings", "buildings"),
     ],
     ids=[
@@ -288,8 +288,7 @@ def test_unusable_withheld_datasets_are_rejected_at_startup(
     monkeypatch.setenv("ENGINE_WITHHELD_DATASETS", configured)
     with pytest.raises(ValueError) as error:
         create_app_from_environment()
-    if expected_message:
-        assert expected_message in str(error.value)
+    assert expected_message in str(error.value)
 
 
 def test_create_app_rejects_unknown_withheld_dataset(jobs: Jobs) -> None:

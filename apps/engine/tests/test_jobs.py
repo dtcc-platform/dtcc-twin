@@ -1147,6 +1147,7 @@ def test_withheld_dataset_submission_is_rejected_as_unregistered(jobs: Jobs, mon
 
     requests = [
         SMOKE,
+        {"dataset": "smoke", "parameters": {"bounds": [1.0, 2.0]}},
         {"dataset": "smoke", "parameters": {"bounds": BOUNDS, "output_dir": "/tmp/x"}},
         {"dataset": "smoke", "parameters": {"bounds": BOUNDS}, "target": "no-such-target"},
     ]
@@ -1157,6 +1158,38 @@ def test_withheld_dataset_submission_is_rejected_as_unregistered(jobs: Jobs, mon
 
     assert job_count(jobs) == before
     assert observed == []
+
+
+def test_submission_for_offered_dataset_is_accepted_when_other_datasets_are_withheld(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs, "observe", lambda target: {"state": "busy", "reason": None})
+    client = TestClient(create_app(TOKEN, jobs, withheld_datasets={"buildings"}))
+    response = client.post("/api/v1/jobs", json=SMOKE, headers=AUTHORIZED)
+    assert response.status_code == 202
+    assert jobs.status(response.json()["job_id"])["dataset"] == "smoke"
+
+
+def test_queued_job_can_be_cancelled_after_dataset_is_withheld(client: TestClient, jobs: Jobs) -> None:
+    job_id = submit(client, SMOKE)
+    withheld_client = TestClient(create_app(TOKEN, jobs, withheld_datasets={"smoke"}))
+    cancelled = cancel(withheld_client, job_id)
+    record, lifetime = jobs.records.hgetall(record_key(job_id)), jobs.records.ttl(record_key(job_id))
+    again = cancel(withheld_client, job_id)
+    job = withheld_client.get(f"/api/v1/jobs/{job_id}", headers=AUTHORIZED).json()
+    downloaded = withheld_client.get(f"/api/v1/jobs/{job_id}/package", headers=AUTHORIZED)
+    expected = {"job_id": job_id, "status_url": f"/api/v1/jobs/{job_id}", "result": "cancelled"}
+    assert [(response.status_code, response.json()) for response in (cancelled, again)] == [(200, expected)] * 2
+    assert (job["state"], job["finished_at"], job["progress"], job["error"], job["package"]) == (
+        "cancelled",
+        record["finished_at"],
+        None,
+        None,
+        None,
+    )
+    assert downloaded.status_code == 409
+    assert jobs.records.hgetall(record_key(job_id)) == record
+    assert RETENTION.total_seconds() < jobs.records.ttl(record_key(job_id)) <= lifetime
 
 
 def test_existing_job_and_package_stay_readable_after_dataset_is_withheld(
