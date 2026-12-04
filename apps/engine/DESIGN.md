@@ -34,7 +34,11 @@ exposing both Core and Sim Dataset capabilities.
 
 - Generic discovery and invocation of all Core and Sim Dataset Definitions,
   including their supported semantic products and parameters within the input
-  boundary below. There is no manually curated list of supported Dataset names.
+  boundary below. By default Engine offers every Dataset registered by Core and
+  Sim; the only exception is a deployment's optional `ENGINE_WITHHELD_DATASETS`
+  setting, which can only remove registered Datasets by exact name and never adds
+  or curates any. This changes the earlier rule that Engine had no
+  deployment-configured Dataset list at all.
 - Requests containing Dataset parameters and geographic bounds.
 - Asynchronous execution identified by a job ID, with status obtained by polling.
 - Local execution and optional execution on configured remote compute hosts.
@@ -174,17 +178,25 @@ that same registry. Engine exposes those definitions with application metadata
 about configured targets and observed availability. This is a discovery view,
 not a competing Dataset registry.
 
-Engine returns each registered Dataset's Core `describe()` output unchanged,
+Engine returns each offered Dataset's Core `describe()` output unchanged,
 keyed by Dataset name. It does not filter Datasets by package, infer formats
-from schemas, or supply default values for missing descriptor fields. The
-listing also reports the installed Engine, Core, and Sim versions and a catalog
-revision: a SHA-256 digest of the versions and descriptions, which changes
-whenever either changes. Engine reads the registry on each request, so the
-revision is the catalog's refresh mechanism; newly installed Python code still
-requires restarting the Engine processes.
+from schemas, or supply default values for missing descriptor fields, and omits
+only Datasets named in `ENGINE_WITHHELD_DATASETS`. The listing also reports the
+installed Engine, Core, and Sim versions and a catalog revision: a SHA-256
+digest of the versions and offered descriptions, which changes whenever either
+changes. Engine reads the registry on each request, so the revision is the
+catalog's refresh mechanism; newly installed Python code still requires
+restarting the Engine processes.
 
 Each target reports its own local capabilities and installed Engine, Core, and
 Sim versions. Host-local discovery must not recursively query other hosts.
+When `ENGINE_WITHHELD_DATASETS` is set, `/api/v1/datasets` (both `datasets` and
+`targets`), `/api/v1/host`, and the local `host` summary on `/api/v1/targets`
+omit those withheld Datasets and compute `catalog_revision` over the offered
+Datasets alone. Worker compatibility still compares `ENGINE_IMAGE_DIGEST` rather
+than the withheld list; multi-host deployments should configure the same
+`ENGINE_WITHHELD_DATASETS` across their Engine API services so entry and remote
+host listings agree.
 The consumer-facing service combines this information for discovery and target
 selection. A remote-only capability can be discovered without executing it on
 the entry host. Because every host in a deployment runs the same image, a
@@ -350,9 +362,18 @@ solver or mesher options (`tetgen_extra`, `tetgen_switches`, `petsc_options`,
 `validate(...)`, returning HTTP `422` naming the parameter and reason. Because
 `output_dir` is refused, `urban_flood_simulation` and `urban_noise_simulation`
 cannot run through Engine while Sim requires callers to supply `output_dir`.
-Engine still exposes Core's `describe()` schema verbatim, while the Twin
-frontend hides those same parameter names alongside `bounds` and `format` from
-its Dataset form.
+Engine still exposes Core's `describe()` schema verbatim for offered Datasets,
+while the Twin frontend hides those same parameter names alongside `bounds` and
+`format` from its Dataset form.
+
+A Dataset named in `ENGINE_WITHHELD_DATASETS` is treated as unregistered on the
+consumer discovery and submission routes: `GET /api/v1/datasets/{name}` answers
+HTTP `404` and `POST /api/v1/jobs` answers HTTP `422` with the same detail as
+an unregistered Dataset, checked before target validation, refused-parameter
+checks, Core `validate(...)`, and target observation, so nothing is recorded or
+observed. Because withholding applies only in the Engine API, existing jobs and
+`.dtccpkg` packages for a Dataset withheld later remain readable, cancellable,
+and downloadable within retention.
 
 Job status distinguishes queued, running, completed, failed, and confirmed
 cancelled work. A job whose submission the broker did not confirm is
@@ -625,7 +646,8 @@ deployments on Linux hosts.
 Configuration supplies the central broker/result-backend connection
 (`ENGINE_REDIS_URL`), one shared Engine HTTP token (`ENGINE_API_TOKEN`), the
 local target identity (`ENGINE_TARGET`), the static remote-target list
-(`ENGINE_REMOTE_TARGETS`), the host's image digest (`ENGINE_IMAGE_DIGEST`),
+(`ENGINE_REMOTE_TARGETS`), the optional withheld Dataset list
+(`ENGINE_WITHHELD_DATASETS`), the host's image digest (`ENGINE_IMAGE_DIGEST`),
 the retention (`ENGINE_RETENTION_DAYS`), per-host concurrent-job limits (the
 worker's `--concurrency`), and local temporary result directories
 (`ENGINE_PACKAGE_DIR`). Uvicorn's `UVICORN_ROOT_PATH` sets the API's root path.
@@ -635,7 +657,13 @@ service sends the shared token only to those addresses and follows no
 redirects.
 Engine refuses to start with a value it cannot use. A target identifier matches
 `[a-z0-9]+(-[a-z0-9]+)*`. `ENGINE_REMOTE_TARGETS` is a comma-separated list of
-`<identifier>=<address>`, each identifier once and none the local target's. An
+`<identifier>=<address>`, each identifier once and none the local target's.
+`ENGINE_WITHHELD_DATASETS` is a comma-separated list of exact names of registered
+Datasets, applied in the Engine API only; unset or empty means no Datasets are
+withheld. Engine refuses to start if `ENGINE_WITHHELD_DATASETS` contains empty
+entries, whitespace, duplicate names, or a Dataset name that is not registered
+with Core. Withholding a Dataset that deployment checks use, such as `smoke`,
+makes those checks fail. An
 image digest is `sha256:` and 64 lowercase hexadecimal digits; unset or empty
 means none. The retention is a positive whole number of days, written without a
 sign, spaces, or a leading zero; unset means 30.
