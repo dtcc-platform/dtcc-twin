@@ -68,7 +68,7 @@ export function VersionsSection({ projectId }: { projectId: string | null }) {
                   </span>
                 </span>
               </button>
-              <VersionMenu version={version} isOpen={version.id === openId} />
+              <VersionMenu version={version} />
             </li>
           ))}
         </ul>

@@ -40,27 +40,34 @@ export type AreaStore = ReturnType<typeof createAreaStore>;
 const blank = { preview: null, coordinates: toBoundsFields(null), savedAreaId: null };
 
 export function createAreaStore() {
-  return createStore<AreaState>()((set, get) => ({
-    ...blank,
-    drawing: null,
-    drawingNumber: 0,
-    actions: {
-      startDrawing: () => set({ ...blank, drawing: "drawing", drawingNumber: get().drawingNumber + 1 }),
-      startEnteringCoordinates: () => set({ ...blank, drawing: "coordinates", drawingNumber: get().drawingNumber + 1 }),
-      startChoosingSavedArea: () => set({ ...blank, drawing: "savedArea", drawingNumber: get().drawingNumber + 1 }),
-      finishBox: () => {
-        if (get().drawing === "drawing") set({ drawing: "drawn" });
+  return createStore<AreaState>()((set, get) => {
+    function start(drawing: DrawingStep) {
+      set({ ...blank, drawing, drawingNumber: get().drawingNumber + 1 });
+    }
+
+    return {
+      ...blank,
+      drawing: null,
+      drawingNumber: 0,
+      actions: {
+        startDrawing: () => start("drawing"),
+        startEnteringCoordinates: () => start("coordinates"),
+        startChoosingSavedArea: () => start("savedArea"),
+        finishBox: () => {
+          if (get().drawing === "drawing") set({ drawing: "drawn" });
+        },
+        stopDrawing: () => set({ ...blank, drawing: null }),
+        setPreview: (preview) => {
+          if (get().drawing === "coordinates" && preview) set({ preview, coordinates: toBoundsFields(preview) });
+          else set({ preview });
+        },
+        typeCoordinates: (coordinates) =>
+          set({ coordinates, preview: boundsSchema.safeParse(coordinates).data ?? null }),
+        // trap: Terra Draw refuses a box with more than nine decimals, and the backend keeps any.
+        chooseSavedArea: ({ id, area }) => set({ savedAreaId: id, preview: roundArea(area) }),
       },
-      stopDrawing: () => set({ ...blank, drawing: null }),
-      setPreview: (preview) => {
-        if (get().drawing === "coordinates" && preview) set({ preview, coordinates: toBoundsFields(preview) });
-        else set({ preview });
-      },
-      typeCoordinates: (coordinates) => set({ coordinates, preview: boundsSchema.safeParse(coordinates).data ?? null }),
-      // trap: Terra Draw refuses a box with more than nine decimals, and the backend keeps any.
-      chooseSavedArea: ({ id, area }) => set({ savedAreaId: id, preview: roundArea(area) }),
-    },
-  }));
+    };
+  });
 }
 
 export const AreaStoreContext = createContext<AreaStore | null>(null);

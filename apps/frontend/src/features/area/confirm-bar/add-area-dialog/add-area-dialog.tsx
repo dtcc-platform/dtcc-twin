@@ -28,13 +28,6 @@ type AddAreaDialogProps = {
 
 /** Names the confirmed box and adds it to the open version as an area, and to the saved areas if asked. */
 export function AddAreaDialog({ box, savedArea, open, onOpenChange }: AddAreaDialogProps) {
-  const createArea = useCreateArea();
-  const form = useForm({
-    resolver: zodResolver(addAreaSchema),
-    // Values, not defaultValues: choosing another saved area, or renaming it, starts the form again.
-    values: { name: savedArea?.name ?? "", addToSaved: false },
-  });
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xs">
@@ -42,39 +35,52 @@ export function AddAreaDialog({ box, savedArea, open, onOpenChange }: AddAreaDia
           <DialogTitle>Add area</DialogTitle>
           <DialogDescription>Description</DialogDescription>
         </DialogHeader>
-        <form
-          onSubmit={(event) =>
-            void form.handleSubmit((values) => {
-              createArea(box, values);
-            })(event)
-          }
-          noValidate
-        >
-          <FieldGroup>
-            <TextField control={form.control} name="name" label="Name" autoComplete="off" className={tallInputClass} />
-            {!savedArea && (
-              <Controller
-                control={form.control}
-                name="addToSaved"
-                render={({ field }) => (
-                  <Field orientation="horizontal">
-                    <Checkbox id="add-to-saved" checked={field.value} onCheckedChange={field.onChange} />
-                    <FieldLabel htmlFor="add-to-saved" className="font-normal">
-                      Add to saved area
-                    </FieldLabel>
-                  </Field>
-                )}
-              />
-            )}
-            <div className="grid grid-cols-2 gap-3">
-              <DialogClose render={<Button variant="outline" className="h-9 rounded-full" />}>Cancel</DialogClose>
-              <Button type="submit" className="h-9 rounded-full">
-                Save
-              </Button>
-            </div>
-          </FieldGroup>
-        </form>
+        {/* Inside the content, which unmounts on closing, so each opening starts from the saved area as it is then. */}
+        <AddAreaForm box={box} savedArea={savedArea} />
       </DialogContent>
     </Dialog>
+  );
+}
+
+function AddAreaForm({ box, savedArea }: Pick<AddAreaDialogProps, "box" | "savedArea">) {
+  const createArea = useCreateArea();
+  const form = useForm({
+    resolver: zodResolver(addAreaSchema),
+    defaultValues: { name: savedArea?.name ?? "", addToSaved: false },
+  });
+
+  return (
+    <form
+      onSubmit={(event) =>
+        void form.handleSubmit((values) => {
+          createArea(box, values);
+        })(event)
+      }
+      noValidate
+    >
+      <FieldGroup>
+        <TextField control={form.control} name="name" label="Name" autoComplete="off" className={tallInputClass} />
+        {!savedArea && (
+          <Controller
+            control={form.control}
+            name="addToSaved"
+            render={({ field }) => (
+              <Field orientation="horizontal">
+                <Checkbox id="add-to-saved" checked={field.value} onCheckedChange={field.onChange} />
+                <FieldLabel htmlFor="add-to-saved" className="font-normal">
+                  Add to saved area
+                </FieldLabel>
+              </Field>
+            )}
+          />
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <DialogClose render={<Button variant="outline" className="h-9 rounded-full" />}>Cancel</DialogClose>
+          <Button type="submit" className="h-9 rounded-full">
+            Save
+          </Button>
+        </div>
+      </FieldGroup>
+    </form>
   );
 }
