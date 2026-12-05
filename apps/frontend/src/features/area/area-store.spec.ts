@@ -12,30 +12,13 @@ describe("createAreaStore", () => {
     expect(preview).toBeNull();
   });
 
-  it("starts a drawing at its first corner", () => {
+  it("starts a drawing with no box yet", () => {
     const store = createAreaStore();
 
     store.getState().actions.startDrawing();
 
-    expect(store.getState().drawing).toBe("first-corner");
-  });
-
-  it("waits for the opposite corner once the first is placed", () => {
-    const store = createAreaStore();
-    const { startDrawing, placeFirstCorner } = store.getState().actions;
-
-    startDrawing();
-    placeFirstCorner();
-
-    expect(store.getState().drawing).toBe("opposite-corner");
-  });
-
-  it("only places a corner while drawing", () => {
-    const store = createAreaStore();
-
-    store.getState().actions.placeFirstCorner();
-
-    expect(store.getState().drawing).toBeNull();
+    expect(store.getState().drawing).toBe("drawing");
+    expect(store.getState().preview).toBeNull();
   });
 
   it("keeps the box as it is being drawn", () => {
@@ -48,27 +31,60 @@ describe("createAreaStore", () => {
     expect(store.getState().preview).toEqual(box);
   });
 
-  it("leaves nothing behind when the drawing stops, finished or cancelled", () => {
+  it("holds a finished box until the drawing stops, so it can be adjusted and confirmed", () => {
     const store = createAreaStore();
-    const { startDrawing, placeFirstCorner, setPreview, stopDrawing } = store.getState().actions;
+    const { startDrawing, setPreview, finishBox } = store.getState().actions;
 
     startDrawing();
-    placeFirstCorner();
     setPreview(box);
+    finishBox();
+
+    expect(store.getState().drawing).toBe("drawn");
+    expect(store.getState().preview).toEqual(box);
+  });
+
+  it("only finishes a box while drawing", () => {
+    const store = createAreaStore();
+
+    store.getState().actions.finishBox();
+
+    expect(store.getState().drawing).toBeNull();
+  });
+
+  it("leaves nothing behind when the drawing stops, confirmed or cancelled", () => {
+    const store = createAreaStore();
+    const { startDrawing, setPreview, finishBox, stopDrawing } = store.getState().actions;
+
+    startDrawing();
+    setPreview(box);
+    finishBox();
     stopDrawing();
 
     expect(store.getState().drawing).toBeNull();
     expect(store.getState().preview).toBeNull();
   });
 
+  it("numbers each drawing, so the map's draw tool starts afresh even mid-box", () => {
+    const store = createAreaStore();
+    const { startDrawing } = store.getState().actions;
+
+    startDrawing();
+    const first = store.getState().drawingNumber;
+    startDrawing();
+
+    expect(store.getState().drawingNumber).not.toBe(first);
+  });
+
   it("starts each drawing without the last one's box", () => {
     const store = createAreaStore();
-    const { startDrawing, setPreview } = store.getState().actions;
+    const { startDrawing, setPreview, finishBox } = store.getState().actions;
 
     startDrawing();
     setPreview(box);
+    finishBox();
     startDrawing();
 
+    expect(store.getState().drawing).toBe("drawing");
     expect(store.getState().preview).toBeNull();
   });
 });

@@ -7,11 +7,10 @@ import { AreaBoxes } from "@/features/area/box/area-boxes";
 import { AreaDraw } from "@/features/area/box/area-draw";
 import { AreaSizeLabel } from "@/features/area/box/area-size-label";
 import { AreaStoreContext, createAreaStore } from "@/features/area/area-store";
-import { BoundsInspector } from "@/features/area/bounds-inspector/bounds-inspector";
+import { ConfirmBar } from "@/features/area/confirm-bar/confirm-bar";
 import { DatasetsPanel } from "@/features/datasets/datasets-panel";
 import { DownloadsPanel } from "@/features/jobs/downloads-panel";
 import { ResultLayers } from "@/features/layers/map/result-layers";
-import { HintBar } from "@/features/workspace/hint-bar/hint-bar";
 import { MapControls } from "@/features/workspace/map-controls/map-controls";
 import { MapView } from "@/features/workspace/map/map-view";
 import { PanelButtons } from "@/features/workspace/panel-buttons/panel-buttons";
@@ -29,6 +28,7 @@ export function Workspace() {
   const [panelOpen, setPanelOpen] = useState(true);
   const [areaStore] = useState(createAreaStore);
   const drawing = useStore(areaStore, (state) => state.drawing !== null);
+  const drawingNumber = useStore(areaStore, (state) => state.drawingNumber);
   const { stopDrawing } = useStore(areaStore, (state) => state.actions);
 
   // The Workspace panel stays open on Esc.
@@ -51,7 +51,7 @@ export function Workspace() {
         <AreaStoreContext value={areaStore}>
           <MapView>
             <AreaBoxes />
-            {drawing && <AreaDraw />}
+            {drawing && <AreaDraw key={drawingNumber} />}
             <AreaSizeLabel />
             <ResultLayers />
           </MapView>
@@ -76,11 +76,6 @@ export function Workspace() {
                 <MapIcon className="stroke-[1.5]" />
               </Button>
             )}
-            {drawing && (
-              <div className={cn(column, "animate-in duration-200 fade-in slide-in-from-left-2")}>
-                <BoundsInspector onClose={stopDrawing} />
-              </div>
-            )}
           </div>
           <PanelButtons />
           {right && (
@@ -95,7 +90,7 @@ export function Workspace() {
               {right === "downloads" && <DownloadsPanel onClose={closeRight} />}
             </div>
           )}
-          <HintBar />
+          {drawing && <ConfirmBar />}
           <MapControls />
         </AreaStoreContext>
       </WorkspaceStoreContext>

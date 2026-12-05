@@ -50,6 +50,12 @@ describe("areaSquareMetres", () => {
     // 626 m by 695 m
     expect(areaSquareMetres(chalmers)).toBe(435_070);
   });
+
+  it("gives a box without width or height no size, though the turned grid's bounds around it have one", () => {
+    expect(areaSquareMetres({ ...chalmers, east: chalmers.west })).toBe(0);
+    expect(areaSquareMetres({ ...chalmers, north: chalmers.south })).toBe(0);
+    expect(areaSquareMetres({ ...chalmers, west: chalmers.east, east: chalmers.west })).toBe(0);
+  });
 });
 
 describe("formatSquareMetres", () => {

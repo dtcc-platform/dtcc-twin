@@ -12,7 +12,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { showSubmitError } from "@/lib/show-submit-error";
 import { cn } from "@/lib/utils";
-import { authButtonClass, authInputClass } from "./auth-styles";
+import { tallInputClass } from "@/lib/input-styles";
+import { authButtonClass } from "./auth-styles";
 import { FormAlert } from "./form-alert";
 
 /** Registering logs the new user in. */
@@ -43,21 +44,21 @@ export function RegisterForm({ onRegistered }: { onRegistered: () => void }) {
     <form onSubmit={(event) => void form.handleSubmit(submit)(event)} noValidate>
       <FieldGroup>
         <FormAlert message={form.formState.errors.root?.message} />
-        <TextField control={form.control} name="name" label="Name" autoComplete="name" className={authInputClass} />
+        <TextField control={form.control} name="name" label="Name" autoComplete="name" className={tallInputClass} />
         <TextField
           control={form.control}
           name="email"
           label="Email Address"
           type="email"
           autoComplete="email"
-          className={authInputClass}
+          className={tallInputClass}
         />
         <PasswordField
           control={form.control}
           name="password"
           label="Password"
           autoComplete="new-password"
-          className={authInputClass}
+          className={tallInputClass}
         />
         <Field orientation="horizontal">
           <Checkbox id="terms" checked={agreed} onCheckedChange={setAgreed} />

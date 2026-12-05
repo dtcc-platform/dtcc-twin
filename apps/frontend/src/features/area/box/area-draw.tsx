@@ -1,64 +1,85 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { useContext, useEffect, useEffectEvent } from "react";
+import { useContext, useEffect } from "react";
 import { useMap } from "react-map-gl/maplibre";
-import { TerraDraw, TerraDrawRectangleMode, type GeoJSONStoreFeatures, type TerraDrawEventListeners } from "terra-draw";
+import {
+  TerraDraw,
+  TerraDrawRectangleMode,
+  TerraDrawSelectMode,
+  type GeoJSONStoreFeatures,
+  type TerraDrawEventListeners,
+} from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
-import { areaSizeProblem, areaSquareMetres, type Area } from "@/features/area/area";
+import type { Area } from "@/features/area/area";
 import { AreaStoreContext, type AreaStore } from "@/features/area/area-store";
-import { useCreateArea } from "@/features/area/use-create-area";
 
 const dtccPurple = "#7052eb";
 
-/** The tool that draws a new area's box on the map; mounted only while drawing, and renders nothing itself. */
+/**
+ * The tool that draws a new area's box on the map, then resizes it by its corners until it's confirmed;
+ * mounted only while drawing, and renders nothing itself.
+ */
 export function AreaDraw() {
   const map = useMap().current?.getMap();
   const store = useContext(AreaStoreContext);
-  const onDrawn = useEffectEvent(useCreateArea());
 
   // Terra Draw lives outside React.
   useEffect(() => {
     if (!map || !store) return;
-    return drawBox(map, store, onDrawn);
+    return drawBox(map, store);
   }, [map, store]);
 
   return null;
 }
 
-/** Runs Terra Draw on a loaded map until the cleanup it returns, reporting the box as it is drawn and once done. */
-function drawBox(map: MapLibreMap, store: AreaStore, onDrawn: (box: Area) => void): () => void {
+/** Runs Terra Draw on a loaded map until the cleanup it returns, keeping the store's preview to the box. */
+function drawBox(map: MapLibreMap, store: AreaStore): () => void {
   const draw = new TerraDraw({
     adapter: new TerraDrawMapLibreGLAdapter({ map }),
     modes: [
       new TerraDrawRectangleMode({
-        drawInteraction: "click-move",
+        drawInteraction: "click-move-or-drag",
         // Esc is the workspace's, which also closes panels.
         keyEvents: null,
-        // Checked on the second click only, so the preview keeps following the pointer while it's out of limits.
+        // Checked on finishing only, so the box keeps following the pointer until then.
         validation: (feature, { updateType }) =>
           // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-comparison -- Terra Draw doesn't export its UpdateTypes enum
-          updateType === "finish" ? withinLimits(feature) : { valid: true },
+          updateType === "finish" ? hasWidthAndHeight(feature) : { valid: true },
         styles: { fillColor: dtccPurple, fillOpacity: 0.2, outlineColor: dtccPurple, outlineWidth: 2 },
+      }),
+      new TerraDrawSelectMode({
+        keyEvents: null,
+        // The drawn box stays selected, so its corners stay there to resize it.
+        allowManualDeselection: false,
+        flags: { rectangle: { feature: { validation: hasWidthAndHeight, coordinates: { resizable: "opposite" } } } },
+        styles: {
+          selectedPolygonColor: dtccPurple,
+          selectedPolygonFillOpacity: 0.2,
+          selectedPolygonOutlineColor: dtccPurple,
+          selectedPolygonOutlineWidth: 2,
+          selectionPointColor: "#ffffff",
+          selectionPointOutlineColor: dtccPurple,
+          selectionPointWidth: 6,
+          selectionPointOutlineWidth: 2,
+        },
       }),
     ],
   });
 
   const onChange: TerraDrawEventListeners["change"] = (ids, type, context) => {
     if (context && "origin" in context) return;
-    const { placeFirstCorner, setPreview } = store.getState().actions;
-    if (type === "create") placeFirstCorner();
     const feature = ids[0] === undefined ? undefined : draw.getSnapshotFeature(ids[0]);
     if (type === "update" && context?.target === "geometry" && feature?.geometry.type === "Polygon") {
-      setPreview(toArea(feature));
+      store.getState().actions.setPreview(toArea(feature));
     }
   };
 
-  const onFinish: TerraDrawEventListeners["finish"] = (id) => {
-    const feature = draw.getSnapshotFeature(id);
-    if (feature?.geometry.type !== "Polygon") return;
-    const box = toArea(feature);
-    // trap: Terra Draw is still handling the finished box during this event, and reporting it stops Terra Draw.
+  const onFinish: TerraDrawEventListeners["finish"] = (id, { action }) => {
+    if (action !== "draw") return;
+    store.getState().actions.finishBox();
+    // trap: Terra Draw is still handling the finished box during this event; switch modes once it is done.
     queueMicrotask(() => {
-      onDrawn(box);
+      draw.setMode("select");
+      draw.selectFeature(id);
     });
   };
 
@@ -82,8 +103,10 @@ function drawBox(map: MapLibreMap, store: AreaStore, onDrawn: (box: Area) => voi
   };
 }
 
-function withinLimits(feature: GeoJSONStoreFeatures) {
-  return { valid: areaSizeProblem(areaSquareMetres(toArea(feature))) === undefined };
+// trap: a flat box can't be resized back out, since resizing scales its sides, and the backend refuses one.
+function hasWidthAndHeight(feature: GeoJSONStoreFeatures) {
+  const { west, south, east, north } = toArea(feature);
+  return { valid: east > west && north > south };
 }
 
 function toArea(feature: GeoJSONStoreFeatures): Area {

@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { showSubmitError } from "@/lib/show-submit-error";
 import { cn } from "@/lib/utils";
-import { authButtonClass, authInputClass } from "./auth-styles";
+import { tallInputClass } from "@/lib/input-styles";
+import { authButtonClass } from "./auth-styles";
 import { FormAlert } from "./form-alert";
 
 const rejected = "rejected";
@@ -52,7 +53,7 @@ export function LoginForm({ onLoggedIn }: { onLoggedIn: () => void }) {
           label="Email Address"
           type="email"
           autoComplete="email"
-          className={authInputClass}
+          className={tallInputClass}
         />
         <div className="flex flex-col items-end gap-1">
           <PasswordField
@@ -60,7 +61,7 @@ export function LoginForm({ onLoggedIn }: { onLoggedIn: () => void }) {
             name="password"
             label="Password"
             autoComplete="current-password"
-            className={authInputClass}
+            className={tallInputClass}
           />
           <button type="button" aria-disabled className="text-xs underline underline-offset-2">
             Forgot Password?

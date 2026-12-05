@@ -36,6 +36,8 @@ export function areaBounds({ west, south, east, north }: Area): SwerefBounds {
 }
 
 export function areaSquareMetres(area: Area): number {
+  // trap: the grid is turned, so the bounds around a flat box still have a size.
+  if (area.east <= area.west || area.north <= area.south) return 0;
   const [minX, minY, maxX, maxY] = areaBounds(area);
   return (maxX - minX) * (maxY - minY);
 }

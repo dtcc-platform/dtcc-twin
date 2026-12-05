@@ -9,6 +9,7 @@ import { areaMutations } from "@/api/areas";
 import { MoreButton } from "@/components/common/more-button";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { maxSquareMetres } from "@/features/area/area";
 import { useAreaStore } from "@/features/area/area-store";
 import { workspaceMapId } from "@/features/workspace/map/map-view";
 import { useOpenArea } from "@/features/workspace/use-open-area";
@@ -19,6 +20,13 @@ export function AreaSection() {
   const { versionId, areas, area: open } = useOpenArea();
   const drawing = useAreaStore((state) => state.drawing);
   const { startDrawing } = useAreaStore((state) => state.actions);
+  const list = areas.length > 0 && (
+    <ul className="flex max-h-39 flex-col gap-1 overflow-y-auto">
+      {areas.map((area) => (
+        <AreaRow key={area.id} area={area} open={area.id === open?.id} />
+      ))}
+    </ul>
+  );
 
   return (
     <PanelSection
@@ -42,18 +50,32 @@ export function AreaSection() {
         )
       }
     >
-      {areas.length > 0 ? (
-        <ul className="flex max-h-39 flex-col gap-1 overflow-y-auto">
-          {areas.map((area) => (
-            <AreaRow key={area.id} area={area} open={area.id === open?.id} />
-          ))}
-        </ul>
+      {drawing !== null ? (
+        <div className="flex flex-col gap-2">
+          <DrawingCard />
+          {list}
+        </div>
       ) : (
-        versionId !== null && (
+        list ||
+        (versionId !== null && (
           <p className="px-7 pb-1 text-xs text-muted-foreground">No area yet. Click + to add one.</p>
-        )
+        ))
       )}
     </PanelSection>
+  );
+}
+
+function DrawingCard() {
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-dashed border-primary bg-primary/5 px-3 py-2">
+      <SquareDashedMousePointerIcon className="size-5 shrink-0 stroke-[1.5] text-primary" />
+      <span className="flex flex-col">
+        <span className="text-xs font-medium text-primary">Drawing an area…</span>
+        <span className="text-[10px]">
+          Drag on the map. <span className="font-semibold">max {String(maxSquareMetres / 1_000_000)} km²</span>
+        </span>
+      </span>
+    </div>
   );
 }
 
