@@ -13,6 +13,7 @@ import type { Area } from "@/features/area/area";
 import { AreaStoreContext, type AreaStore } from "@/features/area/area-store";
 
 const dtccPurple = "#7052eb";
+const prefixId = "new-area";
 
 /**
  * The tool that draws a new area's box on the map, or shows one typed as coordinates or taken from a saved area,
@@ -25,7 +26,17 @@ export function AreaDraw() {
   // Terra Draw lives outside React.
   useEffect(() => {
     if (!map || !store) return;
-    return drawBox(map, store);
+    let stop = drawBox(map, store);
+    // trap: a new map style, such as the theme's, drops Terra Draw's layers and sources, so it starts again on it.
+    const restart = () => {
+      stop();
+      stop = drawBox(map, store);
+    };
+    map.on("style.load", restart);
+    return () => {
+      map.off("style.load", restart);
+      stop();
+    };
   }, [map, store]);
 
   return null;
@@ -34,7 +45,7 @@ export function AreaDraw() {
 /** Runs Terra Draw on a loaded map until the cleanup it returns, keeping the store's preview to the box. */
 function drawBox(map: MapLibreMap, store: AreaStore): () => void {
   const draw = new TerraDraw({
-    adapter: new TerraDrawMapLibreGLAdapter({ map }),
+    adapter: new TerraDrawMapLibreGLAdapter({ map, prefixId }),
     modes: [
       new TerraDrawRectangleMode({
         drawInteraction: "click-move-or-drag",
@@ -101,7 +112,8 @@ function drawBox(map: MapLibreMap, store: AreaStore): () => void {
 
   let unfollow: (() => void) | undefined;
   const { drawing } = store.getState();
-  if (drawing === "coordinates" || drawing === "savedArea") {
+  // Every step but drawing has its box in the store: typed, chosen, or drawn before Terra Draw started again.
+  if (drawing !== "drawing") {
     draw.setMode("select");
     unfollow = followPreview(draw, store);
   } else {
@@ -112,11 +124,17 @@ function drawBox(map: MapLibreMap, store: AreaStore): () => void {
     unfollow?.();
     if (mapRemoved) return;
     map.off("remove", onMapRemove);
-    draw.stop();
+    try {
+      draw.stop();
+    } catch (error) {
+      // trap: after a new map style, stopping throws on clearing the sources it dropped, once Terra Draw has let go of
+      // the map's events: all there was left to undo.
+      if (map.getSource(`${prefixId}-polygon`)) throw error;
+    }
   };
 }
 
-// Shows the box typed or taken from a saved area, selected so its corners resize it, now and as it changes.
+// Shows the store's box, selected so its corners resize it, now and as it changes off the map.
 function followPreview(draw: TerraDraw, store: AreaStore): () => void {
   let boxId: string | number | undefined;
 
