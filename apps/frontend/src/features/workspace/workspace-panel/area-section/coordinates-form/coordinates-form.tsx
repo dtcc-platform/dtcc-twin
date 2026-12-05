@@ -3,7 +3,7 @@ import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useAreaStore } from "@/features/area/area-store";
-import { boundsFromText, boundsSchema } from "@/features/area/bounds-form";
+import { boundsFromText, boundsSchema } from "@/features/area/bounds-fields";
 
 const sides = [
   { side: "north", label: "North" },

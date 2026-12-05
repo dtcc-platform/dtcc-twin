@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Area } from "./area.ts";
 import { createAreaStore } from "./area-store.ts";
-import { toBoundsFields, type BoundsFields } from "./bounds-form.ts";
+import { toBoundsFields, type BoundsFields } from "./bounds-fields.ts";
 
 const box: Area = { west: 11.97, south: 57.686, east: 11.98, north: 57.692 };
 const boxFields: BoundsFields = { west: "11.97", south: "57.686", east: "11.98", north: "57.692" };

@@ -10,7 +10,7 @@ import { ApiError } from "@/api/client/api-error";
 import { jobMutations } from "@/api/jobs";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { FieldError, FieldGroup } from "@/components/ui/field";
-import { areaBounds } from "@/features/area/area";
+import { swerefBounds } from "@/features/area/area";
 import { usePendingDownloadsStore } from "@/features/jobs/pending-downloads-store";
 import { layerMutations } from "@/api/layers";
 import { useOpenArea } from "@/features/workspace/use-open-area";
@@ -73,7 +73,10 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
   function submit(values: DatasetFormValues, action: "add-to-area" | "download") {
     if (!openArea || !area) return;
     const areaId = openArea.id;
-    const body: CreateJobBody = { dataset: dataset.name, parameters: jobParameters(fields, values, areaBounds(area)) };
+    const body: CreateJobBody = {
+      dataset: dataset.name,
+      parameters: jobParameters(fields, values, swerefBounds(area)),
+    };
     if (format !== null) body.artifactFormat = format;
     // The promise, not mutate's callbacks: those don't run once the form has closed, and the job must still reach the
     // map or the downloads.

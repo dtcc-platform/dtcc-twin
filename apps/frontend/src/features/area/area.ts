@@ -18,7 +18,7 @@ export const maxSquareMetres = 25_000_000;
  * The EPSG:3006 bounds that contain the whole area, so its data covers everything drawn.
  * The grid is turned against longitude and latitude, so they reach past the box on two sides.
  */
-export function areaBounds({ west, south, east, north }: Area): SwerefBounds {
+export function swerefBounds({ west, south, east, north }: Area): SwerefBounds {
   const corners = [
     [west, south],
     [east, south],
@@ -38,7 +38,7 @@ export function areaBounds({ west, south, east, north }: Area): SwerefBounds {
 export function areaSquareMetres(area: Area): number {
   // trap: the grid is turned, so the bounds around a flat box still have a size.
   if (area.east <= area.west || area.north <= area.south) return 0;
-  const [minX, minY, maxX, maxY] = areaBounds(area);
+  const [minX, minY, maxX, maxY] = swerefBounds(area);
   return (maxX - minX) * (maxY - minY);
 }
 

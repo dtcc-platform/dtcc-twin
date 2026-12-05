@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundsFromText, boundsSchema, toBoundsFields, type BoundsFields } from "./bounds-form.ts";
+import { boundsFromText, boundsSchema, toBoundsFields, type BoundsFields } from "./bounds-fields.ts";
 
 const chalmersFields: BoundsFields = { west: "11.97", south: "57.686", east: "11.98", north: "57.692" };
 

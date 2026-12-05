@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import { createStore, useStore } from "zustand";
 import type { Area } from "./area";
-import { boundsSchema, toBoundsFields, type BoundsFields } from "./bounds-form";
+import { boundsSchema, toBoundsFields, type BoundsFields } from "./bounds-fields";
 
 /**
  * Putting a new area's box on the map: drawing it, then adjusting it once drawn until it's confirmed, or
