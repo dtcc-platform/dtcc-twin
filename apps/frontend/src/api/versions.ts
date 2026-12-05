@@ -1,5 +1,5 @@
 import type { CreateVersionBody, OffsetPaginationQuery, Version, VersionPage } from "@repo/contracts";
-import { mutationOptions, queryOptions } from "@tanstack/react-query";
+import { mutationOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "./client/api-client.ts";
 import { projectQueries } from "./projects.ts";
 
@@ -20,11 +20,21 @@ export const versionMutations = {
     mutationOptions({
       mutationFn: async ({ projectId, body }: { projectId: string; body: CreateVersionBody }) =>
         (await api.post<Version>(`/projects/${projectId}/versions`, body)).data,
-      // A new version edits its project too, which moves it in the project list.
-      onSuccess: (_version, _variables, _onMutateResult, { client }) =>
-        Promise.all([
-          client.invalidateQueries({ queryKey: all }),
-          client.invalidateQueries({ queryKey: projectQueries.all }),
-        ]),
+      onSuccess: (_version, _variables, _onMutateResult, { client }) => invalidate(client),
+    }),
+  delete: () =>
+    mutationOptions({
+      mutationFn: async (id: string) => {
+        await api.delete(`/versions/${id}`);
+      },
+      onSuccess: (_data, _id, _onMutateResult, { client }) => invalidate(client),
     }),
 };
+
+// Adding or deleting a version edits its project too, which moves it in the project list.
+function invalidate(client: QueryClient) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: all }),
+    client.invalidateQueries({ queryKey: projectQueries.all }),
+  ]);
+}

@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { versionMutations } from "@/api/versions";
-import { MoreButton } from "@/components/common/more-button";
+import { VersionMenu } from "./version-menu/version-menu";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useOpenVersion, projectVersions } from "@/features/workspace/use-open-version";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
@@ -31,7 +31,7 @@ export function VersionsSection({ projectId }: { projectId: string | null }) {
     <PanelSection
       title="Versions"
       count={versions.data?.items.length}
-      addLabel="Add a version"
+      addLabel="Add new Version"
       onAdd={
         projectId === null || create.isPending
           ? undefined
@@ -68,7 +68,7 @@ export function VersionsSection({ projectId }: { projectId: string | null }) {
                   </span>
                 </span>
               </button>
-              <MoreButton name={version.name} />
+              <VersionMenu version={version} isOpen={version.id === openId} />
             </li>
           ))}
         </ul>

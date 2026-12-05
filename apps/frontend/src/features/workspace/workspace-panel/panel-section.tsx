@@ -2,6 +2,7 @@ import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 type PanelSectionProps = {
@@ -42,17 +43,24 @@ export function PanelSection({ title, count, addLabel, onAdd, addPressed, fill, 
             </span>
           )}
         </CollapsibleTrigger>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-primary aria-pressed:bg-primary/10 [&_svg:not([class*='size-'])]:size-5 [&_svg]:stroke-[1.5]"
-          aria-label={addLabel}
-          aria-pressed={addPressed}
-          disabled={!onAdd}
-          onClick={onAdd}
-        >
-          <PlusIcon />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-primary aria-pressed:bg-primary/10 [&_svg:not([class*='size-'])]:size-5 [&_svg]:stroke-[1.5]"
+                aria-label={addLabel}
+                aria-pressed={addPressed}
+                disabled={!onAdd}
+                onClick={onAdd}
+              />
+            }
+          >
+            <PlusIcon />
+          </TooltipTrigger>
+          <TooltipContent side="right">{addLabel}</TooltipContent>
+        </Tooltip>
       </div>
       {children && (
         <CollapsibleContent className={cn("px-1 pt-1", fill && "min-h-0 flex-1 overflow-y-auto")}>

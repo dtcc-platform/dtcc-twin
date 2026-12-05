@@ -82,7 +82,7 @@ function AreaRow({ area, open }: { area: Area; open: boolean }) {
       >
         {area.visible ? <EyeIcon /> : <EyeOffIcon />}
       </Button>
-      <MoreButton name={area.name} />
+      <MoreButton name={area.name} aria-disabled />
     </li>
   );
 }

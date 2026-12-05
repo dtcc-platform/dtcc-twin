@@ -68,7 +68,7 @@ function LayerItem({ layer }: { layer: Layer }) {
         >
           {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
         </Button>
-        <MoreButton name={layer.name} />
+        <MoreButton name={layer.name} aria-disabled />
       </div>
       {expanded && (
         <div className="flex flex-col gap-2 px-3 pb-3">

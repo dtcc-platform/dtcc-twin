@@ -1,0 +1,91 @@
+import type { Version } from "@repo/contracts";
+import { useMutation } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { toast } from "sonner";
+import { versionMutations } from "@/api/versions";
+import { MoreButton } from "@/components/common/more-button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+
+/** A version's three dots: deleting it, once confirmed; its other actions aren't available yet. */
+export function VersionMenu({ version, isOpen }: { version: Version; isOpen: boolean }) {
+  const [confirming, setConfirming] = useState(false);
+  const remove = useMutation(versionMutations.delete());
+  const navigate = useNavigate();
+
+  // The promise, not mutate's callbacks: the deleted version's row, and this menu with it, unmounts first.
+  function deleteVersion() {
+    remove.mutateAsync(version.id).then(
+      () => {
+        // The map then opens another of the project's versions.
+        if (isOpen) {
+          void navigate({ to: "/", search: (search) => ({ ...search, version: undefined, area: undefined }) });
+        }
+      },
+      (error: unknown) => {
+        toast.error("Couldn't delete the version", { description: error instanceof Error ? error.message : undefined });
+      },
+    );
+  }
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<MoreButton name={version.name} />} />
+        <DropdownMenuContent side="right" align="start" className="w-48">
+          <DropdownMenuItem disabled>Duplicate</DropdownMenuItem>
+          <DropdownMenuItem disabled>View Version history</DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger disabled>Export</DropdownMenuSubTrigger>
+          </DropdownMenuSub>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            disabled={remove.isPending}
+            onClick={() => {
+              setConfirming(true);
+            }}
+          >
+            Delete
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {version.name}?</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setConfirming(false);
+                deleteVersion();
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
