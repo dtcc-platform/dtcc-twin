@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Area } from "./area.ts";
 import { createAreaStore } from "./area-store.ts";
+import { toBoundsFields, type BoundsFields } from "./bounds-form.ts";
 
 const box: Area = { west: 11.97, south: 57.686, east: 11.98, north: 57.692 };
+const boxFields: BoundsFields = { west: "11.97", south: "57.686", east: "11.98", north: "57.692" };
 
 describe("createAreaStore", () => {
   it("starts not drawing", () => {
@@ -43,17 +45,72 @@ describe("createAreaStore", () => {
     expect(store.getState().preview).toEqual(box);
   });
 
-  it("only finishes a box while drawing", () => {
+  it("only finishes a box while drawing one", () => {
+    const store = createAreaStore();
+    const { startEnteringCoordinates, finishBox } = store.getState().actions;
+
+    finishBox();
+    expect(store.getState().drawing).toBeNull();
+
+    startEnteringCoordinates();
+    finishBox();
+    expect(store.getState().drawing).toBe("coordinates");
+  });
+
+  it("starts entering coordinates with empty fields and no box", () => {
     const store = createAreaStore();
 
-    store.getState().actions.finishBox();
+    store.getState().actions.startEnteringCoordinates();
 
-    expect(store.getState().drawing).toBeNull();
+    expect(store.getState().drawing).toBe("coordinates");
+    expect(store.getState().coordinates).toEqual(toBoundsFields(null));
+    expect(store.getState().preview).toBeNull();
+  });
+
+  it("makes the typed coordinates the box once they read as one, and no box until then", () => {
+    const store = createAreaStore();
+    const { startEnteringCoordinates, typeCoordinates } = store.getState().actions;
+
+    startEnteringCoordinates();
+    typeCoordinates({ ...boxFields, north: "" });
+    expect(store.getState().preview).toBeNull();
+
+    typeCoordinates(boxFields);
+    expect(store.getState().coordinates).toEqual(boxFields);
+    expect(store.getState().preview).toEqual(box);
+
+    typeCoordinates({ ...boxFields, north: "57.6" });
+    expect(store.getState().preview).toBeNull();
+  });
+
+  it("starts a drawing without coordinates typed before it", () => {
+    const store = createAreaStore();
+    const { startEnteringCoordinates, typeCoordinates, startDrawing } = store.getState().actions;
+
+    startEnteringCoordinates();
+    typeCoordinates(boxFields);
+    startDrawing();
+
+    expect(store.getState().coordinates).toEqual(toBoundsFields(null));
+  });
+
+  it("rewrites the typed coordinates when the box is resized on the map", () => {
+    const store = createAreaStore();
+    const { startEnteringCoordinates, typeCoordinates, setPreview } = store.getState().actions;
+    const resized = { ...box, east: 11.9912345678 };
+
+    startEnteringCoordinates();
+    typeCoordinates(boxFields);
+    setPreview(resized);
+
+    expect(store.getState().preview).toEqual(resized);
+    expect(store.getState().coordinates).toEqual(toBoundsFields(resized));
   });
 
   it("leaves nothing behind when the drawing stops, confirmed or cancelled", () => {
     const store = createAreaStore();
-    const { startDrawing, setPreview, finishBox, stopDrawing } = store.getState().actions;
+    const { startDrawing, setPreview, finishBox, startEnteringCoordinates, typeCoordinates, stopDrawing } =
+      store.getState().actions;
 
     startDrawing();
     setPreview(box);
@@ -62,17 +119,27 @@ describe("createAreaStore", () => {
 
     expect(store.getState().drawing).toBeNull();
     expect(store.getState().preview).toBeNull();
+
+    startEnteringCoordinates();
+    typeCoordinates(boxFields);
+    stopDrawing();
+
+    expect(store.getState().coordinates).toEqual(toBoundsFields(null));
+    expect(store.getState().preview).toBeNull();
   });
 
-  it("numbers each drawing, so the map's draw tool starts afresh even mid-box", () => {
+  it("numbers each start, so the map's draw tool starts afresh even mid-box", () => {
     const store = createAreaStore();
-    const { startDrawing } = store.getState().actions;
+    const { startDrawing, startEnteringCoordinates } = store.getState().actions;
 
     startDrawing();
     const first = store.getState().drawingNumber;
     startDrawing();
+    const second = store.getState().drawingNumber;
+    startEnteringCoordinates();
 
-    expect(store.getState().drawingNumber).not.toBe(first);
+    expect(second).not.toBe(first);
+    expect(store.getState().drawingNumber).not.toBe(second);
   });
 
   it("starts each drawing without the last one's box", () => {

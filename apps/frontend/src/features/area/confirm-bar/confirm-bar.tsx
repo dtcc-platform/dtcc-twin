@@ -12,7 +12,9 @@ export function ConfirmBar() {
   const { stopDrawing } = useAreaStore((state) => state.actions);
   const [adding, setAdding] = useState(false);
   const canConfirm =
-    drawing === "drawn" && preview !== null && areaSizeProblem(areaSquareMetres(preview)) === undefined;
+    (drawing === "drawn" || drawing === "coordinates") &&
+    preview !== null &&
+    areaSizeProblem(areaSquareMetres(preview)) === undefined;
 
   // On window: the map, which has the focus once a box is drawn on it, is outside this bar.
   useEffect(() => {

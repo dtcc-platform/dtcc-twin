@@ -15,8 +15,8 @@ import { AreaStoreContext, type AreaStore } from "@/features/area/area-store";
 const dtccPurple = "#7052eb";
 
 /**
- * The tool that draws a new area's box on the map, then resizes it by its corners until it's confirmed;
- * mounted only while drawing, and renders nothing itself.
+ * The tool that draws a new area's box on the map, or shows the one typed as coordinates, and resizes it by its
+ * corners until it's confirmed; mounted only while drawing, and renders nothing itself.
  */
 export function AreaDraw() {
   const map = useMap().current?.getMap();
@@ -94,13 +94,46 @@ function drawBox(map: MapLibreMap, store: AreaStore): () => void {
   draw.start();
   draw.on("change", onChange);
   draw.on("finish", onFinish);
-  draw.setMode("rectangle");
+
+  let unfollow: (() => void) | undefined;
+  if (store.getState().drawing === "coordinates") {
+    draw.setMode("select");
+    unfollow = followCoordinates(draw, store);
+  } else {
+    draw.setMode("rectangle");
+  }
 
   return () => {
+    unfollow?.();
     if (mapRemoved) return;
     map.off("remove", onMapRemove);
     draw.stop();
   };
+}
+
+// Shows the box typed as coordinates, selected so its corners resize it, now and as it changes.
+function followCoordinates(draw: TerraDraw, store: AreaStore): () => void {
+  let boxId: string | number | undefined;
+
+  function show(preview: Area | null) {
+    const shown = boxId === undefined ? undefined : draw.getSnapshotFeature(boxId);
+    // Resized on the map, so already as shown.
+    if (preview && shown && sameArea(toArea(shown), preview)) return;
+    if (boxId !== undefined) draw.removeFeatures([boxId]);
+    boxId = undefined;
+    if (!preview) return;
+    const [added] = draw.addFeatures([
+      { id: draw.getFeatureId(), type: "Feature", geometry: toPolygon(preview), properties: { mode: "rectangle" } },
+    ]);
+    if (!added?.valid || added.id === undefined) return;
+    boxId = added.id;
+    draw.selectFeature(added.id);
+  }
+
+  show(store.getState().preview);
+  return store.subscribe(({ preview }, previous) => {
+    if (preview !== previous.preview) show(preview);
+  });
 }
 
 // trap: a flat box can't be resized back out, since resizing scales its sides, and the backend refuses one.
@@ -119,4 +152,23 @@ function toArea(feature: GeoJSONStoreFeatures): Area {
     east: Math.max(...longitudes),
     north: Math.max(...latitudes),
   };
+}
+
+function toPolygon({ west, south, east, north }: Area): GeoJSONStoreFeatures["geometry"] {
+  return {
+    type: "Polygon",
+    coordinates: [
+      [
+        [west, south],
+        [east, south],
+        [east, north],
+        [west, north],
+        [west, south],
+      ],
+    ],
+  };
+}
+
+function sameArea(a: Area, b: Area): boolean {
+  return a.west === b.west && a.south === b.south && a.east === b.east && a.north === b.north;
 }

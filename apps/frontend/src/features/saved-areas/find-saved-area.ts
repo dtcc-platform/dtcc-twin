@@ -4,8 +4,8 @@ import { roundDegrees, type Area } from "@/features/area/area";
 const sides = ["west", "south", "east", "north"] as const;
 
 /**
- * The saved area with this box, if any, compared at the bounds inspector's precision: setting a loaded area again
- * through the inspector rounds it to six decimals, and it is still the same area.
+ * The saved area with this box, if any, compared at the coordinate fields' precision: setting a loaded area again
+ * through the coordinate fields rounds it to six decimals, and it is still the same area.
  */
 export function findSavedArea(area: Area | null, savedAreas: SavedArea[]): SavedArea | undefined {
   if (!area) return undefined;

@@ -14,12 +14,13 @@ import { useAreaStore } from "@/features/area/area-store";
 import { workspaceMapId } from "@/features/workspace/map/map-view";
 import { useOpenArea } from "@/features/workspace/use-open-area";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
+import { CoordinatesForm } from "./coordinates-form/coordinates-form";
 
 /** The open version's areas; choosing one opens it and moves the map to it, and + adds a new one. */
 export function AreaSection() {
   const { versionId, areas, area: open } = useOpenArea();
   const drawing = useAreaStore((state) => state.drawing);
-  const { startDrawing } = useAreaStore((state) => state.actions);
+  const { startDrawing, startEnteringCoordinates } = useAreaStore((state) => state.actions);
   const list = areas.length > 0 && (
     <ul className="flex max-h-39 flex-col gap-1 overflow-y-auto">
       {areas.map((area) => (
@@ -40,7 +41,7 @@ export function AreaSection() {
             <AddItem icon={<SquareDashedMousePointerIcon />} title="Draw an area" onClick={startDrawing}>
               Click and drag on the map
             </AddItem>
-            <AddItem icon={<MapPinIcon />} title="Enter coordinates">
+            <AddItem icon={<MapPinIcon />} title="Enter coordinates" onClick={startEnteringCoordinates}>
               Type the area&apos;s four edges
             </AddItem>
             <AddItem icon={<BookmarkIcon />} title="Saved area">
@@ -52,7 +53,7 @@ export function AreaSection() {
     >
       {drawing !== null ? (
         <div className="flex flex-col gap-2">
-          <DrawingCard />
+          {drawing === "coordinates" ? <CoordinatesForm /> : <DrawingCard />}
           {list}
         </div>
       ) : (
