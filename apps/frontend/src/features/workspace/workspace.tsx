@@ -1,5 +1,6 @@
 import { MapIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { getRouteApi } from "@tanstack/react-router";
 import { MapProvider } from "react-map-gl/maplibre";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import { WorkspacePanel } from "@/features/workspace/workspace-panel/workspace-p
 import { cn } from "@/lib/utils";
 import { WorkspaceStoreContext, createWorkspaceStore } from "./workspace-store";
 
+const workspaceRoute = getRouteApi("/");
 const column = "pointer-events-none flex w-88 flex-col gap-2 *:pointer-events-auto";
 
 export function Workspace() {
@@ -26,7 +28,11 @@ export function Workspace() {
   const right = useStore(store, (state) => state.right);
   const { closeRight } = useStore(store, (state) => state.actions);
   const [panelOpen, setPanelOpen] = useState(true);
-  const [areaStore] = useState(createAreaStore);
+  // A new area's box belongs to the version it was started in: opening another drops it.
+  const { version } = workspaceRoute.useSearch();
+  const [areaStoreOf, setAreaStoreOf] = useState(() => ({ version, store: createAreaStore() }));
+  if (areaStoreOf.version !== version) setAreaStoreOf({ version, store: createAreaStore() });
+  const areaStore = areaStoreOf.store;
   const drawing = useStore(areaStore, (state) => state.drawing !== null);
   const drawingNumber = useStore(areaStore, (state) => state.drawingNumber);
   const { stopDrawing } = useStore(areaStore, (state) => state.actions);
