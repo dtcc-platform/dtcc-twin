@@ -16,7 +16,7 @@ const dtccPurple = "#7052eb";
 
 /**
  * The tool that draws a new area's box on the map, or shows one typed as coordinates or taken from a saved area,
- * and resizes it by its corners until it's confirmed; mounted only while drawing, and renders nothing itself.
+ * and moves it, or resizes it by its corners, until it's confirmed. Mounted only while drawing; renders nothing.
  */
 export function AreaDraw() {
   const map = useMap().current?.getMap();
@@ -50,7 +50,11 @@ function drawBox(map: MapLibreMap, store: AreaStore): () => void {
         keyEvents: null,
         // The drawn box stays selected, so its corners stay there to resize it.
         allowManualDeselection: false,
-        flags: { rectangle: { feature: { validation: hasWidthAndHeight, coordinates: { resizable: "opposite" } } } },
+        flags: {
+          rectangle: {
+            feature: { draggable: true, validation: hasWidthAndHeight, coordinates: { resizable: "opposite" } },
+          },
+        },
         styles: {
           selectedPolygonColor: dtccPurple,
           selectedPolygonFillOpacity: 0.2,
