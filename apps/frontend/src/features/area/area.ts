@@ -11,6 +11,15 @@ export function roundDegrees(degrees: number): number {
   return Number(degrees.toFixed(6));
 }
 
+export function roundArea({ west, south, east, north }: Area): Area {
+  return {
+    west: roundDegrees(west),
+    south: roundDegrees(south),
+    east: roundDegrees(east),
+    north: roundDegrees(north),
+  };
+}
+
 export const minSquareMetres = 25;
 export const maxSquareMetres = 25_000_000;
 

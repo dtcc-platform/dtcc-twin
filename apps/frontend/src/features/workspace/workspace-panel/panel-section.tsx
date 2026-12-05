@@ -5,6 +5,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { CountBadge } from "./count-badge";
 
 type PanelSectionProps = {
   title: string;
@@ -69,11 +70,7 @@ export function PanelSection({
         >
           <ChevronRightIcon />
           {title}
-          {count !== undefined && count > 0 && (
-            <span className="flex size-4.5 items-center justify-center rounded-full bg-neutral-200 text-[10px] text-neutral-600 dark:bg-muted dark:text-muted-foreground">
-              {count}
-            </span>
-          )}
+          {count !== undefined && <CountBadge count={count} />}
         </CollapsibleTrigger>
         {addMenu ? (
           <DropdownMenu>

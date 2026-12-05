@@ -15,8 +15,8 @@ import { AreaStoreContext, type AreaStore } from "@/features/area/area-store";
 const dtccPurple = "#7052eb";
 
 /**
- * The tool that draws a new area's box on the map, or shows the one typed as coordinates, and resizes it by its
- * corners until it's confirmed; mounted only while drawing, and renders nothing itself.
+ * The tool that draws a new area's box on the map, or shows one typed as coordinates or taken from a saved area,
+ * and resizes it by its corners until it's confirmed; mounted only while drawing, and renders nothing itself.
  */
 export function AreaDraw() {
   const map = useMap().current?.getMap();
@@ -96,9 +96,10 @@ function drawBox(map: MapLibreMap, store: AreaStore): () => void {
   draw.on("finish", onFinish);
 
   let unfollow: (() => void) | undefined;
-  if (store.getState().drawing === "coordinates") {
+  const { drawing } = store.getState();
+  if (drawing === "coordinates" || drawing === "savedArea") {
     draw.setMode("select");
-    unfollow = followCoordinates(draw, store);
+    unfollow = followPreview(draw, store);
   } else {
     draw.setMode("rectangle");
   }
@@ -111,8 +112,8 @@ function drawBox(map: MapLibreMap, store: AreaStore): () => void {
   };
 }
 
-// Shows the box typed as coordinates, selected so its corners resize it, now and as it changes.
-function followCoordinates(draw: TerraDraw, store: AreaStore): () => void {
+// Shows the box typed or taken from a saved area, selected so its corners resize it, now and as it changes.
+function followPreview(draw: TerraDraw, store: AreaStore): () => void {
   let boxId: string | number | undefined;
 
   function show(preview: Area | null) {

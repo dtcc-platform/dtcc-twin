@@ -1,9 +1,12 @@
+import { useMap } from "react-map-gl/maplibre";
 import { toast } from "sonner";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { useAreaStore } from "@/features/area/area-store";
 import { boundsFromText, boundsSchema } from "@/features/area/bounds-fields";
+import { fitBoxIfOffScreen } from "@/features/workspace/map/fit-box";
+import { workspaceMapId } from "@/features/workspace/map/map-view";
 
 const sides = [
   { side: "north", label: "North" },
@@ -15,8 +18,10 @@ const sides = [
 /** The new area's box as coordinates: typing them puts it on the map, and resizing it there rewrites them. */
 export function CoordinatesForm() {
   const coordinates = useAreaStore((state) => state.coordinates);
+  const preview = useAreaStore((state) => state.preview);
   const { typeCoordinates } = useAreaStore((state) => state.actions);
   const issues = boundsSchema.safeParse(coordinates).error?.issues ?? [];
+  const map = useMap()[workspaceMapId];
 
   async function paste() {
     let text: string;
@@ -27,8 +32,13 @@ export function CoordinatesForm() {
       return;
     }
     const pasted = boundsFromText(text);
-    if (pasted) typeCoordinates(pasted);
-    else toast.error("Couldn't find four coordinates", { description: "Copy them as west, south, east, north." });
+    if (!pasted) {
+      toast.error("Couldn't find four coordinates", { description: "Copy them as west, south, east, north." });
+      return;
+    }
+    typeCoordinates(pasted);
+    const box = boundsSchema.safeParse(pasted).data;
+    if (box) fitBoxIfOffScreen(map, box);
   }
 
   return (
@@ -62,6 +72,13 @@ export function CoordinatesForm() {
                 aria-invalid={problem !== undefined}
                 onChange={(event) => {
                   typeCoordinates({ ...coordinates, [side]: event.target.value });
+                }}
+                // On leaving a field, not on each keystroke: half-typed numbers can make a box far from the one meant.
+                onBlur={(event) => {
+                  // Not for the map, where moving it would throw off a drag that starts there, such as of a corner.
+                  const toMap =
+                    event.relatedTarget instanceof Element && event.relatedTarget.matches(".maplibregl-canvas");
+                  if (preview && !toMap) fitBoxIfOffScreen(map, preview);
                 }}
               />
               <FieldError className="text-xs">{problem}</FieldError>

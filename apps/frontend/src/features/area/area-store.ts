@@ -1,13 +1,14 @@
+import type { SavedArea } from "@repo/contracts";
 import { createContext, useContext } from "react";
 import { createStore, useStore } from "zustand";
-import type { Area } from "./area";
+import { roundArea, type Area } from "./area";
 import { boundsSchema, toBoundsFields, type BoundsFields } from "./bounds-fields";
 
 /**
- * Putting a new area's box on the map: drawing it, then adjusting it once drawn until it's confirmed, or
- * entering its coordinates, which it follows.
+ * Putting a new area's box on the map: drawing it, then adjusting it once drawn until it's confirmed, entering its
+ * coordinates, which it follows, or taking a saved area's.
  */
-export type DrawingStep = "drawing" | "drawn" | "coordinates";
+export type DrawingStep = "drawing" | "drawn" | "coordinates" | "savedArea";
 
 /** The drawing of a new area in progress; saved areas are server data, in their queries. */
 type AreaState = {
@@ -16,52 +17,48 @@ type AreaState = {
   preview: Area | null;
   /** The coordinate fields as typed, while entering coordinates; resizing the box rewrites them. */
   coordinates: BoundsFields;
+  /** The saved area the box was taken from, which stays chosen while the box is resized. */
+  savedAreaId: string | null;
   /** New with each start, to key the map's draw tool so it starts afresh. */
   drawingNumber: number;
   actions: {
     startDrawing: () => void;
     startEnteringCoordinates: () => void;
+    startChoosingSavedArea: () => void;
     finishBox: () => void;
     /** Confirmed or cancelled. */
     stopDrawing: () => void;
     /** From the map. */
     setPreview: (preview: Area | null) => void;
     typeCoordinates: (coordinates: BoundsFields) => void;
+    chooseSavedArea: (savedArea: SavedArea) => void;
   };
 };
 
 export type AreaStore = ReturnType<typeof createAreaStore>;
 
+const blank = { preview: null, coordinates: toBoundsFields(null), savedAreaId: null };
+
 export function createAreaStore() {
   return createStore<AreaState>()((set, get) => ({
+    ...blank,
     drawing: null,
-    preview: null,
-    coordinates: toBoundsFields(null),
     drawingNumber: 0,
     actions: {
-      startDrawing: () =>
-        set({
-          drawing: "drawing",
-          preview: null,
-          coordinates: toBoundsFields(null),
-          drawingNumber: get().drawingNumber + 1,
-        }),
-      startEnteringCoordinates: () =>
-        set({
-          drawing: "coordinates",
-          preview: null,
-          coordinates: toBoundsFields(null),
-          drawingNumber: get().drawingNumber + 1,
-        }),
+      startDrawing: () => set({ ...blank, drawing: "drawing", drawingNumber: get().drawingNumber + 1 }),
+      startEnteringCoordinates: () => set({ ...blank, drawing: "coordinates", drawingNumber: get().drawingNumber + 1 }),
+      startChoosingSavedArea: () => set({ ...blank, drawing: "savedArea", drawingNumber: get().drawingNumber + 1 }),
       finishBox: () => {
         if (get().drawing === "drawing") set({ drawing: "drawn" });
       },
-      stopDrawing: () => set({ drawing: null, preview: null, coordinates: toBoundsFields(null) }),
+      stopDrawing: () => set({ ...blank, drawing: null }),
       setPreview: (preview) => {
         if (get().drawing === "coordinates" && preview) set({ preview, coordinates: toBoundsFields(preview) });
         else set({ preview });
       },
       typeCoordinates: (coordinates) => set({ coordinates, preview: boundsSchema.safeParse(coordinates).data ?? null }),
+      // trap: Terra Draw refuses a box with more than nine decimals, and the backend keeps any.
+      chooseSavedArea: ({ id, area }) => set({ savedAreaId: id, preview: roundArea(area) }),
     },
   }));
 }

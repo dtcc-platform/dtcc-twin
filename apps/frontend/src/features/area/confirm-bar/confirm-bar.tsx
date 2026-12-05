@@ -1,20 +1,23 @@
+import { useQuery } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { areaSizeProblem, areaSquareMetres } from "@/features/area/area";
 import { useAreaStore } from "@/features/area/area-store";
+import { savedAreaChoices } from "@/features/area/saved-area-choices";
 import { AddAreaDialog } from "./add-area-dialog/add-area-dialog";
 
 /** Cancels or confirms the box being drawn, from the bottom of the map; mounted only while drawing. */
 export function ConfirmBar() {
   const drawing = useAreaStore((state) => state.drawing);
   const preview = useAreaStore((state) => state.preview);
+  const savedAreaId = useAreaStore((state) => state.savedAreaId);
   const { stopDrawing } = useAreaStore((state) => state.actions);
+  const savedAreas = useQuery({ ...savedAreaChoices(), enabled: savedAreaId !== null });
+  const savedArea = savedAreas.data?.items.find((choice) => choice.id === savedAreaId);
   const [adding, setAdding] = useState(false);
   const canConfirm =
-    (drawing === "drawn" || drawing === "coordinates") &&
-    preview !== null &&
-    areaSizeProblem(areaSquareMetres(preview)) === undefined;
+    drawing !== "drawing" && preview !== null && areaSizeProblem(areaSquareMetres(preview)) === undefined;
 
   // On window: the map, which has the focus once a box is drawn on it, is outside this bar.
   useEffect(() => {
@@ -50,7 +53,7 @@ export function ConfirmBar() {
       >
         Confirm
       </Button>
-      {preview && <AddAreaDialog box={preview} open={adding} onOpenChange={setAdding} />}
+      {preview && <AddAreaDialog box={preview} savedArea={savedArea} open={adding} onOpenChange={setAdding} />}
     </div>
   );
 }
