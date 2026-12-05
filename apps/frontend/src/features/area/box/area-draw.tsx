@@ -7,7 +7,7 @@ import { areaSizeProblem, areaSquareMetres, type Area } from "@/features/area/ar
 import { AreaStoreContext, type AreaStore } from "@/features/area/area-store";
 import { useCreateArea } from "@/features/area/use-create-area";
 
-const dtccPurple = "#5038c2";
+const dtccPurple = "#7052eb";
 
 /** The tool that draws a new area's box on the map; mounted only while drawing, and renders nothing itself. */
 export function AreaDraw() {

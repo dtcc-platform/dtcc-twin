@@ -5,7 +5,7 @@ import { Layer, Source } from "react-map-gl/maplibre";
 import { areaMutations } from "@/api/areas";
 import { useOpenArea } from "@/features/workspace/use-open-area";
 
-const dtccPurple = "#5038c2";
+const dtccPurple = "#7052eb";
 const isOpen: ExpressionSpecification = ["boolean", ["get", "open"], false];
 
 /** The open version's shown areas on the map, the open one stronger than the rest, and any being saved. */

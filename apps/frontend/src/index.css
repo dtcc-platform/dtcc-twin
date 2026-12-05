@@ -142,7 +142,7 @@
 }
 
 :root {
-  --dtcc-purple: oklch(0.459 0.203 282.9);
+  --dtcc-purple: oklch(0.559 0.219 285.9);
   --dtcc-dark: oklch(0.269 0.01 303.8);
   --background: oklch(1 0 0);
   --foreground: var(--dtcc-dark);
