@@ -13,9 +13,10 @@ export function AreaSizeLabel() {
 
   return (
     <Marker longitude={preview.east} latitude={preview.north} anchor="bottom-left" offset={[6, -6]}>
+      {/* font-sans: MapLibre's CSS sets its own font on everything inside the map. */}
       <div
         className={cn(
-          "pointer-events-none rounded-md bg-foreground px-2 py-1 text-xs whitespace-nowrap text-background shadow-md",
+          "pointer-events-none rounded-md bg-foreground px-2 py-1 font-sans text-xs whitespace-nowrap text-background shadow-md",
           problem === "too-small" && "bg-primary text-primary-foreground",
           problem === "too-large" && "bg-destructive text-white",
         )}
