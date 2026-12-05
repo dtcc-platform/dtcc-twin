@@ -1,39 +1,76 @@
 import type { Area } from "@repo/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { BookmarkIcon, EyeIcon, EyeOffIcon } from "lucide-react";
+import { BookmarkIcon, EyeIcon, EyeOffIcon, MapPinIcon, SquareDashedMousePointerIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { useMap } from "react-map-gl/maplibre";
 import { toast } from "sonner";
 import { areaMutations } from "@/api/areas";
 import { MoreButton } from "@/components/common/more-button";
 import { Button } from "@/components/ui/button";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { useAreaStore } from "@/features/area/area-store";
 import { workspaceMapId } from "@/features/workspace/map/map-view";
 import { useOpenArea } from "@/features/workspace/use-open-area";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
 
-/** The open version's areas; choosing one opens it and moves the map to it, and + draws a new one. */
+/** The open version's areas; choosing one opens it and moves the map to it, and + adds a new one. */
 export function AreaSection() {
   const { versionId, areas, area: open } = useOpenArea();
   const drawing = useAreaStore((state) => state.drawing);
-  const { startDrawing, stopDrawing } = useAreaStore((state) => state.actions);
+  const { startDrawing } = useAreaStore((state) => state.actions);
 
   return (
     <PanelSection
       title="Areas"
       count={areas.length}
-      addLabel="Draw an area"
-      addPressed={drawing !== null}
-      onAdd={versionId === null ? undefined : drawing ? stopDrawing : startDrawing}
+      addLabel="Add an area"
+      addActive={drawing !== null}
+      addMenu={
+        versionId !== null && (
+          <>
+            <AddItem icon={<SquareDashedMousePointerIcon />} title="Draw an area" onClick={startDrawing}>
+              Click and drag on the map
+            </AddItem>
+            <AddItem icon={<MapPinIcon />} title="Enter coordinates">
+              Type the area&apos;s four edges
+            </AddItem>
+            <AddItem icon={<BookmarkIcon />} title="Saved area">
+              Open saved area
+            </AddItem>
+          </>
+        )
+      }
     >
-      {areas.length > 0 && (
+      {areas.length > 0 ? (
         <ul className="flex max-h-39 flex-col gap-1 overflow-y-auto">
           {areas.map((area) => (
             <AreaRow key={area.id} area={area} open={area.id === open?.id} />
           ))}
         </ul>
+      ) : (
+        versionId !== null && (
+          <p className="px-7 pb-1 text-xs text-muted-foreground">No area yet. Click + to add one.</p>
+        )
       )}
     </PanelSection>
+  );
+}
+
+type AddItemProps = { icon: ReactNode; title: string; children: ReactNode; onClick?: () => void };
+
+function AddItem({ icon, title, children, onClick }: AddItemProps) {
+  return (
+    <DropdownMenuItem
+      className="gap-3 px-3 py-2 [&_svg:not([class*='size-'])]:size-5 [&_svg]:stroke-[1.5]"
+      onClick={onClick}
+    >
+      {icon}
+      <span className="flex flex-col">
+        <span className="font-medium">{title}</span>
+        <span className="text-xs text-muted-foreground">{children}</span>
+      </span>
+    </DropdownMenuItem>
   );
 }
 

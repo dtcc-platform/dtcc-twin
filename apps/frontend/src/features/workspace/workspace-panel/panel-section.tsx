@@ -2,6 +2,7 @@ import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -9,17 +10,48 @@ type PanelSectionProps = {
   title: string;
   count?: number;
   addLabel: string;
-  /** Leaving it out disables the add button. */
+  /** Leaving it and `addMenu` out disables the add button. */
   onAdd?: () => void;
-  /** Shows the add button as pressed, for an add that runs until it is pressed again. */
-  addPressed?: boolean;
+  /** The items of a menu the add button opens, in place of `onAdd`. */
+  addMenu?: ReactNode;
+  /** Shows the add button as active, while something it started is under way. */
+  addActive?: boolean;
   /** Takes the height the panel has left, and scrolls its content inside it. */
   fill?: boolean;
   children?: ReactNode;
 };
 
 /** A part of the Workspace panel that folds away, with how many things it holds and a button to add one. */
-export function PanelSection({ title, count, addLabel, onAdd, addPressed, fill, children }: PanelSectionProps) {
+export function PanelSection({
+  title,
+  count,
+  addLabel,
+  onAdd,
+  addMenu,
+  addActive = false,
+  fill,
+  children,
+}: PanelSectionProps) {
+  const addButton = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="rounded-full text-primary aria-expanded:bg-primary/10 data-active:bg-primary/10 [&_svg:not([class*='size-'])]:size-5 [&_svg]:stroke-[1.5]"
+      aria-label={addLabel}
+      data-active={addActive || undefined}
+      disabled={!onAdd && !addMenu}
+      onClick={onAdd}
+    />
+  );
+  const add = (
+    <Tooltip>
+      <TooltipTrigger render={addMenu ? <DropdownMenuTrigger render={addButton} /> : addButton}>
+        <PlusIcon />
+      </TooltipTrigger>
+      <TooltipContent side="right">{addLabel}</TooltipContent>
+    </Tooltip>
+  );
+
   return (
     <Collapsible
       defaultOpen
@@ -37,30 +69,22 @@ export function PanelSection({ title, count, addLabel, onAdd, addPressed, fill, 
         >
           <ChevronRightIcon />
           {title}
-          {count !== undefined && (
+          {count !== undefined && count > 0 && (
             <span className="flex size-4.5 items-center justify-center rounded-full bg-neutral-200 text-[10px] text-neutral-600 dark:bg-muted dark:text-muted-foreground">
               {count}
             </span>
           )}
         </CollapsibleTrigger>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="text-primary aria-pressed:bg-primary/10 [&_svg:not([class*='size-'])]:size-5 [&_svg]:stroke-[1.5]"
-                aria-label={addLabel}
-                aria-pressed={addPressed}
-                disabled={!onAdd}
-                onClick={onAdd}
-              />
-            }
-          >
-            <PlusIcon />
-          </TooltipTrigger>
-          <TooltipContent side="right">{addLabel}</TooltipContent>
-        </Tooltip>
+        {addMenu ? (
+          <DropdownMenu>
+            {add}
+            <DropdownMenuContent side="right" align="start" className="w-60">
+              {addMenu}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          add
+        )}
       </div>
       {children && (
         <CollapsibleContent className={cn("px-1 pt-1", fill && "min-h-0 flex-1 overflow-y-auto")}>
