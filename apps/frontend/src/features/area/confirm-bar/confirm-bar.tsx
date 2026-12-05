@@ -14,7 +14,7 @@ export function ConfirmBar() {
   const canConfirm =
     drawing === "drawn" && preview !== null && areaSizeProblem(areaSquareMetres(preview)) === undefined;
 
-  // Enter confirms while the focus is on the map, where the box was drawn, or on nothing.
+  // On window: the map, which has the focus once a box is drawn on it, is outside this bar.
   useEffect(() => {
     if (!canConfirm) return;
     function onKeyDown(event: KeyboardEvent) {
