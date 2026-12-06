@@ -60,7 +60,12 @@ function AccountMenu({ user }: { user: User }) {
         align="end"
         className="w-72 rounded-xl p-1.5 *:data-[slot$=item]:px-2.5 *:data-[slot$=item]:py-2"
       >
-        <DropdownMenuLinkItem render={<Link to="/account" />}>Account</DropdownMenuLinkItem>
+        <DropdownMenuLinkItem
+          closeOnClick
+          render={<Link to="/" from="/" search={(search) => ({ ...search, settings: "account" })} />}
+        >
+          Account
+        </DropdownMenuLinkItem>
         {user.role === "admin" && <DropdownMenuLinkItem render={<Link to="/admin" />}>Admin</DropdownMenuLinkItem>}
         <DropdownMenuSeparator />
         <ThemeItem />

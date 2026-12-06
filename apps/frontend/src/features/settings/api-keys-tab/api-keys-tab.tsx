@@ -1,17 +1,13 @@
 import { maxApiKeysPerUser, type ApiKey } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
 import { createColumnHelper, rowPaginationFeature, tableFeatures, useTable } from "@tanstack/react-table";
 import { toast } from "sonner";
 import { authQueries } from "@/api/auth";
 import { keyMutations, keyQueries } from "@/api/keys";
 import { ConfirmButton } from "@/components/common/confirm-button";
 import { DataTable } from "@/components/common/data-table";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { NewKeyDialog } from "@/features/keys/new-key-dialog";
 import { cn } from "@/lib/utils";
-
-export const Route = createFileRoute("/_authenticated/account/keys")({ component: KeysPage });
 
 const features = tableFeatures({ rowPaginationFeature });
 const columnHelper = createColumnHelper<typeof features, ApiKey>();
@@ -38,7 +34,7 @@ const columns = columnHelper.columns([
   columnHelper.display({ id: "actions", header: "", cell: ({ row }) => <DeleteKeyButton apiKey={row.original} /> }),
 ]);
 
-function KeysPage() {
+export function ApiKeysTab() {
   const me = useQuery(authQueries.me());
   const keys = useQuery(keyQueries.list());
   const items = keys.data?.items ?? [];
@@ -49,36 +45,31 @@ function KeysPage() {
   const full = items.length >= maxApiKeysPerUser;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>API keys</CardTitle>
-        <CardDescription>
+    <div className="flex flex-col gap-4">
+      <div className="flex items-start justify-between gap-6">
+        <p className="text-muted-foreground">
           Keys let DTCC Core reach our data services. Each key is shown once, when you create it.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div className="relative">
-          <div inert={!active} className={cn("flex flex-col gap-4", !active && "opacity-40")}>
-            <CardAction>
-              <NewKeyDialog disabled={!active || full || keys.isPending} />
-            </CardAction>
-            <DataTable table={table} query={keys} emptyMessage="No API keys yet." />
-            {full && (
-              <p className="text-sm text-muted-foreground">
-                {`You have ${String(maxApiKeysPerUser)} keys, the most an account can have. Delete one to create another.`}
-              </p>
-            )}
-          </div>
-          {!active && (
-            <p className="absolute inset-0 m-auto h-fit max-w-sm rounded-lg border bg-background p-4 text-center text-sm shadow-sm">
-              {me.data.status === "pending"
-                ? "Your account is waiting for an admin's approval. You can create API keys once it is approved."
-                : "Your account has been disabled."}
+        </p>
+        <NewKeyDialog disabled={!active || full || keys.isPending} />
+      </div>
+      <div className="relative">
+        <div inert={!active} className={cn("flex flex-col gap-4", !active && "opacity-40")}>
+          <DataTable table={table} query={keys} emptyMessage="No API keys yet." />
+          {full && (
+            <p className="text-sm text-muted-foreground">
+              {`You have ${String(maxApiKeysPerUser)} keys, the most an account can have. Delete one to create another.`}
             </p>
           )}
         </div>
-      </CardContent>
-    </Card>
+        {!active && (
+          <p className="absolute inset-0 m-auto h-fit max-w-sm rounded-lg border bg-background p-4 text-center text-sm shadow-sm">
+            {me.data.status === "pending"
+              ? "Your account is waiting for an admin's approval. You can create API keys once it is approved."
+              : "Your account has been disabled."}
+          </p>
+        )}
+      </div>
+    </div>
   );
 }
 

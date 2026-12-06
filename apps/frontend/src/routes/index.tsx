@@ -3,6 +3,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 import { authQueries } from "@/api/auth";
 import { AuthDialog } from "@/features/auth/auth-dialog";
 import { safeRedirect } from "@/features/auth/safe-redirect";
+import { SettingsDialog } from "@/features/settings/settings-dialog";
 import { rememberSelection, resolveSelection } from "@/features/workspace/resolve-selection";
 import { Workspace } from "@/features/workspace/workspace";
 import { workspaceSearchSchema } from "@/features/workspace/workspace-search";
@@ -26,7 +27,7 @@ export const Route = createFileRoute("/")({
 });
 
 function WorkspacePage() {
-  const { auth, redirect: returnTo } = Route.useSearch();
+  const { auth, redirect: returnTo, settings } = Route.useSearch();
   const navigate = Route.useNavigate();
   const me = useQuery(authQueries.me());
 
@@ -44,6 +45,11 @@ function WorkspacePage() {
           if (returnTo) void navigate({ href: safeRedirect(returnTo), replace: true });
           else void navigate({ search: ({ project, version, area }) => ({ project, version, area }), replace: true });
         }}
+      />
+      <SettingsDialog
+        tab={me.data ? settings : undefined}
+        onTabChange={(tab) => void navigate({ search: (search) => ({ ...search, settings: tab }), replace: true })}
+        onClose={() => void navigate({ search: (search) => ({ ...search, settings: undefined }), replace: true })}
       />
     </main>
   );
