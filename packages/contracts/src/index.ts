@@ -50,7 +50,7 @@ export {
   type DatasetList,
   type DatasetNameParams,
 } from "./datasets/datasets.js";
-export { healthStatusSchema, type HealthStatus } from "./health/health.js";
+export { engineStatusSchema, healthStatusSchema, type EngineStatus, type HealthStatus } from "./health/health.js";
 export {
   createItemBodySchema,
   itemPageSchema,

@@ -3,22 +3,32 @@ import { healthQueries } from "@/api/health";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-const statuses = {
-  pending: { label: "Checking", colour: "bg-muted-foreground" },
-  error: { label: "Unreachable", colour: "bg-red-500" },
-  success: { label: "Ready", colour: "bg-green-500" },
-};
+const serverLabels = { pending: "Checking", error: "Unreachable", success: "Ready" };
 
+/** A dot for whether the platform works: red without the server, orange without DTCC Engine, which runs Datasets. */
 export function ServerStatus() {
-  const health = useQuery(healthQueries.ready());
-  const { label, colour } = statuses[health.status];
+  const server = useQuery(healthQueries.ready());
+  const engine = useQuery(healthQueries.engine());
+  const engineLabel = engine.isPending ? "Checking" : engine.data?.status === "ok" ? "Ready" : "Unreachable";
+  const colour =
+    server.status === "pending"
+      ? "bg-muted-foreground"
+      : server.status === "error"
+        ? "bg-red-500"
+        : engineLabel === "Unreachable"
+          ? "bg-orange-500"
+          : "bg-green-500";
+  const label = `Server: ${serverLabels[server.status]}, Engine: ${engineLabel}`;
 
   return (
     <Tooltip>
-      <TooltipTrigger render={<span role="status" aria-label={`Server: ${label}`} />}>
+      <TooltipTrigger render={<span role="status" aria-label={label} />}>
         <span className={cn("block size-2.5 rounded-full", colour)} />
       </TooltipTrigger>
-      <TooltipContent side="bottom">Server: {label}</TooltipContent>
+      <TooltipContent side="bottom" className="flex-col items-start gap-0.5">
+        <span>Server: {serverLabels[server.status]}</span>
+        <span>Engine: {engineLabel}</span>
+      </TooltipContent>
     </Tooltip>
   );
 }
