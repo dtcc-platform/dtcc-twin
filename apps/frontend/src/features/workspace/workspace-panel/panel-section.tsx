@@ -65,6 +65,8 @@ export function PanelSection({
     >
       <div className="flex items-center justify-between">
         <CollapsibleTrigger
+          // Nothing to fold away without content.
+          disabled={!children}
           render={<Button variant="ghost" size="sm" />}
           className="gap-2 px-2 font-normal text-neutral-600 aria-expanded:bg-transparent dark:text-muted-foreground [&>svg]:transition-transform data-panel-open:[&>svg]:rotate-90"
         >
