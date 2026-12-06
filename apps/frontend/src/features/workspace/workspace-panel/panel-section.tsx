@@ -7,6 +7,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 import { CountBadge } from "./count-badge";
 
+// From the add button past the Workspace panel's edge, so what it opens sits beside the panel, not over it.
+const besidePanel = 18;
+
 type PanelSectionProps = {
   title: string;
   count?: number;
@@ -49,7 +52,9 @@ export function PanelSection({
       <TooltipTrigger render={addMenu ? <DropdownMenuTrigger render={addButton} /> : addButton}>
         <PlusIcon />
       </TooltipTrigger>
-      <TooltipContent side="right">{addLabel}</TooltipContent>
+      <TooltipContent side="right" sideOffset={besidePanel}>
+        {addLabel}
+      </TooltipContent>
     </Tooltip>
   );
 
@@ -77,7 +82,7 @@ export function PanelSection({
         {addMenu ? (
           <DropdownMenu>
             {add}
-            <DropdownMenuContent side="right" align="start" className="w-60">
+            <DropdownMenuContent side="right" align="start" sideOffset={besidePanel} className="w-60">
               {addMenu}
             </DropdownMenuContent>
           </DropdownMenu>
