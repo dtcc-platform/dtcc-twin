@@ -68,7 +68,7 @@ function AddAreaForm({ box, savedArea }: Pick<AddAreaDialogProps, "box" | "saved
               <Field orientation="horizontal">
                 <Checkbox id="add-to-saved" checked={field.value} onCheckedChange={field.onChange} />
                 <FieldLabel htmlFor="add-to-saved" className="font-normal">
-                  Add to saved area
+                  Add to saved areas
                 </FieldLabel>
               </Field>
             )}
