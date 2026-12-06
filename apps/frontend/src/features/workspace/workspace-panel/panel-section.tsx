@@ -40,7 +40,7 @@ export function PanelSection({
     <Button
       variant="ghost"
       size="icon-sm"
-      className="rounded-full text-primary aria-expanded:bg-primary/10 data-active:bg-primary/10 [&_svg:not([class*='size-'])]:size-5 [&_svg]:stroke-[1.5]"
+      className="rounded-full text-neutral-700 hover:text-primary aria-expanded:bg-primary/10 aria-expanded:text-primary data-active:bg-primary/10 data-active:text-primary dark:text-muted-foreground [&_svg:not([class*='size-'])]:size-5 [&_svg]:stroke-[1.5]"
       aria-label={addLabel}
       data-active={addActive || undefined}
       disabled={!onAdd && !addMenu}
@@ -73,7 +73,7 @@ export function PanelSection({
           // Nothing to fold away without content.
           disabled={!children}
           render={<Button variant="ghost" size="sm" />}
-          className="gap-2 px-2 font-normal text-neutral-600 aria-expanded:bg-transparent dark:text-muted-foreground [&>svg]:transition-transform data-panel-open:[&>svg]:rotate-90"
+          className="gap-2 px-2 font-semibold text-foreground aria-expanded:bg-transparent [&>svg]:transition-transform data-panel-open:[&>svg]:rotate-90"
         >
           <ChevronRightIcon />
           {title}

@@ -1,7 +1,7 @@
 import type { Project } from "@repo/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { ProjectCardMenu } from "./project-card-menu/project-card-menu";
-import { editedOn } from "./edited-on.ts";
+import { formatDay } from "@/lib/format-day";
 
 type ProjectCardProps = { project: Project; active: boolean; onOpened: () => void };
 
@@ -30,7 +30,7 @@ export function ProjectCard({ project, active, onOpened }: ProjectCardProps) {
         <span aria-hidden className="block h-32 w-full bg-neutral-100 dark:bg-white/10" />
         <span className="flex min-w-0 flex-col gap-0.5 py-3 pr-10 pl-3">
           <span className="truncate text-sm font-medium">{project.name}</span>
-          <span className="text-xs text-muted-foreground">{editedOn(project.updatedAt)}</span>
+          <span className="text-xs text-muted-foreground">{formatDay(project.updatedAt)}</span>
         </span>
       </button>
       {active && (

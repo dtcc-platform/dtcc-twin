@@ -1,12 +1,18 @@
 import type { Layer } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon, Trash2Icon } from "lucide-react";
+import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon, LockOpenIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { isActiveJob, jobQueries } from "@/api/jobs";
 import { layerMutations } from "@/api/layers";
 import { MoreButton } from "@/components/common/more-button";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
@@ -68,26 +74,26 @@ function LayerItem({ layer }: { layer: Layer }) {
         >
           {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
         </Button>
-        <MoreButton name={layer.name} aria-disabled />
-      </div>
-      {expanded && (
-        <div className="flex flex-col gap-2 px-3 pb-3">
-          <div className="flex items-center gap-1">
-            <OpacitySlider layer={layer} />
-            {/* Here until the three dots get their menu. */}
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-neutral-600 dark:text-muted-foreground"
-              aria-label={`Remove ${layer.name}`}
+        {/* Locking a layer isn't there yet, so the lock only shows. */}
+        <LockOpenIcon aria-hidden className="mx-1.5 size-4 shrink-0 text-neutral-400" />
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<MoreButton name={layer.name} />} />
+          <DropdownMenuContent side="right" align="start" className="w-48">
+            <DropdownMenuItem
+              variant="destructive"
               disabled={remove.isPending}
               onClick={() => {
                 remove.mutate(layer.id, { onError: changeFailed });
               }}
             >
-              <Trash2Icon />
-            </Button>
-          </div>
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+      {expanded && (
+        <div className="flex flex-col gap-2 px-3 pb-3">
+          <OpacitySlider layer={layer} />
           {job.data?.state === "completed" && job.data.artifactFormat === "png" && <ImageLegend jobId={layer.jobId} />}
         </div>
       )}

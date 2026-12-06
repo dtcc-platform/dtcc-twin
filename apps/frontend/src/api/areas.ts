@@ -31,6 +31,13 @@ export const areaMutations = {
         (await api.patch<Area>(`/areas/${id}`, body)).data,
       onSuccess: (_area, _variables, _onMutateResult, { client }) => invalidate(client),
     }),
+  delete: () =>
+    mutationOptions({
+      mutationFn: async (id: string) => {
+        await api.delete(`/areas/${id}`);
+      },
+      onSuccess: (_result, _id, _onMutateResult, { client }) => invalidate(client),
+    }),
 };
 
 // A change to an area edits its version and project too, which moves their edited times.
