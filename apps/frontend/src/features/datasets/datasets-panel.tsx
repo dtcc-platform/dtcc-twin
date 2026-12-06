@@ -13,6 +13,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { catalogue, searchDatasets, type CatalogueKind } from "./catalogue.ts";
 import { DatasetForm } from "./dataset-form.tsx";
 import { groupDatasets } from "./dataset-groups.ts";
+import { useAddedDatasets } from "./use-added-datasets.ts";
 
 const titles: Record<CatalogueKind, string> = { datasets: "Datasets", simulations: "Simulations" };
 const emptyTexts: Record<CatalogueKind, string> = {
@@ -114,6 +115,7 @@ type DatasetListProps = {
 };
 
 function DatasetList({ kind, datasets, search, onSelect }: DatasetListProps) {
+  const added = useAddedDatasets();
   if (datasets.length === 0) {
     return <p className="text-sm text-muted-foreground">{emptyTexts[kind]}</p>;
   }
@@ -139,13 +141,20 @@ function DatasetList({ kind, datasets, search, onSelect }: DatasetListProps) {
                 <li key={dataset.name}>
                   <button
                     type="button"
-                    className="w-full rounded-xl px-2 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                    className="flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
                     onClick={() => {
                       onSelect(dataset.name);
                     }}
                   >
-                    <span className="block text-sm font-medium">{dataset.title}</span>
-                    <span className="line-clamp-2 text-xs text-muted-foreground">{dataset.description}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium">{dataset.title}</span>
+                      <span className="line-clamp-2 text-xs text-muted-foreground">{dataset.description}</span>
+                    </span>
+                    {added.has(dataset.name) && (
+                      <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary dark:bg-primary/20">
+                        Added
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}

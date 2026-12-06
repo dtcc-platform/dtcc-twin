@@ -7,7 +7,6 @@ import { keyMutations, keyQueries } from "@/api/keys";
 import { ConfirmButton } from "@/components/common/confirm-button";
 import { DataTable } from "@/components/common/data-table";
 import { NewKeyDialog } from "@/features/keys/new-key-dialog";
-import { cn } from "@/lib/utils";
 
 const features = tableFeatures({ rowPaginationFeature });
 const columnHelper = createColumnHelper<typeof features, ApiKey>();
@@ -45,30 +44,30 @@ export function ApiKeysTab() {
   const full = items.length >= maxApiKeysPerUser;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-6">
-        <p className="text-muted-foreground">
-          Keys let DTCC Core reach our data services. Each key is shown once, when you create it.
-        </p>
-        <NewKeyDialog disabled={!active || full || keys.isPending} />
-      </div>
-      <div className="relative">
-        <div inert={!active} className={cn("flex flex-col gap-4", !active && "opacity-40")}>
-          <DataTable table={table} query={keys} emptyMessage="No API keys yet." />
-          {full && (
-            <p className="text-sm text-muted-foreground">
-              {`You have ${String(maxApiKeysPerUser)} keys, the most an account can have. Delete one to create another.`}
-            </p>
-          )}
+    <div className="relative min-h-full">
+      <div inert={!active} className="flex flex-col gap-4">
+        <div className="flex items-start justify-between gap-6">
+          <p className="text-muted-foreground">
+            Keys let DTCC Core reach our data services. Each key is shown once, when you create it.
+          </p>
+          <NewKeyDialog disabled={!active || full || keys.isPending} />
         </div>
-        {!active && (
-          <p className="absolute inset-0 m-auto h-fit max-w-sm rounded-lg border bg-background p-4 text-center text-sm shadow-sm">
+        <DataTable table={table} query={keys} emptyMessage="No API keys yet." />
+        {full && (
+          <p className="text-sm text-muted-foreground">
+            {`You have ${String(maxApiKeysPerUser)} keys, the most an account can have. Delete one to create another.`}
+          </p>
+        )}
+      </div>
+      {!active && (
+        <div className="absolute -inset-4 flex items-center justify-center bg-background/60">
+          <p className="max-w-sm rounded-lg border bg-background p-4 text-center text-sm shadow-sm">
             {me.data.status === "pending"
               ? "Your account is waiting for an admin's approval. You can create API keys once it is approved."
               : "Your account has been disabled."}
           </p>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
