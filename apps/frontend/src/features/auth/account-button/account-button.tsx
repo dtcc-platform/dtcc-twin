@@ -1,22 +1,20 @@
-import type { User } from "@repo/contracts";
+import { Menu as MenuPrimitive } from "@base-ui/react/menu";
+import type { Theme, User } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { CircleUser, LogOut, Moon, Shield, Sun, UserRound } from "lucide-react";
+import { CircleUser, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { authMutations, authQueries } from "@/api/auth";
-import { settingsMutations } from "@/api/settings";
+import { settingsMutations, settingsQueries } from "@/api/settings";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuLinkItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useTheme } from "@/hooks/use-theme";
 import { cn } from "@/lib/utils";
 import { initials } from "./initials";
 
@@ -58,25 +56,16 @@ function AccountMenu({ user }: { user: User }) {
           {initials(user.name)}
         </span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="flex flex-col">
-            <span className="truncate text-sm text-foreground">{user.name}</span>
-            <span className="truncate font-normal">{user.email}</span>
-          </DropdownMenuLabel>
-        </DropdownMenuGroup>
+      <DropdownMenuContent
+        align="end"
+        className="w-72 rounded-xl p-1.5 *:data-[slot$=item]:px-2.5 *:data-[slot$=item]:py-2"
+      >
+        <DropdownMenuLinkItem render={<Link to="/account" />}>Account</DropdownMenuLinkItem>
+        {user.role === "admin" && <DropdownMenuLinkItem render={<Link to="/admin" />}>Admin</DropdownMenuLinkItem>}
         <DropdownMenuSeparator />
-        <DropdownMenuLinkItem render={<Link to="/account" />}>
-          <UserRound />
-          Account
-        </DropdownMenuLinkItem>
-        {user.role === "admin" && (
-          <DropdownMenuLinkItem render={<Link to="/admin" />}>
-            <Shield />
-            Admin
-          </DropdownMenuLinkItem>
-        )}
-        <ToggleThemeItem />
+        <ThemeItem />
+        <DropdownMenuItem disabled>Tutorials</DropdownMenuItem>
+        <DropdownMenuItem disabled>Help center</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
@@ -91,23 +80,36 @@ function AccountMenu({ user }: { user: User }) {
   );
 }
 
-/** Saves the opposite of what shows, so a `system` preference becomes a fixed one; the account page offers it back. */
-function ToggleThemeItem() {
-  const theme = useTheme();
+const themeLabels: Record<Theme, string> = { dark: "Dark", light: "Light", system: "Auto" };
+
+function ThemeItem() {
+  const settings = useQuery(settingsQueries.detail());
   const update = useMutation(settingsMutations.update());
+  const theme = update.isPending ? update.variables.theme : settings.data?.theme;
 
   return (
-    <DropdownMenuItem
-      disabled={update.isPending}
-      onClick={() =>
-        update.mutate(
-          { theme: theme === "dark" ? "light" : "dark" },
-          { onError: (error) => toast.error(error.message) },
-        )
-      }
-    >
-      {theme === "dark" ? <Sun /> : <Moon />}
-      Toggle theme
-    </DropdownMenuItem>
+    <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-sm">
+      Theme
+      <MenuPrimitive.RadioGroup
+        aria-label="Theme"
+        value={theme ?? null}
+        onValueChange={(value: Theme) => {
+          update.mutate({ theme: value }, { onError: (error) => toast.error(error.message) });
+        }}
+        className="flex rounded-full bg-muted p-0.5"
+      >
+        {(["dark", "light", "system"] as const).map((option) => (
+          <MenuPrimitive.RadioItem
+            key={option}
+            value={option}
+            closeOnClick={false}
+            disabled={!settings.data}
+            className="cursor-default rounded-full px-2 py-0.5 text-xs font-medium text-muted-foreground outline-hidden select-none focus-visible:ring-3 focus-visible:ring-ring/50 data-checked:bg-primary data-checked:text-primary-foreground data-highlighted:not-data-checked:text-foreground"
+          >
+            {themeLabels[option]}
+          </MenuPrimitive.RadioItem>
+        ))}
+      </MenuPrimitive.RadioGroup>
+    </div>
   );
 }
