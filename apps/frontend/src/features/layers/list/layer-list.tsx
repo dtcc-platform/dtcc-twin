@@ -1,4 +1,4 @@
-import type { Layer } from "@repo/contracts";
+import { nextLayerColor, type Layer } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon, LockOpenIcon } from "lucide-react";
 import { useState } from "react";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
+import { ColorPicker } from "./color-picker/color-picker.tsx";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerProblem } from "./layer-status.ts";
 
@@ -23,13 +24,18 @@ export function LayerList({ layers }: { layers: Layer[] }) {
   return (
     <ul className="flex flex-col gap-1">
       {layers.map((layer) => (
-        <LayerItem key={layer.id} layer={layer} />
+        <LayerItem
+          key={layer.id}
+          layer={layer}
+          // The color the backend gives a new layer beside the area's others.
+          resetColor={nextLayerColor(layers.filter((other) => other.id !== layer.id).map((other) => other.color))}
+        />
       ))}
     </ul>
   );
 }
 
-function LayerItem({ layer }: { layer: Layer }) {
+function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) {
   const [expanded, setExpanded] = useState(false);
   const job = useQuery(jobQueries.detail(layer.jobId));
   const update = useMutation(layerMutations.update());
@@ -93,11 +99,31 @@ function LayerItem({ layer }: { layer: Layer }) {
       </div>
       {expanded && (
         <div className="flex flex-col gap-2 px-3 pb-3">
-          <OpacitySlider layer={layer} />
+          <div className="flex items-center gap-2.5">
+            <LayerColor layer={layer} resetColor={resetColor} />
+            <OpacitySlider layer={layer} />
+          </div>
           {job.data?.state === "completed" && job.data.artifactFormat === "png" && <ImageLegend jobId={layer.jobId} />}
         </div>
       )}
     </li>
+  );
+}
+
+function LayerColor({ layer, resetColor }: { layer: Layer; resetColor: string }) {
+  const save = useMutation(layerMutations.update());
+  // What was sent while it saves, so the swatch changes at once.
+  const color = (save.isPending ? save.variables.body.color : undefined) ?? layer.color;
+
+  return (
+    <ColorPicker
+      name={layer.name}
+      color={color}
+      resetColor={resetColor}
+      onChange={(next) => {
+        save.mutate({ id: layer.id, body: { color: next } }, { onError: changeFailed });
+      }}
+    />
   );
 }
 
@@ -111,7 +137,6 @@ function OpacitySlider({ layer }: { layer: Layer }) {
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2.5">
-      <span className="size-3.5 shrink-0 rounded-[4px]" style={{ backgroundColor: layer.color }} aria-hidden />
       <Slider
         className="[&_[data-slot=slider-range]]:bg-neutral-600 dark:[&_[data-slot=slider-range]]:bg-neutral-300 [&_[data-slot=slider-track]]:bg-neutral-400/50"
         thumbLabel={`Opacity of ${layer.name}`}

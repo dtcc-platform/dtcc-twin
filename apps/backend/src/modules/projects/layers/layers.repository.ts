@@ -1,12 +1,11 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
-import type { CreateLayerBody, Layer, UpdateLayerBody } from "@repo/contracts";
+import { nextLayerColor, type CreateLayerBody, type Layer, type UpdateLayerBody } from "@repo/contracts";
 import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
 import type { Database, Transaction } from "../../../infra/database/database.js";
 import { areaOwnedBy } from "../areas/areas.repository.js";
 import { areas } from "../areas/areas.table.js";
 import { touchVersion } from "../versions/versions.repository.js";
-import { nextLayerColor } from "./layer-colors.js";
 import { layers } from "./layers.table.js";
 
 @Injectable()

@@ -108,6 +108,7 @@ export {
   type LayerPage,
   type UpdateLayerBody,
 } from "./projects/layers.js";
+export { layerColors, nextLayerColor } from "./projects/layer-colors.js";
 export {
   createProjectBodySchema,
   projectPageSchema,
