@@ -15,10 +15,15 @@ import { FieldGroup } from "@/components/ui/field";
 import { useCreateProject } from "@/features/workspace/use-create-project";
 import { newProjectSchema } from "./new-project-form.ts";
 
-type NewProjectDialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
+type NewProjectDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Once the project is asked for, as it then opens. */
+  onCreated?: () => void;
+};
 
 /** Names a new project and opens it; left blank, the backend names it. */
-export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) {
+export function NewProjectDialog({ open, onOpenChange, onCreated }: NewProjectDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-sm">
@@ -30,6 +35,7 @@ export function NewProjectDialog({ open, onOpenChange }: NewProjectDialogProps) 
         <NewProjectForm
           onDone={() => {
             onOpenChange(false);
+            onCreated?.();
           }}
         />
       </DialogContent>

@@ -13,17 +13,19 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { recentProjects, useOpenProject } from "@/features/workspace/use-open-project";
+import { AllProjectsDialog } from "./all-projects-dialog/all-projects-dialog";
 import { NewProjectDialog } from "./new-project-dialog/new-project-dialog";
 
 /**
- * The open project's name, which opens a menu of the user's other recent projects to switch to, or to add one. The
- * menu opens beside `anchor`, the box the name sits in, as a column of its own next to the Workspace panel.
+ * The open project's name, which opens a menu of the user's other recent projects to switch to, all of them, or a new
+ * one. The menu opens beside `anchor`, the box the name sits in, as a column of its own next to the Workspace panel.
  */
 export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
   const open = useOpenProject();
   const projects = useQuery({ ...recentProjects, enabled: open.status === "open" || open.status === "none" });
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const others = projects.data?.items.filter((project) => open.status !== "open" || project.id !== open.project.id);
 
   if (open.status === "logged-out" || open.status === "unavailable") return null;
@@ -74,6 +76,13 @@ export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> 
               </>
             )}
             <DropdownMenuItem
+              onClick={() => {
+                setBrowsing(true);
+              }}
+            >
+              All projects
+            </DropdownMenuItem>
+            <DropdownMenuItem
               className="text-primary"
               onClick={() => {
                 setCreating(true);
@@ -86,6 +95,7 @@ export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> 
         </DropdownMenu>
       )}
       <NewProjectDialog open={creating} onOpenChange={setCreating} />
+      <AllProjectsDialog open={browsing} onOpenChange={setBrowsing} />
     </>
   );
 }
