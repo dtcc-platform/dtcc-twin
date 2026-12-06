@@ -1,14 +1,15 @@
 import type { Dataset } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 import { datasetQueries } from "@/api/datasets";
 import { CountBadge } from "@/components/common/count-badge";
 import { FloatingCard } from "@/components/common/floating-card";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { catalogue, type CatalogueKind } from "./catalogue.ts";
+import { catalogue, searchDatasets, type CatalogueKind } from "./catalogue.ts";
 import { DatasetForm } from "./dataset-form.tsx";
 import { groupDatasets } from "./dataset-groups.ts";
 
@@ -22,6 +23,8 @@ const emptyTexts: Record<CatalogueKind, string> = {
 export function DatasetsPanel({ kind, onClose }: { kind: CatalogueKind; onClose: () => void }) {
   const query = useQuery(datasetQueries.list());
   const [selectedName, setSelectedName] = useState<string | null>(null);
+  // Here, not in the list, so it stays while a Dataset is open.
+  const [search, setSearch] = useState("");
   const selected = query.data?.items.find((dataset) => dataset.name === selectedName);
 
   if (selected) {
@@ -59,23 +62,58 @@ export function DatasetsPanel({ kind, onClose }: { kind: CatalogueKind; onClose:
         </div>
       )}
       {query.isSuccess && (
-        <DatasetList kind={kind} datasets={catalogue(query.data.items, kind)} onSelect={setSelectedName} />
+        <div className="flex flex-col gap-2 pt-1">
+          <div className="relative">
+            <SearchIcon
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+            />
+            <Input
+              type="search"
+              aria-label="Search Datasets"
+              placeholder="Search"
+              autoComplete="off"
+              value={search}
+              className="h-9 pl-8"
+              onChange={(event) => {
+                setSearch(event.target.value);
+              }}
+            />
+          </div>
+          <DatasetList
+            kind={kind}
+            datasets={catalogue(query.data.items, kind)}
+            search={search}
+            onSelect={setSelectedName}
+          />
+        </div>
       )}
     </FloatingCard>
   );
 }
 
-type DatasetListProps = { kind: CatalogueKind; datasets: Dataset[]; onSelect: (name: string) => void };
+type DatasetListProps = {
+  kind: CatalogueKind;
+  datasets: Dataset[];
+  search: string;
+  onSelect: (name: string) => void;
+};
 
-function DatasetList({ kind, datasets, onSelect }: DatasetListProps) {
+function DatasetList({ kind, datasets, search, onSelect }: DatasetListProps) {
   if (datasets.length === 0) {
     return <p className="text-sm text-muted-foreground">{emptyTexts[kind]}</p>;
   }
+  const searching = search.trim() !== "";
 
   return (
     <div className="-mx-2 flex flex-col">
-      {groupDatasets(datasets).map((group, index) => (
-        <Collapsible key={group.title} defaultOpen={index === 0} className="border-b py-1 last:border-b-0">
+      {groupDatasets(searchDatasets(datasets, search)).map((group, index) => (
+        // Keyed on searching too, so a search opens every group with matches and clearing it folds them back.
+        <Collapsible
+          key={`${group.title}-${String(searching)}`}
+          defaultOpen={searching || index === 0}
+          className="border-b py-1 last:border-b-0"
+        >
           <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 [&>svg]:transition-transform data-panel-open:[&>svg]:rotate-90">
             <ChevronRightIcon className="size-4 shrink-0" />
             {group.title}
