@@ -8,6 +8,7 @@ import { FloatingCard } from "@/components/common/floating-card";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Spinner } from "@/components/ui/spinner";
 import { catalogue, searchDatasets, type CatalogueKind } from "./catalogue.ts";
 import { DatasetForm } from "./dataset-form.tsx";
@@ -45,7 +46,7 @@ export function DatasetsPanel({ kind, onClose }: { kind: CatalogueKind; onClose:
   }
 
   return (
-    <FloatingCard title={titles[kind]} onClose={onClose}>
+    <FloatingCard title={titles[kind]} description="Description" onClose={onClose}>
       {query.isPending && <Spinner className="mx-auto my-4" />}
       {query.isError && (
         <div className="flex flex-col items-start gap-2 text-sm">
@@ -62,11 +63,21 @@ export function DatasetsPanel({ kind, onClose }: { kind: CatalogueKind; onClose:
         </div>
       )}
       {query.isSuccess && (
-        <div className="flex flex-col gap-2 pt-1">
-          <div className="relative">
+        <div className="flex min-h-0 flex-col gap-2 pt-1">
+          <Tabs defaultValue="core" className="shrink-0">
+            <TabsList className="h-9 w-full">
+              <TabsTrigger value="core" className="font-semibold">
+                DTCC CORE
+              </TabsTrigger>
+              <TabsTrigger value="uploads" disabled>
+                My uploads
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <div className="relative shrink-0 border-b pb-3">
             <SearchIcon
               aria-hidden
-              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-[1.125rem] left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
             />
             <Input
               type="search"
@@ -80,12 +91,15 @@ export function DatasetsPanel({ kind, onClose }: { kind: CatalogueKind; onClose:
               }}
             />
           </div>
-          <DatasetList
-            kind={kind}
-            datasets={catalogue(query.data.items, kind)}
-            search={search}
-            onSelect={setSelectedName}
-          />
+          {/* Only the list scrolls, under the tabs and search; out to the card's edges, so its scrollbar sits there. */}
+          <div className="-mx-4 min-h-0 overflow-y-auto px-4">
+            <DatasetList
+              kind={kind}
+              datasets={catalogue(query.data.items, kind)}
+              search={search}
+              onSelect={setSelectedName}
+            />
+          </div>
         </div>
       )}
     </FloatingCard>
