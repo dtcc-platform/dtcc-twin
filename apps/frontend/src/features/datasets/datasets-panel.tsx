@@ -1,12 +1,16 @@
 import type { Dataset } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 import { datasetQueries } from "@/api/datasets";
+import { CountBadge } from "@/components/common/count-badge";
 import { FloatingCard } from "@/components/common/floating-card";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
 import { catalogue, type CatalogueKind } from "./catalogue.ts";
 import { DatasetForm } from "./dataset-form.tsx";
+import { groupDatasets } from "./dataset-groups.ts";
 
 const titles: Record<CatalogueKind, string> = { datasets: "Datasets", simulations: "Simulations" };
 const emptyTexts: Record<CatalogueKind, string> = {
@@ -69,21 +73,34 @@ function DatasetList({ kind, datasets, onSelect }: DatasetListProps) {
   }
 
   return (
-    <ul className="-mx-2 flex flex-col">
-      {datasets.map((dataset) => (
-        <li key={dataset.name}>
-          <button
-            type="button"
-            className="w-full rounded-xl px-2 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
-            onClick={() => {
-              onSelect(dataset.name);
-            }}
-          >
-            <span className="block text-sm font-medium">{dataset.title}</span>
-            <span className="line-clamp-2 text-xs text-muted-foreground">{dataset.description}</span>
-          </button>
-        </li>
+    <div className="-mx-2 flex flex-col">
+      {groupDatasets(datasets).map((group, index) => (
+        <Collapsible key={group.title} defaultOpen={index === 0} className="border-b py-1 last:border-b-0">
+          <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 [&>svg]:transition-transform data-panel-open:[&>svg]:rotate-90">
+            <ChevronRightIcon className="size-4 shrink-0" />
+            {group.title}
+            <CountBadge count={group.datasets.length} />
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul className="flex flex-col pb-1 pl-6">
+              {group.datasets.map((dataset) => (
+                <li key={dataset.name}>
+                  <button
+                    type="button"
+                    className="w-full rounded-xl px-2 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+                    onClick={() => {
+                      onSelect(dataset.name);
+                    }}
+                  >
+                    <span className="block text-sm font-medium">{dataset.title}</span>
+                    <span className="line-clamp-2 text-xs text-muted-foreground">{dataset.description}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
       ))}
-    </ul>
+    </div>
   );
 }

@@ -9,7 +9,7 @@ import { useAreaStore } from "@/features/area/area-store";
 import { savedAreaChoices } from "@/features/area/saved-area-choices";
 import { fitBox } from "@/features/workspace/map/fit-box";
 import { workspaceMapId } from "@/features/workspace/map/map-view";
-import { CountBadge } from "@/features/workspace/workspace-panel/count-badge";
+import { CountBadge } from "@/components/common/count-badge";
 import { SavedAreaMenu } from "./saved-area-menu/saved-area-menu";
 
 const savedOn = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });

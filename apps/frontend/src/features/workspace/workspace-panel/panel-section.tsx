@@ -5,7 +5,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { CountBadge } from "./count-badge";
+import { CountBadge } from "@/components/common/count-badge";
 
 // From the add button past the Workspace panel's edge, so what it opens sits beside the panel, not over it.
 const besidePanel = 18;
