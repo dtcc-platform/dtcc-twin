@@ -1,29 +1,30 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronRightIcon, PlusIcon } from "lucide-react";
-import type { RefObject } from "react";
+import { ChevronRightIcon, CirclePlusIcon } from "lucide-react";
+import { useState, type RefObject } from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCreateProject } from "@/features/workspace/use-create-project";
 import { recentProjects, useOpenProject } from "@/features/workspace/use-open-project";
+import { NewProjectDialog } from "./new-project-dialog/new-project-dialog";
 
 /**
- * The open project's name, which opens a menu of the user's projects to switch between or add to. The menu opens
- * beside `anchor`, the box the name sits in, as a column of its own next to the Workspace panel.
+ * The open project's name, which opens a menu of the user's other recent projects to switch to, or to add one. The
+ * menu opens beside `anchor`, the box the name sits in, as a column of its own next to the Workspace panel.
  */
 export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
   const open = useOpenProject();
   const projects = useQuery({ ...recentProjects, enabled: open.status === "open" || open.status === "none" });
   const navigate = useNavigate();
-  const { createProject, creating } = useCreateProject();
+  const [creating, setCreating] = useState(false);
+  const others = projects.data?.items.filter((project) => open.status !== "open" || project.id !== open.project.id);
 
   if (open.status === "logged-out" || open.status === "unavailable") return null;
 
@@ -43,30 +44,48 @@ export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> 
             </span>
             <ChevronRightIcon className="size-4 shrink-0" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent anchor={anchor} side="right" align="start" sideOffset={8} className="max-h-80 w-60">
-            <DropdownMenuRadioGroup
-              value={open.status === "open" ? open.project.id : null}
-              onValueChange={(id: string) => {
-                void navigate({
-                  to: "/",
-                  search: (search) => ({ ...search, project: id, version: undefined, area: undefined }),
-                });
+          <DropdownMenuContent anchor={anchor} side="right" align="start" sideOffset={8} className="w-60">
+            {others !== undefined && others.length > 0 && (
+              <>
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>Recent</DropdownMenuLabel>
+                  <div className="max-h-36 overflow-y-auto">
+                    {others.map((project) => (
+                      <DropdownMenuItem
+                        key={project.id}
+                        onClick={() => {
+                          void navigate({
+                            to: "/",
+                            search: (search) => ({
+                              ...search,
+                              project: project.id,
+                              version: undefined,
+                              area: undefined,
+                            }),
+                          });
+                        }}
+                      >
+                        <span className="truncate">{project.name}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </div>
+                </DropdownMenuGroup>
+                <DropdownMenuSeparator />
+              </>
+            )}
+            <DropdownMenuItem
+              className="text-primary"
+              onClick={() => {
+                setCreating(true);
               }}
             >
-              {projects.data?.items.map((project) => (
-                <DropdownMenuRadioItem key={project.id} value={project.id} closeOnClick>
-                  <span className="truncate">{project.name}</span>
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-            {open.status === "open" && <DropdownMenuSeparator />}
-            <DropdownMenuItem className="text-primary" disabled={creating} onClick={createProject}>
-              <PlusIcon />
-              New project
+              <CirclePlusIcon className="fill-primary text-background" />
+              New Project
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       )}
+      <NewProjectDialog open={creating} onOpenChange={setCreating} />
     </>
   );
 }

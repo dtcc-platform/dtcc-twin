@@ -7,7 +7,13 @@ export function NoProjects() {
 
   return (
     <div className="p-4">
-      <Button className="w-full" disabled={creating} onClick={createProject}>
+      <Button
+        className="w-full"
+        disabled={creating}
+        onClick={() => {
+          createProject();
+        }}
+      >
         Create a project
       </Button>
     </div>

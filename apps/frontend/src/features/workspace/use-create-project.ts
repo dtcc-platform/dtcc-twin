@@ -1,16 +1,17 @@
+import type { CreateProjectBody } from "@repo/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { projectMutations } from "@/api/projects";
 
-/** Creates a project under the next default name and opens it. */
+/** Creates a project, under the next default name unless given one, and opens it. */
 export function useCreateProject() {
   const navigate = useNavigate();
   const create = useMutation(projectMutations.create());
 
-  // The promise, not mutate's callbacks: the empty state that creates the first project is gone once it exists.
-  function createProject() {
-    create.mutateAsync({}).then(
+  // The promise, not mutate's callbacks: what asked for it, the empty state or a dialog, may be gone by then.
+  function createProject(body: CreateProjectBody = {}) {
+    create.mutateAsync(body).then(
       (project) => {
         void navigate({
           to: "/",
