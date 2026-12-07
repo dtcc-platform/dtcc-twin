@@ -353,8 +353,10 @@ class Jobs:
 
         # Not shared: a shared task joins every app finalized later, and the first registration of a name wins.
         @self.celery_app.task(name=RUN_DATASET, bind=True, shared=False)
-        def run_dataset(task: Task, dataset_name: str, parameters: dict[str, Any]) -> None:
-            self.run(task, dataset_name, parameters)
+        def run_dataset(
+            task: Task, dataset_name: str, parameters: dict[str, Any], artifact_format: str | None = None
+        ) -> None:
+            self.run(task, dataset_name, parameters, artifact_format)
 
         # Celery identifies a method receiver by its function, so without its own ID only one Jobs would receive.
         task_failure.connect(self.record_lost_process, weak=False, dispatch_uid=self.worker_run)
@@ -479,7 +481,13 @@ class Jobs:
         # A scan can give a key twice.
         return sorted({key.removeprefix(prefix) for key in found})
 
-    def submit(self, dataset_name: str, parameters: dict[str, Any], target: str | None = None) -> str:
+    def submit(
+        self,
+        dataset_name: str,
+        parameters: dict[str, Any],
+        target: str | None = None,
+        artifact_format: str | None = None,
+    ) -> str:
         """Record and queue a job that runs a Dataset with parameters the caller has validated; return its ID.
 
         The record keeps this host's image digest, if it has one, as the digest of the image whose Core validated the
@@ -489,6 +497,7 @@ class Jobs:
             dataset_name: The Dataset's name.
             parameters: The Dataset's parameters.
             target: The target whose queue the job goes to, and which its record names; this host's if None.
+            artifact_format: The format of the package's derived artifact, from Core's canonical export; none if None.
 
         Raises:
             redis.RedisError: If Redis cannot record the job; nothing was sent.
@@ -508,7 +517,13 @@ class Jobs:
             pipeline.expire(key, self.record_lifetime)
             pipeline.execute()
         try:
-            self.sender.send_task(RUN_DATASET, args=[dataset_name, parameters], task_id=job_id, queue=target)
+            self.sender.send_task(
+                RUN_DATASET,
+                args=[dataset_name, parameters],
+                kwargs={"artifact_format": artifact_format},
+                task_id=job_id,
+                queue=target,
+            )
 
             answer = self.queued_script(keys=[key], args=[datetime.now(UTC).isoformat()])
         except (redis.RedisError, OperationalError) as error:
@@ -643,11 +658,13 @@ class Jobs:
             return None
         return "cancelled" if record["outcome"] == "cancelled" else "already_finished"
 
-    def run(self, task: Task, dataset_name: str, parameters: dict[str, Any]) -> None:
+    def run(
+        self, task: Task, dataset_name: str, parameters: dict[str, Any], artifact_format: str | None = None
+    ) -> None:
         """Run a job in the worker if this delivery claims it, and record how the job ended.
 
-        The job invokes the Dataset, exports its realization into this node's staging directory, validates the package,
-        and moves it into place.
+        The job invokes the Dataset, exports its realization into this node's staging directory, with a derived artifact
+        in `artifact_format` if given, validates the package, and moves it into place.
 
         Raises:
             Ignore: If this delivery does not claim the job, or the job's record is gone or no longer claimed when the
@@ -665,7 +682,7 @@ class Jobs:
         try:
             staging.mkdir(exist_ok=True)
             realization = datasets.get_dataset(dataset_name)(**parameters)
-            realization.export(staged, canonical=True)
+            realization.export(staged, canonical=True, format=artifact_format)
             try:
                 datasets.load_model_package(staged)
             except Exception:

@@ -322,14 +322,14 @@ or unavailable. There are no CPU or memory resource estimates in v1 scheduling.
 Engine provides the following operations through its versioned HTTP API, under
 `/api/v1`.
 
-| Operation                 | Input                                                                                           | Output                                                                                                              |
-| ------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| List or describe Datasets | Optional Dataset identity                                                                       | Upstream descriptors, parameter schemas, supported semantic products, and target availability.                      |
-| List compute targets      | No Dataset request required                                                                     | Configured target identifiers, versions, local capabilities, and observed availability.                             |
-| Submit a job              | Dataset name, parameter object including bounds where applicable, and optional execution target | Accepted job ID and a status reference; no wait for Dataset completion.                                             |
-| Get job status            | Job ID                                                                                          | Execution state, available progress, useful error information, confirmed cancellation, and result availability.     |
-| Download a result         | Completed job ID                                                                                | The validated `.dtccpkg` archive.                                                                                   |
-| Request cancellation      | Job ID                                                                                          | Confirmed pre-execution cancellation, an already finished job, or refusal because execution permission was claimed. |
+| Operation                 | Input                                                                                                                     | Output                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| List or describe Datasets | Optional Dataset identity                                                                                                 | Upstream descriptors, parameter schemas, supported semantic products, and target availability.                      |
+| List compute targets      | No Dataset request required                                                                                               | Configured target identifiers, versions, local capabilities, and observed availability.                             |
+| Submit a job              | Dataset name, parameter object including bounds where applicable, optional artifact format, and optional execution target | Accepted job ID and a status reference; no wait for Dataset completion.                                             |
+| Get job status            | Job ID                                                                                                                    | Execution state, available progress, useful error information, confirmed cancellation, and result availability.     |
+| Download a result         | Completed job ID                                                                                                          | The validated `.dtccpkg` archive.                                                                                   |
+| Request cancellation      | Job ID                                                                                                                    | Confirmed pre-execution cancellation, an already finished job, or refusal because execution permission was claimed. |
 
 Consumer requests are JSON-compatible descriptions of Dataset invocations. They
 do not carry Python model objects, uploaded data, arbitrary code, or arbitrary
@@ -351,6 +351,15 @@ is `.dtccpkg`; it must not be confused with a Dataset's legacy `format=` path
 that returns serialized bytes. Any choice of supplementary package artifacts
 must use Core's export contract and must not trigger a second Dataset
 computation merely to serialize an existing realization.
+
+A job request's optional `artifact_format` chooses that supplementary artifact.
+The worker passes it as `format=` to the realization's canonical export, and the
+package carries the result as its `derived` artifact; without one, the package
+holds only the canonical model. After Core's `validate(...)` and before target
+observation, Engine answers HTTP `422` when none of the Dataset's
+`export_capabilities` products lists the format among its web formats, naming
+the formats it does list. A product's further constraints on a format are
+Core's to enforce during export, where a violation fails the job.
 
 Engine also refuses Dataset parameters that name worker filesystem paths
 (`output_dir`, `mesh_cache_dir`, `mesh_path`, `tetgen_debug_output_dir`,

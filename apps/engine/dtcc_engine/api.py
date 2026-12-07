@@ -75,6 +75,8 @@ class JobRequest(BaseModel):
     dataset: str
     parameters: dict[str, Any]
     target: str | None = None
+    # The format of one derived artifact, from Core's canonical export (`format=`, such as "geojson"); none if None.
+    artifact_format: str | None = None
 
 
 # The names that locations in a job request's own validation errors can hold.
@@ -439,10 +441,23 @@ def create_app(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=public_errors(error.errors(), fields)
             ) from None
+        if request.artifact_format is not None:
+            # Core checks a product's format constraints only when exporting, after the Dataset has run.
+            offered = sorted(
+                {fmt for entry in registered[request.dataset].export_capabilities for fmt in entry["web_formats"]}
+            )
+            if request.artifact_format not in offered:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=(
+                        f"Dataset '{request.dataset}' offers no '{request.artifact_format}' artifact; "
+                        f"it offers: {', '.join(offered) or 'none'}"
+                    ),
+                )
         # Observed after validation, so that a request that cannot run costs no observation.
         target = select_target(request.target)
         try:
-            job_id = jobs.submit(request.dataset, request.parameters, target)
+            job_id = jobs.submit(request.dataset, request.parameters, target, request.artifact_format)
 
         except RedisError:
             raise HTTPException(
