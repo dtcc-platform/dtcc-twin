@@ -2,7 +2,7 @@ import { createContext, useContext } from "react";
 import { createStore, useStore } from "zustand";
 
 /** What the panel column on the right of the map can show; one at a time. */
-export type RightContent = "datasets" | "downloads";
+export type RightContent = "chat" | "datasets" | "downloads";
 
 type WorkspaceState = {
   right: RightContent | null;

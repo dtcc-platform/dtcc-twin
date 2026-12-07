@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { defaultChatMaxAreaKm2 } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { envSchema } from "./env.schema.js";
 
@@ -7,7 +8,21 @@ const JWT_SECRET = "a-test-secret-that-is-32-chars-long";
 const VALKEY_URL = "redis://localhost:6379";
 const required = { DATABASE_URL, JWT_SECRET, VALKEY_URL };
 
+// drizzle-kit loads this schema before the contracts are built, so it keeps its own copy of the panel's limit.
+it("defaults the area limit to the one the chat panel warns about", () => {
+  expect(envSchema.parse(required).CHAT_MAX_AREA_KM2).toBe(defaultChatMaxAreaKm2);
+});
+
 describe("envSchema", () => {
+  it("leaves the model unconfigured by default, and accepts a provider without its key", () => {
+    expect(envSchema.parse(required).MODEL_PROVIDER).toBeUndefined();
+    expect(envSchema.parse({ ...required, MODEL_PROVIDER: "" }).MODEL_PROVIDER).toBeUndefined();
+    expect(envSchema.parse({ ...required, MODEL_PROVIDER: "anthropic" }).MODEL_PROVIDER).toBe("anthropic");
+    expect(envSchema.parse({ ...required, MODEL_PROVIDER: "bedrock" }).MODEL_PROVIDER).toBe("bedrock");
+  });
+  it("knows no scripted provider: tests use a stub of the provider's API", () => {
+    expect(() => envSchema.parse({ ...required, MODEL_PROVIDER: "scripted" })).toThrow(/MODEL_PROVIDER/);
+  });
   it("fills in the defaults for everything but the secrets, and leaves the engine and the gateway unconfigured", () => {
     const {
       ENGINE_URL,
@@ -21,6 +36,10 @@ describe("envSchema", () => {
     } = envSchema.parse(required);
 
     expect(rest).toStrictEqual({
+      CHAT_MAX_AREA_KM2: 5,
+      CHAT_QUESTIONS_PER_DAY: 100,
+      CHAT_MAX_MODEL_MB: 512,
+      BEDROCK_REGION: "eu-north-1",
       NODE_ENV: "development",
       PORT: 3030,
       CORS_ORIGINS: [],

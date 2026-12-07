@@ -4,13 +4,24 @@ import { z } from "zod";
 // DTCC Engine's own rule: it refuses to start with any other token, which could never match a Bearer header.
 const engineTokenPattern = /^[A-Za-z0-9\-._~+/]+=*$/;
 
-// .env.example leaves the engine and gateway variables empty, and empty means they aren't configured.
+// .env.example leaves the engine, gateway and model variables empty, and empty means they aren't configured.
 function emptyAsUnset(value: unknown): unknown {
   return value === "" ? undefined : value;
 }
 
 // Each variable also goes in .env.example; env.schema.spec.ts fails if the two drift.
 export const envSchema = z.object({
+  // Equal to the contracts' defaultChatMaxAreaKm2, which drizzle-kit can't load before the contracts are built.
+  CHAT_MAX_AREA_KM2: z.coerce.number().positive().default(5),
+  CHAT_QUESTIONS_PER_DAY: z.coerce.number().int().positive().default(100),
+  CHAT_MAX_MODEL_MB: z.coerce.number().positive().default(512),
+  // Empty means no model is configured: the app boots, and chat questions answer 503.
+  MODEL_PROVIDER: z.preprocess(emptyAsUnset, z.enum(["bedrock", "anthropic"]).optional()),
+  AWS_BEARER_TOKEN_BEDROCK: z.preprocess(emptyAsUnset, z.string().optional()),
+  BEDROCK_REGION: z.string().default("eu-north-1"),
+  ANTHROPIC_API_KEY: z.preprocess(emptyAsUnset, z.string().optional()),
+  ANTHROPIC_BASE_URL: z.preprocess(emptyAsUnset, z.url().optional()),
+  MODEL_ID: z.preprocess(emptyAsUnset, z.string().optional()),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(3030),
   CORS_ORIGINS: z
