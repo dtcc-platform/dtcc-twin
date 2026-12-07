@@ -3,6 +3,7 @@ import { ConfigModule } from "@nestjs/config";
 import { DrizzleModule } from "@nestjs/drizzle";
 import { configModuleOptions } from "./config/config.module.js";
 import { databaseModuleOptions } from "./infra/database/database.js";
+import { QueueModule } from "./infra/queue/queue.module.js";
 import { AccountsModule } from "./modules/accounts/accounts.module.js";
 import { AuthModule } from "./modules/auth/auth.module.js";
 import { ChatsModule } from "./modules/chats/chats.module.js";
@@ -20,6 +21,7 @@ import { UsersModule } from "./modules/users/users.module.js";
   imports: [
     ConfigModule.forRoot(configModuleOptions()),
     DrizzleModule.forRootAsync(databaseModuleOptions),
+    QueueModule,
     HealthModule,
     UsersModule,
     AuthModule,

@@ -170,6 +170,14 @@ export class ChatsRepository {
       .where(and(eq(chatJobs.chatId, chatId), eq(chatJobs.reported, false)));
     return rows.map((row) => row.jobId);
   }
+  // Across all users, for the queue: it has no caller to filter by.
+  async findUnreportedJobs(): Promise<{ chatId: string; userId: string; jobId: string }[]> {
+    return this.db
+      .select({ chatId: chats.id, userId: chats.userId, jobId: chatJobs.jobId })
+      .from(chats)
+      .innerJoin(chatJobs, eq(chats.id, chatJobs.chatId))
+      .where(eq(chatJobs.reported, false));
+  }
   async findReusableJob(userId: string, dataset: string, parameters: Record<string, unknown>): Promise<string | null> {
     const [row] = await this.db
       .select({ jobId: chatJobs.jobId })

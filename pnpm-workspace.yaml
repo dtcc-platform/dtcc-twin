@@ -29,6 +29,8 @@ allowBuilds:
   "@scarf/scarf": false
   # Optional native addons and postinstalls under testcontainers (ssh2, grpc); it runs without them.
   cpu-features: false
+  # Under bullmq (msgpackr). An optional native addon; msgpackr runs without it.
+  msgpackr-extract: false
   protobufjs: false
   ssh2: false
   # Under drizzle-kit. The postinstall only verifies the native binary, which arrives anyway as an

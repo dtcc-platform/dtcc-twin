@@ -75,14 +75,17 @@ describe("Without a reachable Valkey (e2e)", () => {
   });
 
   // A client left reconnecting keeps the process alive after shutdown.
-  it("ends the client on shutdown, though it never connected", async () => {
+  it("stops the client on shutdown, though it never connected", async () => {
     const closing = await createTestApp();
     const valkey = closing.get<Valkey>(VALKEY);
 
     await closing.close();
 
-    await vi.waitFor(() => {
-      expect(valkey.status).toBe("end");
-    });
+    // The status can't tell: a client stopped between two attempts keeps saying "reconnecting".
+    // Each attempt it still made would fail here and emit an error, and its retries start 50 ms apart.
+    const attempts = vi.fn();
+    valkey.on("error", attempts);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(attempts).not.toHaveBeenCalled();
   });
 });

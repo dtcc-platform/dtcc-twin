@@ -8,6 +8,7 @@ import type { Env } from "../../config/env.schema.js";
 import { EngineUnavailableError } from "../../infra/engine/engine.errors.js";
 import type { JobsService } from "../jobs/jobs.service.js";
 import type { DatasetsService } from "../datasets/datasets.service.js";
+import type { ChatJobsQueue } from "./chat-jobs.queue.js";
 import type { ChatsRepository } from "./chats.repository.js";
 import { ChatTools, type ToolContext } from "./chat-tools.js";
 const id = "019a5184-7bc0-7000-8000-000000000001";
@@ -44,6 +45,7 @@ describe("Agent tools", () => {
   const jobs = { create: vi.fn(), get: vi.fn(), package: vi.fn() };
   const datasets = { list: vi.fn() };
   const repository = { linkJob: vi.fn(), findReusableJob: vi.fn() };
+  const queue = { watch: vi.fn() };
   let tools: ChatTools;
   let ctx: ToolContext;
   beforeEach(() => {
@@ -53,11 +55,13 @@ describe("Agent tools", () => {
       .mockReset()
       .mockImplementation(() => ({ content: createReadStream(fixture), fileName: "city.dtccpkg" }));
     repository.findReusableJob.mockReset().mockResolvedValue(null);
+    queue.watch.mockReset();
     datasets.list.mockReset().mockResolvedValue({ items: [city, { ...city, name: "trees" }] });
     tools = new ChatTools(
       jobs as unknown as JobsService,
       datasets as unknown as DatasetsService,
       repository as unknown as ChatsRepository,
+      queue as unknown as ChatJobsQueue,
       new ConfigService<Env, true>({ CHAT_MAX_MODEL_MB: 512 }),
     );
     ctx = {
@@ -90,7 +94,7 @@ describe("Agent tools", () => {
     expect((await tools.run(ctx, use)).reportedJobId).toBe(id);
     expect(jobs.create).not.toHaveBeenCalled();
   });
-  it("returns a running job at once with a later-result note", async () => {
+  it("returns a running job at once with a later-result note, and has it checked", async () => {
     jobs.create.mockResolvedValue({ ...job, state: "running" });
     const result = await tools.run(ctx, use);
     expect(JSON.parse(z.string().parse(result.block.content))).toMatchObject({ state: "running" });
@@ -98,6 +102,11 @@ describe("Agent tools", () => {
       "will be posted",
     );
     expect(result.reportedJobId).toBeNull();
+    expect(queue.watch).toHaveBeenCalledExactlyOnceWith({ chatId: id, userId: id, jobId: id });
+  });
+  it("has no check queued for a job that is already finished", async () => {
+    await tools.run(ctx, use);
+    expect(queue.watch).not.toHaveBeenCalled();
   });
   it("returns failed jobs and engine failures as errors", async () => {
     jobs.create.mockResolvedValue({ ...job, state: "failed", error: "Computation failed" });

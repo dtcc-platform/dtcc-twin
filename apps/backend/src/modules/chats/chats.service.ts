@@ -24,6 +24,7 @@ import { ModelClient } from "../../infra/model/model.client.js";
 import { ModelUnavailableError } from "../../infra/model/model.errors.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { UsersService } from "../users/users.service.js";
+import type { ChatJobCheck } from "./chat-jobs.queue.js";
 import { ChatsRepository } from "./chats.repository.js";
 import { ChatTools, finished } from "./chat-tools.js";
 import { ChatTurnRunner } from "./chat-turns.js";
@@ -130,6 +131,30 @@ export class ChatsService {
     if (!result || result.outcome === "failed" || result.outcome === "timed_out")
       emit({ type: "error", message: "The assistant could not finish. Try again." });
     else emit({ type: "done", turnId: result.turnId });
+  }
+  /** Posts the results of the chat's finished jobs in a turn of its own. False while `jobId` has to be checked again. */
+  async reportFinished({ chatId, userId, jobId }: ChatJobCheck): Promise<boolean> {
+    let claimed = false;
+    try {
+      const waiting = await this.repository.listUnreportedJobIds(chatId);
+      if (!waiting.includes(jobId)) return true;
+      // Model turns cost money; an account that cannot ask gets none. Its results are told at its next question.
+      if ((await this.users.get(userId)).status !== "active") return true;
+      // Likewise without a model: nothing can write the answer.
+      if (!this.model.configured) return true;
+      const jobs = await Promise.all(waiting.map((id) => this.jobs.get(userId, id)));
+      if (!jobs.some(finished)) return false;
+      if ((await this.repository.claimTurn(userId, chatId)) !== "claimed") return false;
+      claimed = true;
+      if (await this.beginTurn(userId, chatId))
+        await this.runner.run({ id: chatId, userId }, "job_update", { signal: AbortSignal.timeout(110000) });
+      return !(await this.repository.listUnreportedJobIds(chatId)).includes(jobId);
+    } catch (error) {
+      this.logger.warn(`Reporting chat ${chatId} failed: ${error instanceof Error ? error.message : "Unknown error"}`);
+      return false;
+    } finally {
+      if (claimed) await this.repository.releaseTurn(chatId);
+    }
   }
   // Under the chat's lock, before a turn: closes an interrupted turn's tool calls, then stores jobs that ended since.
   private async beginTurn(userId: string, chatId: string): Promise<boolean> {

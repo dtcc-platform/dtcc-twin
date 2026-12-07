@@ -16,6 +16,8 @@ const databaseUrl = new URL(serverUrl);
 databaseUrl.pathname = `/${database}`;
 process.env["DATABASE_URL"] = databaseUrl.toString();
 process.env["VALKEY_URL"] = inject("valkeyUrl");
+// Files share one Valkey, and a queued job points at rows of one file's database.
+process.env["QUEUE_PREFIX"] = database;
 process.env["JWT_SECRET"] = randomBytes(32).toString("base64url");
 
 async function maintenance(statement: string): Promise<void> {

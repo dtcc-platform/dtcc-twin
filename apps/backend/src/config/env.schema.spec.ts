@@ -46,6 +46,7 @@ describe("envSchema", () => {
       DATABASE_URL,
       JWT_SECRET,
       VALKEY_URL,
+      QUEUE_PREFIX: "bull",
       PACKAGE_STORAGE_DIR: ".data/packages",
       JOB_LIMIT_PER_HOUR: 10,
     });

@@ -46,6 +46,13 @@
 
 - Each route covers its success path, validation failure, access (401/403) and not found where it applies.
 
+### Background work
+
+- Work outside a request goes through a BullMQ queue. The module that owns the work registers the queue (`BullModule.registerQueue`), adds jobs in `<name>.queue.ts` and processes them in `<name>.processor.ts`, which calls the module's service.
+- What a queue works through lives in the database: Valkey has no volume, so a queue can come back empty. Queue the work again on boot from the rows that still need it, and give a job an id that makes queuing it twice harmless.
+- A processor sets `autorun: false` and starts its worker once Valkey answers, so the app still shuts down without Valkey.
+- E2E tests run the real queue: they promote a delayed job instead of waiting for it.
+
 ## Recipes
 
 ### Add a module

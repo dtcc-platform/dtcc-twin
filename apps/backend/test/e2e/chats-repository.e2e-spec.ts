@@ -76,9 +76,10 @@ describe("Agent repository", () => {
   }
   it("marks jobs reported atomically with their message", async () => {
     const { chat, jobId } = await link(ada);
+    expect(await repo.findUnreportedJobs()).toEqual([{ chatId: chat.id, userId: ada, jobId }]);
     expect(await repo.listUnreportedJobIds(chat.id)).toEqual([jobId]);
     await repo.appendMessages(chat.id, [{ kind: "job_update", content: [], data: { jobId } }], [jobId]);
-    expect(await repo.listUnreportedJobIds(chat.id)).toEqual([]);
+    expect(await repo.findUnreportedJobs()).toEqual([]);
   });
   it("reuses only recent jobs for the same owner, dataset and deep-equal parameters", async () => {
     const params = { bounds: [1, 2, 3, 4], mode: "city" };

@@ -18,6 +18,7 @@ import type { Job } from "@repo/contracts";
 import type { Env } from "../../config/env.schema.js";
 import { DatasetsService } from "../datasets/datasets.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
+import { ChatJobsQueue } from "./chat-jobs.queue.js";
 import { ChatsRepository } from "./chats.repository.js";
 import type { SwerefBounds } from "./area.js";
 export type JobReport = {
@@ -52,6 +53,7 @@ export class ChatTools {
     private readonly jobs: JobsService,
     private readonly datasets: DatasetsService,
     private readonly repository: ChatsRepository,
+    private readonly queue: ChatJobsQueue,
     private readonly config: ConfigService<Env, true>,
   ) {}
   async definitions(): Promise<Anthropic.Tool[]> {
@@ -132,6 +134,8 @@ export class ChatTools {
         await this.repository.linkJob(ctx.chatId, job.id, dataset, parameters);
         ctx.jobStarted(job.id, dataset);
         ctx.status(reused ? `Using an earlier ${found.title} result…` : `Running ${dataset} for your area…`);
+        // The turn does not wait for the job: the queue posts its result in the chat when it finishes.
+        if (!finished(job)) void this.queue.watch({ chatId: ctx.chatId, userId: ctx.userId, jobId: job.id });
       }
       const report = await this.report(ctx.userId, job);
       return outcome(report, job.state === "failed" || job.state === "cancelled", finished(job) ? job.id : null);

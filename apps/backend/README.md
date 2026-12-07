@@ -17,6 +17,7 @@ src/
   infra/engine/           EngineClient: the only code that calls DTCC Engine
   infra/gateway/          GatewayClient: the only code that calls APISIX's Admin API
   infra/model/            ModelClient: the only code that calls a language model
+  infra/queue/            QueueModule: BullMQ over Valkey, for work outside a request
   infra/storage/          PackageStorage: the packages of completed jobs
   infra/valkey/           ValkeyModule: the Valkey client
   docs/                   OpenAPI document and Swagger UI
@@ -108,4 +109,4 @@ The `chats` module serves user-owned chats under `/api/chats`. Asking a question
 
 Every Dataset in the Engine's catalogue is offered to the model as a tool; building counts are read only from `city` packages. Defaults are 5 km² per area, 512 MiB per decoded model and 100 message turns per user in 24 hours. Admission reserves a running turn and claims the chat in one transaction under a per-user advisory lock. Each model call is counted on the turn before it is made, so failed turns count once they reached the model, and those with no model calls do not. A chat lock expires after ten minutes; taking an expired lock marks the turns that held it `failed` with `interrupted`, and a tool call left without its result is closed with an error result before the chat's next turn. Once admitted, a failure ends the stream with an `error` event. Deleting a chat preserves its jobs in Downloads and its turn accounting.
 
-The result of a job that was still running when its turn ended is told at the chat's next question. Model turns stop after six calls or 110 seconds. Disconnecting cancels the model request; started Engine jobs continue.
+Each job a chat starts gets one check in the `chat-jobs` queue (`chat-jobs.queue.ts`), which `ChatJobsProcessor` runs every 5 seconds until the job has finished and its result is posted. A chat that is answering is left for the next check. The jobs of users who are not active get no turn; they are told at the user's next question. The checks are queued again on boot from the jobs not yet told, since Valkey keeps nothing across a restart. `QUEUE_PREFIX` separates the queues of deployments that share a Valkey. Model turns stop after six calls or 110 seconds. Disconnecting cancels the model request; started Engine jobs continue.
