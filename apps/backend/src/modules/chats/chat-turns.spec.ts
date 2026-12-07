@@ -33,7 +33,7 @@ class ScriptedModel extends ModelClient {
     return Promise.resolve(reply);
   }
 }
-describe("agent turn runner", () => {
+describe("ChatTurnRunner", () => {
   let messages: AgentMessage[];
   let records: TurnRecord[];
   let events: ChatEvent[];

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { areaBounds, areaSquareMetres } from "./area.js";
 
-describe("agent area", () => {
+describe("areaBounds", () => {
   it("covers the drawn Chalmers box in whole EPSG:3006 metres", () => {
     const area = { west: 11.97, south: 57.686, east: 11.98, north: 57.692 };
     expect(areaBounds(area)).toEqual([319370, 6397763, 319996, 6398458]);

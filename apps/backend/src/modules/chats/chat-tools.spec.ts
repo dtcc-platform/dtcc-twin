@@ -41,7 +41,7 @@ const job: Job = {
   completedAt: "2026-11-07T12:00:00Z",
 };
 const use = { type: "tool_use" as const, id: "tool_1", name: "run_city", input: {} };
-describe("Agent tools", () => {
+describe("ChatTools", () => {
   const jobs = { create: vi.fn(), get: vi.fn(), package: vi.fn() };
   const datasets = { list: vi.fn() };
   const repository = { linkJob: vi.fn(), findReusableJob: vi.fn() };
