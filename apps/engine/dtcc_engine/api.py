@@ -10,6 +10,7 @@ import json
 import os
 import re
 import secrets
+from collections.abc import Collection, Set
 from importlib.metadata import version
 from typing import Any
 from urllib.parse import urlsplit
@@ -39,6 +40,31 @@ from dtcc_engine.jobs import (
 HOST_TIMEOUT = 5.0
 # RFC 6750 b64token: any other configured token could never match a well-formed Authorization header.
 BEARER_TOKEN_PATTERN = re.compile(r"[A-Za-z0-9\-._~+/]+=*")
+
+_REFUSED_WORKER_PATH = "Engine does not accept worker filesystem paths"
+_REFUSED_WORKER_EXECUTABLE = "Engine does not accept worker executables"
+_REFUSED_RAW_OPTIONS = "Engine does not accept raw solver or mesher options"
+_REFUSED_UPSTREAM_URL = "Engine does not accept caller-supplied upstream URLs"
+
+REFUSED_PARAMETERS: dict[str, str] = {
+    "format": "Engine delivers every job as a canonical .dtccpkg",
+    "output_dir": _REFUSED_WORKER_PATH,
+    "mesh_cache_dir": _REFUSED_WORKER_PATH,
+    "mesh_path": _REFUSED_WORKER_PATH,
+    "tetgen_debug_output_dir": _REFUSED_WORKER_PATH,
+    "tetgen_debug_output_stem": _REFUSED_WORKER_PATH,
+    "tetgen_quality_failure_output_dir": _REFUSED_WORKER_PATH,
+    "tetgen_quality_failure_output_stem": _REFUSED_WORKER_PATH,
+    "solver_python": _REFUSED_WORKER_EXECUTABLE,
+    "tetgen_extra": _REFUSED_RAW_OPTIONS,
+    "tetgen_switches": _REFUSED_RAW_OPTIONS,
+    "petsc_options": _REFUSED_RAW_OPTIONS,
+    "petsc_stokes": _REFUSED_RAW_OPTIONS,
+    "mesh_options": _REFUSED_RAW_OPTIONS,
+    "base_url": _REFUSED_UPSTREAM_URL,
+    "airquality_base_url": _REFUSED_UPSTREAM_URL,
+    "server_url": _REFUSED_UPSTREAM_URL,
+}
 
 
 class JobRequest(BaseModel):
@@ -80,16 +106,16 @@ class HostDiscovery(BaseModel):
     datasets: dict[str, Any]
 
 
-def dataset_catalog() -> dict[str, Any]:
-    """Return the discovery listing for every Dataset registered with Core.
+def dataset_catalog(withheld: Set[str] = frozenset()) -> dict[str, Any]:
+    """Return the discovery listing for the offered Datasets registered with Core.
 
-    The listing holds the installed versions, each Dataset's Core `describe()`
-    output keyed by name, and `catalog_revision`: a SHA-256 digest of the versions
-    and descriptions, which changes whenever either changes.
+    The listing omits any Dataset named in `withheld`, holds the installed versions, each offered Dataset's Core
+    `describe()` output keyed by name, and `catalog_revision`: a SHA-256 digest of the versions and offered
+    descriptions, which changes whenever either changes.
     """
     content = {
         "versions": installed_versions(),
-        "datasets": {name: dataset.describe() for name, dataset in datasets.list().items()},
+        "datasets": {name: dataset.describe() for name, dataset in datasets.list().items() if name not in withheld},
     }
     canonical = json.dumps(content, sort_keys=True, separators=(",", ":"))
     return {"catalog_revision": "sha256:" + hashlib.sha256(canonical.encode()).hexdigest(), **content}
@@ -134,6 +160,24 @@ def parse_remote_targets(value: str, local_target: str) -> dict[str, str]:
     return targets
 
 
+def parse_withheld_datasets(value: str) -> frozenset[str]:
+    """Parse `ENGINE_WITHHELD_DATASETS`, comma-separated Dataset names, into a set; empty means none.
+
+    Raises:
+        ValueError: If an entry is empty, contains whitespace, or names a Dataset more than once.
+    """
+    if not value:
+        return frozenset()
+    withheld: set[str] = set()
+    for entry in value.split(","):
+        if not entry or any(char.isspace() for char in entry):
+            raise ValueError("ENGINE_WITHHELD_DATASETS entries must be non-empty Dataset names without whitespace")
+        if entry in withheld:
+            raise ValueError(f"ENGINE_WITHHELD_DATASETS lists '{entry}' more than once")
+        withheld.add(entry)
+    return frozenset(withheld)
+
+
 def host_summary(host: dict[str, Any]) -> dict[str, Any]:
     """Return a host-local discovery's image digest, versions, and catalog revision, and its Datasets' names."""
     return {
@@ -169,7 +213,12 @@ class ForwardedPackage(StreamingResponse):
             self.upstream.close()
 
 
-def create_app(api_token: str, jobs: Jobs, remote_targets: dict[str, str] | None = None) -> FastAPI:
+def create_app(
+    api_token: str,
+    jobs: Jobs,
+    remote_targets: dict[str, str] | None = None,
+    withheld_datasets: Collection[str] | None = None,
+) -> FastAPI:
     """Create the Engine HTTP application.
 
     Args:
@@ -178,15 +227,21 @@ def create_app(api_token: str, jobs: Jobs, remote_targets: dict[str, str] | None
         jobs: The jobs of this host's compute target.
         remote_targets: The base addresses of the remote targets' Engine HTTP services by identifier, in placement
             order, as `parse_remote_targets` returns them.
+        withheld_datasets: Exact names of registered Datasets to omit from discovery and refuse on submission.
 
     Raises:
         ValueError: If `api_token` is empty or is not an RFC 6750 bearer token
-            (letters, digits, `-._~+/`, then optional trailing `=`).
+            (letters, digits, `-._~+/`, then optional trailing `=`), or if any withheld Dataset is not registered.
     """
     if not BEARER_TOKEN_PATTERN.fullmatch(api_token):
         raise ValueError("The Engine API token must be a non-empty RFC 6750 bearer token")
     expected_token = api_token.encode()
     remote_targets = remote_targets or {}
+    withheld = frozenset(withheld_datasets or ())
+    unknown = sorted(withheld - set(datasets.list()))
+    if unknown:
+        names = ", ".join(f"'{name}'" for name in unknown)
+        raise ValueError(f"Withheld Dataset(s) not registered: {names}")
     bearer = HTTPBearer(auto_error=False)
 
     def require_token(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)) -> None:
@@ -323,7 +378,7 @@ def create_app(api_token: str, jobs: Jobs, remote_targets: dict[str, str] | None
 
     @app.get("/api/v1/datasets", dependencies=[Depends(require_token)])
     def list_datasets() -> dict[str, Any]:
-        catalog = dataset_catalog()
+        catalog = dataset_catalog(withheld)
         observations = {target: jobs.observe(target) for target in [jobs.target, *remote_targets]}
         # Each target as routing observes it: compatible hosts run this image, so they offer these Datasets. Whether a
         # Dataset can run on a host is unknown until Core can tell (DESIGN.md, upstream item 6).
@@ -341,7 +396,7 @@ def create_app(api_token: str, jobs: Jobs, remote_targets: dict[str, str] | None
     @app.get("/api/v1/host", dependencies=[Depends(require_token)])
     def describe_host() -> dict[str, Any]:
         # Host-local discovery, which must not query other hosts.
-        return {"target": jobs.target, "image_digest": jobs.image_digest, **dataset_catalog()}
+        return {"target": jobs.target, "image_digest": jobs.image_digest, **dataset_catalog(withheld)}
 
     @app.get("/api/v1/targets", dependencies=[Depends(require_token)])
     def list_targets() -> dict[str, Any]:
@@ -354,14 +409,14 @@ def create_app(api_token: str, jobs: Jobs, remote_targets: dict[str, str] | None
     @app.get("/api/v1/datasets/{name}", dependencies=[Depends(require_token)])
     def describe_dataset(name: str) -> dict[str, Any]:
         registered = datasets.list()
-        if name not in registered:
+        if name in withheld or name not in registered:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Dataset '{name}' is not registered")
         return registered[name].describe()
 
     @app.post("/api/v1/jobs", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_token)])
     def submit_job(request: JobRequest, http_request: Request) -> dict[str, str]:
         registered = datasets.list()
-        if request.dataset not in registered:
+        if request.dataset in withheld or request.dataset not in registered:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Dataset '{request.dataset}' is not registered",
@@ -371,11 +426,12 @@ def create_app(api_token: str, jobs: Jobs, remote_targets: dict[str, str] | None
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Target '{request.target}' is not configured on this Engine",
             )
-        if request.parameters.get("format") is not None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Engine delivers every job as a canonical .dtccpkg; remove the 'format' parameter",
-            )
+        for name, reason in REFUSED_PARAMETERS.items():
+            if request.parameters.get(name) is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"{reason}; remove the '{name}' parameter",
+                )
         try:
             registered[request.dataset].validate(dict(request.parameters))
         except ValidationError as error:
@@ -472,14 +528,16 @@ def create_app(api_token: str, jobs: Jobs, remote_targets: dict[str, str] | None
 
 
 def create_app_from_environment() -> FastAPI:
-    """Create the application from `ENGINE_API_TOKEN`, the job settings, and `ENGINE_REMOTE_TARGETS`, which, unset or
-    empty, means that there are none; the Uvicorn `--factory` entry point.
+    """Create the application from `ENGINE_API_TOKEN`, the job settings, `ENGINE_REMOTE_TARGETS`, and
+    `ENGINE_WITHHELD_DATASETS`, which, unset or empty, mean none; the Uvicorn `--factory` entry point.
 
     Raises:
         ValueError: If `ENGINE_API_TOKEN` is unset, empty, or not an RFC 6750 bearer token, if `ENGINE_TARGET` or
-            `ENGINE_IMAGE_DIGEST` is malformed, or if `ENGINE_REMOTE_TARGETS` cannot be used (`parse_remote_targets`).
+            `ENGINE_IMAGE_DIGEST` is malformed, if `ENGINE_REMOTE_TARGETS` cannot be used (`parse_remote_targets`), or
+            if `ENGINE_WITHHELD_DATASETS` cannot be used (`parse_withheld_datasets`) or names an unregistered Dataset.
         KeyError: If a job setting is unset: `ENGINE_REDIS_URL`, `ENGINE_TARGET`, or `ENGINE_PACKAGE_DIR`.
     """
     jobs = jobs_from_environment()
     remote_targets = parse_remote_targets(os.environ.get("ENGINE_REMOTE_TARGETS", ""), jobs.target)
-    return create_app(os.environ.get("ENGINE_API_TOKEN", ""), jobs, remote_targets)
+    withheld_datasets = parse_withheld_datasets(os.environ.get("ENGINE_WITHHELD_DATASETS", ""))
+    return create_app(os.environ.get("ENGINE_API_TOKEN", ""), jobs, remote_targets, withheld_datasets)

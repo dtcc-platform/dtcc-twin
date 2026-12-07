@@ -5,6 +5,7 @@ holding its limit would be, so that it places jobs there. The `served_client` fi
 it also runs the Dataset Definitions that tests register.
 """
 
+import re
 import threading
 import time
 import uuid
@@ -18,6 +19,7 @@ import pytest
 import redis
 from celery import Celery, current_task
 from celery.exceptions import TaskRevokedError
+from dtcc_core import datasets
 from dtcc_core.common.progress import ProgressTracker
 from dtcc_core.datasets import DatasetBaseArgs, DatasetDescriptor, load_model_package, unregister
 from dtcc_core.datasets.dataset import DatasetUpstreamError
@@ -27,7 +29,7 @@ from httpx import Response
 from kombu.exceptions import OperationalError
 from pydantic import field_validator
 
-from dtcc_engine.api import create_app
+from dtcc_engine.api import REFUSED_PARAMETERS, create_app
 from dtcc_engine.jobs import RECORD_LIFETIME, RETENTION, RUN_DATASET, Jobs, installed_versions, record_key
 
 TOKEN = "test-token"
@@ -38,6 +40,19 @@ PROVIDER_KEY = "provider-key-5e1d"
 DIGEST = "sha256:" + "0123456789abcdef" * 4
 OTHER_DIGEST = "sha256:" + "fedcba9876543210" * 4
 FINISHED = ("completed", "failed")
+SUSPICIOUS_PARAMETER_PATTERN = re.compile(
+    r"(?:^|_)(dir|directory|path|file|filename|filepath|stem|url|uri|host|endpoint|server|proxy|cache"
+    r"|python|exec|executable|cmd|command|binary|shell|switches|extra|options|flags|args|stokes|petsc"
+    r"|tetgen|save|dump|export|debug|output)(?:$|_)",
+    re.IGNORECASE,
+)
+ALLOWED_MATCHING_PARAMETERS: dict[str, str] = {
+    # Meteorological wind direction in degrees on urban_wind_simulation, not a filesystem directory.
+    "wind_dir_deg": "meteorological wind direction in degrees",
+    # ARPACK Krylov basis size on urban_noise_simulation's nested HelmholtzParameters,
+    # an integer capped by the problem size, not a raw option.
+    "arpack_ncv_min_extra": "ARPACK Krylov basis size on HelmholtzParameters",
+}
 
 
 @pytest.fixture
@@ -99,6 +114,29 @@ def value_echoing_dataset() -> Iterator[str]:
         unregister("engine_echoing_probe")
 
 
+@pytest.fixture
+def refused_probe_dataset() -> Iterator[str]:
+    """Register a Dataset where refused parameters that co-occur with required output_dir are optional."""
+
+    class RefusedProbeArgs(DatasetBaseArgs):
+        mesh_path: str | None = None
+        solver_python: str | None = None
+        mesh_options: dict[str, object] | None = None
+
+    class RefusedProbeDataset(DatasetDescriptor):
+        name = "engine_refused_probe"
+        description = "Dataset defined by an Engine test for independent refused-parameter checks"
+        ArgsModel = RefusedProbeArgs
+
+        def build(self, args):
+            raise NotImplementedError
+
+    try:
+        yield "engine_refused_probe"
+    finally:
+        unregister("engine_refused_probe")
+
+
 def triangle() -> Mesh:
     return Mesh(vertices=np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]), faces=np.array([[0, 1, 2]]))
 
@@ -150,6 +188,30 @@ def failing_dataset() -> Iterator[str]:
         yield "engine_failing_probe"
     finally:
         unregister("engine_failing_probe")
+
+
+@pytest.fixture
+def unpackageable_dataset() -> Iterator[str]:
+    """Register a Dataset whose Model result Core's canonical exchange does not support, and return its name."""
+
+    class UnpackageableMesh(Mesh):
+        pass
+
+    class UnpackageableProbeArgs(DatasetBaseArgs):
+        pass
+
+    class UnpackageableProbeDataset(DatasetDescriptor):
+        name = "engine_unpackageable_probe"
+        description = "Dataset defined by an Engine test whose result Core cannot canonically package"
+        ArgsModel = UnpackageableProbeArgs
+
+        def build(self, args):
+            return UnpackageableMesh(vertices=triangle().vertices, faces=triangle().faces)
+
+    try:
+        yield "engine_unpackageable_probe"
+    finally:
+        unregister("engine_unpackageable_probe")
 
 
 @pytest.fixture
@@ -357,7 +419,99 @@ def test_format_parameter_is_rejected(client: TestClient) -> None:
     request = {"dataset": "smoke", "parameters": {"bounds": BOUNDS, "format": "vtu"}}
     response = client.post("/api/v1/jobs", json=request, headers=AUTHORIZED)
     assert response.status_code == 422
-    assert "format" in response.json()["detail"]
+    assert response.json()["detail"] == f"{REFUSED_PARAMETERS['format']}; remove the 'format' parameter"
+
+
+@pytest.mark.parametrize(
+    ("dataset", "parameter", "value", "extra"),
+    [
+        ("traffic_simulation", "output_dir", "/tmp/out", {}),
+        ("urban_heat_simulation", "mesh_cache_dir", "/tmp/cache", {}),
+        ("urban_flood_simulation", "mesh_path", "/tmp/mesh.dtcc", {}),
+        ("city_volume_mesh", "tetgen_debug_output_dir", "/tmp/debug", {}),
+        ("city_volume_mesh", "tetgen_debug_output_stem", "debug_stem", {}),
+        ("city_volume_mesh", "tetgen_quality_failure_output_dir", "/tmp/fail", {}),
+        ("city_volume_mesh", "tetgen_quality_failure_output_stem", "fail_stem", {}),
+        ("urban_flood_simulation", "solver_python", "/usr/bin/python3", {}),
+        ("city_volume_mesh", "tetgen_extra", "VV", {}),
+        ("city_volume_mesh", "tetgen_switches", {"q": 1.2}, {}),
+        ("urban_wind_simulation", "petsc_options", {"ksp_type": "gmres"}, {}),
+        ("urban_wind_simulation", "petsc_stokes", {"ksp_type": "gmres"}, {"equations": "stokes"}),
+        ("urban_noise_simulation", "mesh_options", {"max_volume": 100.0}, {"h": 5.0}),
+        ("weather", "base_url", "https://example.invalid", {}),
+        ("air_quality_field", "airquality_base_url", "https://example.invalid", {}),
+        ("orthophoto", "server_url", "https://example.invalid", {}),
+    ],
+)
+def test_refused_parameters_are_rejected_on_real_datasets(
+    client: TestClient, jobs: Jobs, dataset: str, parameter: str, value: object, extra: dict[str, object]
+) -> None:
+    before = job_count(jobs)
+    request = {"dataset": dataset, "parameters": {"bounds": BOUNDS, **extra, parameter: value}}
+    response = client.post("/api/v1/jobs", json=request, headers=AUTHORIZED)
+    assert response.status_code == 422
+    assert response.json()["detail"] == f"{REFUSED_PARAMETERS[parameter]}; remove the '{parameter}' parameter"
+    assert job_count(jobs) == before
+
+
+@pytest.mark.parametrize(
+    ("parameter", "value"),
+    [
+        ("mesh_path", "/tmp/mesh.dtcc"),
+        ("solver_python", "/usr/bin/python3"),
+        ("mesh_options", {"max_volume": 100.0}),
+    ],
+)
+def test_refused_parameters_on_output_dir_datasets_are_rejected_independently(
+    client: TestClient, jobs: Jobs, refused_probe_dataset: str, parameter: str, value: object
+) -> None:
+    before = job_count(jobs)
+    request = {"dataset": refused_probe_dataset, "parameters": {"bounds": BOUNDS, parameter: value}}
+    response = client.post("/api/v1/jobs", json=request, headers=AUTHORIZED)
+    assert response.status_code == 422
+    assert response.json()["detail"] == f"{REFUSED_PARAMETERS[parameter]}; remove the '{parameter}' parameter"
+    assert job_count(jobs) == before
+
+
+def test_refused_parameters_set_to_none_are_accepted(client: TestClient) -> None:
+    responses = [
+        client.post(
+            "/api/v1/jobs",
+            json={"dataset": "traffic_simulation", "parameters": {"bounds": BOUNDS, "output_dir": None}},
+            headers=AUTHORIZED,
+        ),
+        client.post(
+            "/api/v1/jobs",
+            json={"dataset": "city_volume_mesh", "parameters": {"bounds": BOUNDS, "tetgen_debug_output_dir": None}},
+            headers=AUTHORIZED,
+        ),
+    ]
+    assert [response.status_code for response in responses] == [202, 202]
+
+
+def test_registered_datasets_have_no_unrefused_path_program_option_or_url_parameters() -> None:
+    refused = set(REFUSED_PARAMETERS)
+    unrefused: set[tuple[str, str]] = set()
+    for dataset_name, descriptor in sorted(datasets.list().items()):
+        for by_alias in (False, True):
+            schema = descriptor.ArgsModel.model_json_schema(by_alias=by_alias)
+            for field_name in schema.get("properties", ()):
+                if (
+                    SUSPICIOUS_PARAMETER_PATTERN.search(field_name)
+                    and field_name not in refused
+                    and field_name not in ALLOWED_MATCHING_PARAMETERS
+                ):
+                    unrefused.add((dataset_name, field_name))
+            for def_name, def_schema in schema.get("$defs", {}).items():
+                if not isinstance(def_schema, dict):
+                    continue
+                for field_name in def_schema.get("properties", ()):
+                    if (
+                        SUSPICIOUS_PARAMETER_PATTERN.search(field_name)
+                        and field_name not in ALLOWED_MATCHING_PARAMETERS
+                    ):
+                        unrefused.add((dataset_name, f"{def_name}.{field_name}"))
+    assert not unrefused, f"Refuse or explicitly allow these Dataset parameters: {sorted(unrefused)}"
 
 
 def test_only_this_hosts_target_is_accepted(client: TestClient, jobs: Jobs) -> None:
@@ -448,9 +602,11 @@ def test_failing_dataset_fails_the_job_without_a_package(
     assert served_client.get(f"/api/v1/jobs/{job_id}/package", headers=AUTHORIZED).status_code == 409
 
 
-def test_result_core_cannot_package_fails_the_job(served_client: TestClient, served_jobs: Jobs) -> None:
-    # Canonical exchange does not support CalibrationGrid at the pinned Core commit.
-    job_id = submit(served_client, {"dataset": "calibration_grid", "parameters": {"bounds": BOUNDS}})
+def test_result_core_cannot_package_fails_the_job(
+    served_client: TestClient, served_jobs: Jobs, unpackageable_dataset: str
+) -> None:
+    # Core's canonical exchange rejects model types outside its supported concrete kinds with NotImplementedError.
+    job_id = submit(served_client, {"dataset": unpackageable_dataset, "parameters": {"bounds": BOUNDS}})
     job = wait_until(served_client, job_id, lambda job: job["state"] in FINISHED)
     assert (job["state"], job["error"]) == ("failed", {"type": "NotImplementedError"})
     assert not served_jobs.package_path(job_id).exists()
@@ -976,3 +1132,86 @@ def test_job_runs_when_its_worker_has_the_image_at_submission_or_none_was_record
     assert deliver(Jobs(redis_url, jobs.target, tmp_path, worker_digest), job_id, request) == "SUCCESS"
     assert runs == [job_id]
     assert client.get(f"/api/v1/jobs/{job_id}", headers=AUTHORIZED).json()["state"] == "completed"
+
+
+def test_withheld_dataset_submission_is_rejected_as_unregistered(jobs: Jobs, monkeypatch: pytest.MonkeyPatch) -> None:
+    observed: list[str] = []
+
+    def observe(target: str) -> dict[str, str | None]:
+        observed.append(target)
+        return {"state": "busy", "reason": None}
+
+    monkeypatch.setattr(jobs, "observe", observe)
+    client = TestClient(create_app(TOKEN, jobs, withheld_datasets={"smoke"}))
+    before = job_count(jobs)
+
+    requests = [
+        SMOKE,
+        {"dataset": "smoke", "parameters": {"bounds": [1.0, 2.0]}},
+        {"dataset": "smoke", "parameters": {"bounds": BOUNDS, "output_dir": "/tmp/x"}},
+        {"dataset": "smoke", "parameters": {"bounds": BOUNDS}, "target": "no-such-target"},
+    ]
+    for request in requests:
+        response = client.post("/api/v1/jobs", json=request, headers=AUTHORIZED)
+        assert response.status_code == 422
+        assert response.json() == {"detail": "Dataset 'smoke' is not registered"}
+
+    assert job_count(jobs) == before
+    assert observed == []
+
+
+def test_submission_for_offered_dataset_is_accepted_when_other_datasets_are_withheld(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(jobs, "observe", lambda target: {"state": "busy", "reason": None})
+    client = TestClient(create_app(TOKEN, jobs, withheld_datasets={"buildings"}))
+    response = client.post("/api/v1/jobs", json=SMOKE, headers=AUTHORIZED)
+    assert response.status_code == 202
+    assert jobs.status(response.json()["job_id"])["dataset"] == "smoke"
+
+
+def test_queued_job_can_be_cancelled_after_dataset_is_withheld(client: TestClient, jobs: Jobs) -> None:
+    job_id = submit(client, SMOKE)
+    withheld_client = TestClient(create_app(TOKEN, jobs, withheld_datasets={"smoke"}))
+    cancelled = cancel(withheld_client, job_id)
+    record, lifetime = jobs.records.hgetall(record_key(job_id)), jobs.records.ttl(record_key(job_id))
+    again = cancel(withheld_client, job_id)
+    job = withheld_client.get(f"/api/v1/jobs/{job_id}", headers=AUTHORIZED).json()
+    downloaded = withheld_client.get(f"/api/v1/jobs/{job_id}/package", headers=AUTHORIZED)
+    expected = {"job_id": job_id, "status_url": f"/api/v1/jobs/{job_id}", "result": "cancelled"}
+    assert [(response.status_code, response.json()) for response in (cancelled, again)] == [(200, expected)] * 2
+    assert (job["state"], job["finished_at"], job["progress"], job["error"], job["package"]) == (
+        "cancelled",
+        record["finished_at"],
+        None,
+        None,
+        None,
+    )
+    assert downloaded.status_code == 409
+    assert jobs.records.hgetall(record_key(job_id)) == record
+    assert RETENTION.total_seconds() < jobs.records.ttl(record_key(job_id)) <= lifetime
+
+
+def test_existing_job_and_package_stay_readable_after_dataset_is_withheld(
+    served_client: TestClient, served_jobs: Jobs
+) -> None:
+    job_id = submit(served_client, SMOKE)
+    wait_until(served_client, job_id, lambda job: job["state"] == "completed")
+    expected_package = served_client.get(f"/api/v1/jobs/{job_id}/package", headers=AUTHORIZED)
+    assert expected_package.status_code == 200
+
+    withheld_client = TestClient(create_app(TOKEN, served_jobs, withheld_datasets={"smoke"}))
+    status_response = withheld_client.get(f"/api/v1/jobs/{job_id}", headers=AUTHORIZED)
+    assert status_response.status_code == 200
+    status_body = status_response.json()
+    assert status_body["state"] == "completed"
+    assert status_body["dataset"] == "smoke"
+    assert status_body["package"]["available"] is True
+
+    package_response = withheld_client.get(f"/api/v1/jobs/{job_id}/package", headers=AUTHORIZED)
+    assert package_response.status_code == 200
+    assert package_response.content == expected_package.content
+
+    rejected = withheld_client.post("/api/v1/jobs", json=SMOKE, headers=AUTHORIZED)
+    assert rejected.status_code == 422
+    assert rejected.json() == {"detail": "Dataset 'smoke' is not registered"}

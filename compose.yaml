@@ -168,6 +168,8 @@ services:
           "CMD-SHELL",
           "/opt/conda/envs/engine/bin/celery --app dtcc_engine.worker inspect ping --destination celery@$$ENGINE_TARGET",
         ]
+      # The Dockerfile's 5 s HTTP timeout is too short: inspect ping imports the worker and its numerical stack.
+      timeout: 30s
     environment:
       ENGINE_REDIS_URL: redis://engine-redis:6379/0
       ENGINE_TARGET: local
