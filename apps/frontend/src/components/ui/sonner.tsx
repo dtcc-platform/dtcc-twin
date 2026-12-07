@@ -1,4 +1,5 @@
 import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon } from "lucide-react";
+import { createPortal } from "react-dom";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 import { useTheme } from "@/hooks/use-theme";
 
@@ -6,7 +7,8 @@ import { useTheme } from "@/hooks/use-theme";
 const Toaster = ({ ...props }: ToasterProps) => {
   const theme = useTheme();
 
-  return (
+  // In body, like the other popups: inside #root, which isolates, toasts would sit under any dialog.
+  return createPortal(
     <Sonner
       theme={theme}
       className="toaster group"
@@ -23,10 +25,13 @@ const Toaster = ({ ...props }: ToasterProps) => {
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
           "--border-radius": "var(--radius)",
+          // Sonner's own CSS sets a system font on the toaster.
+          fontFamily: "inherit",
         } as React.CSSProperties
       }
       {...props}
-    />
+    />,
+    document.body,
   );
 };
 

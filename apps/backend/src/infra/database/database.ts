@@ -9,6 +9,9 @@ import { relations } from "./relations.js";
 /** Inject with `@InjectDrizzle() db: Database`. */
 export type Database = NodePgDatabase<typeof relations> & { $client: pg.Pool };
 
+/** What `db.transaction` hands its callback. */
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
 const logger = new Logger("Database");
 
 export const databaseModuleOptions: DrizzleModuleAsyncOptions<Database> = {

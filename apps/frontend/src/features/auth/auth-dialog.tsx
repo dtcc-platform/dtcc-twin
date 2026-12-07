@@ -1,19 +1,23 @@
 import { useState } from "react";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import dtccLogo from "@/assets/dtcc-logo.svg";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { AuthMode } from "./auth-search";
 import { LoginForm } from "./login-form";
+import { ProviderButtons } from "./provider-buttons/provider-buttons";
 import { RegisterForm } from "./register-form";
 
 const views = {
   login: {
-    title: "Log in",
-    description: "With your email and password.",
+    title: "Login",
+    google: "Log in with Google",
+    chalmers: "Log in with Chalmers CID",
     prompt: "No account yet?",
-    other: { mode: "register", label: "Register" },
+    other: { mode: "register", label: "Create an account" },
   },
   register: {
     title: "Create an account",
-    description: "You are logged in straight away. An admin approves new accounts.",
+    google: "Google",
+    chalmers: "Chalmers CID",
     prompt: "Already have an account?",
     other: { mode: "login", label: "Log in" },
   },
@@ -41,17 +45,16 @@ export function AuthDialog({ mode, onModeChange, onClose, onDone }: AuthDialogPr
         if (!open) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle>{view.title}</DialogTitle>
-          <DialogDescription>{view.description}</DialogDescription>
-        </DialogHeader>
+      <DialogContent className="gap-0 p-7 sm:max-w-100">
+        <img src={dtccLogo} alt="" className="size-10" />
+        <DialogTitle className="my-4 text-2xl">{view.title}</DialogTitle>
         {shown === "login" ? <LoginForm onLoggedIn={onDone} /> : <RegisterForm onRegistered={onDone} />}
-        <p className="text-sm text-muted-foreground">
+        <ProviderButtons google={view.google} chalmers={view.chalmers} className="mt-5" />
+        <p className="mt-6 text-center text-xs">
           {view.prompt}{" "}
           <button
             type="button"
-            className="text-foreground underline underline-offset-4"
+            className="font-medium text-primary underline underline-offset-2"
             onClick={() => onModeChange(view.other.mode)}
           >
             {view.other.label}

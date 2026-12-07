@@ -91,7 +91,9 @@ export async function startStubEngine(token = "stub-engine-token", { gatewayKey 
     const jobMatch = /^\/api\/v1\/jobs\/([^/]+)$/.exec(path);
     const packageMatch = /^\/api\/v1\/jobs\/([^/]+)\/package$/.exec(path);
 
-    if (request.method === "GET" && path === "/api/v1/datasets") {
+    if (request.method === "GET" && path === "/api/v1/health") {
+      send(response, 200, { status: "ok" });
+    } else if (request.method === "GET" && path === "/api/v1/datasets") {
       send(response, 200, {
         catalog_revision: "sha256:stub",
         versions: { "dtcc-engine": "0.1.0", "dtcc-core": "0.1.0", "dtcc-sim": "0.1.0" },

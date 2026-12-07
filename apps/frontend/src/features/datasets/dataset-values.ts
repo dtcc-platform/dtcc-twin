@@ -81,17 +81,22 @@ function textProblem(field: Extract<DatasetField, { control: "text" }>, value: s
   return null;
 }
 
-/**
- * The job's parameters: the area's bounds, and each field whose value differs from its default, as its schema's type.
- * Empty fields are left out, so the Dataset's own default applies.
- */
+/** The job's parameters: the area's bounds and the `changedParameters`. */
 export function jobParameters(
   fields: DatasetField[],
   values: DatasetFormValues,
   bounds: SwerefBounds,
 ): Record<string, unknown> {
+  return { bounds, ...changedParameters(fields, values) };
+}
+
+/**
+ * Each field whose value differs from its default, as its schema's type. Empty fields are left out, so the Dataset's
+ * own default applies.
+ */
+export function changedParameters(fields: DatasetField[], values: Partial<DatasetFormValues>): Record<string, unknown> {
   const initial = initialValues(fields);
-  const parameters: Record<string, unknown> = { bounds };
+  const parameters: Record<string, unknown> = {};
   for (const field of fields) {
     const value = toParameter(field, values[field.name]);
     // Compared as parameters, so "1.0" for a default of 1 is no change.

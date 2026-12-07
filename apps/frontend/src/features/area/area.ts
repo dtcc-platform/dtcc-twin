@@ -6,9 +6,18 @@ export type Area = { west: number; south: number; east: number; north: number };
 /** EPSG:3006 bounds in whole metres, `[minX, minY, maxX, maxY]`: what Datasets take as `bounds`. */
 export type SwerefBounds = [number, number, number, number];
 
-/** Degrees to six decimals, about 10 cm: the precision the bounds inspector shows and sets. */
+/** Degrees to six decimals, about 10 cm: the precision the coordinate fields show and set. */
 export function roundDegrees(degrees: number): number {
   return Number(degrees.toFixed(6));
+}
+
+export function roundArea({ west, south, east, north }: Area): Area {
+  return {
+    west: roundDegrees(west),
+    south: roundDegrees(south),
+    east: roundDegrees(east),
+    north: roundDegrees(north),
+  };
 }
 
 export const minSquareMetres = 25;
@@ -18,7 +27,7 @@ export const maxSquareMetres = 25_000_000;
  * The EPSG:3006 bounds that contain the whole area, so its data covers everything drawn.
  * The grid is turned against longitude and latitude, so they reach past the box on two sides.
  */
-export function areaBounds({ west, south, east, north }: Area): SwerefBounds {
+export function swerefBounds({ west, south, east, north }: Area): SwerefBounds {
   const corners = [
     [west, south],
     [east, south],
@@ -36,7 +45,9 @@ export function areaBounds({ west, south, east, north }: Area): SwerefBounds {
 }
 
 export function areaSquareMetres(area: Area): number {
-  const [minX, minY, maxX, maxY] = areaBounds(area);
+  // trap: the grid is turned, so the bounds around a flat box still have a size.
+  if (area.east <= area.west || area.north <= area.south) return 0;
+  const [minX, minY, maxX, maxY] = swerefBounds(area);
   return (maxX - minX) * (maxY - minY);
 }
 

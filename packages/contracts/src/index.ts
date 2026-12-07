@@ -50,7 +50,7 @@ export {
   type DatasetList,
   type DatasetNameParams,
 } from "./datasets/datasets.js";
-export { healthStatusSchema, type HealthStatus } from "./health/health.js";
+export { engineStatusSchema, healthStatusSchema, type EngineStatus, type HealthStatus } from "./health/health.js";
 export {
   createItemBodySchema,
   itemPageSchema,
@@ -63,12 +63,14 @@ export {
 } from "./items/items.js";
 export {
   createJobBodySchema,
+  jobArtifactMetadataSchema,
   jobPageSchema,
   jobProgressSchema,
   jobSchema,
   jobStateSchema,
   type CreateJobBody,
   type Job,
+  type JobArtifactMetadata,
   type JobPage,
   type JobProgress,
   type JobState,
@@ -86,6 +88,47 @@ export {
   type CreatedApiKey,
   type UserKeyParams,
 } from "./keys/keys.js";
+export {
+  areaPageSchema,
+  areaSchema,
+  createAreaBodySchema,
+  updateAreaBodySchema,
+  type Area,
+  type AreaPage,
+  type CreateAreaBody,
+  type UpdateAreaBody,
+} from "./projects/areas.js";
+export {
+  createLayerBodySchema,
+  layerPageSchema,
+  layerSchema,
+  updateLayerBodySchema,
+  type CreateLayerBody,
+  type Layer,
+  type LayerPage,
+  type UpdateLayerBody,
+} from "./projects/layers.js";
+export { layerColors, nextLayerColor } from "./projects/layer-colors.js";
+export {
+  createProjectBodySchema,
+  projectPageSchema,
+  projectSchema,
+  updateProjectBodySchema,
+  type CreateProjectBody,
+  type Project,
+  type ProjectPage,
+  type UpdateProjectBody,
+} from "./projects/projects.js";
+export {
+  createVersionBodySchema,
+  updateVersionBodySchema,
+  versionPageSchema,
+  versionSchema,
+  type CreateVersionBody,
+  type UpdateVersionBody,
+  type Version,
+  type VersionPage,
+} from "./projects/versions.js";
 export {
   areaBoxSchema,
   createSavedAreaBodySchema,

@@ -1,9 +1,18 @@
 import type { Dataset } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { catalogue } from "./catalogue.ts";
+import { catalogue, searchDatasets } from "./catalogue.ts";
 
 function dataset(name: string, title: string, dataCategory: string): Dataset {
-  return { name, title, description: "", dataCategory, resultKind: "mesh", argsSchema: {}, timeoutHint: null };
+  return {
+    name,
+    title,
+    description: "",
+    dataCategory,
+    resultKind: "mesh",
+    argsSchema: {},
+    artifactFormats: [],
+    timeoutHint: null,
+  };
 }
 
 // The engine's list, sorted by name as the backend sends it.
@@ -31,5 +40,15 @@ describe("catalogue", () => {
       "Smoke",
       "Weather Observations",
     ]);
+  });
+});
+
+describe("searchDatasets", () => {
+  const titled = (title: string) => ({ title }) as Dataset;
+  const titles = [titled("City Mesh"), titled("Buses"), titled("Point Cloud")];
+
+  it("keeps the Datasets whose title holds the search, ignoring case and outer spaces", () => {
+    expect(searchDatasets(titles, "  CIT ").map(({ title }) => title)).toEqual(["City Mesh"]);
+    expect(searchDatasets(titles, "")).toHaveLength(3);
   });
 });

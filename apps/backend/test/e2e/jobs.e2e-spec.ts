@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Logger, type INestApplication } from "@nestjs/common";
@@ -130,6 +130,42 @@ describe("Jobs (e2e)", () => {
       expect(engine.submissions.map((submission) => submission.body)).toEqual([
         { dataset: "smoke", parameters: { bounds, source: "LM" } },
       ]);
+    });
+
+    it("sends the artifact format to the engine, and records it on the job", async () => {
+      const response = await ada
+        .post("/api/jobs")
+        .send({ dataset: "smoke", parameters: { bounds }, artifactFormat: "geojson" })
+        .expect(201);
+
+      const job = jobSchema.parse(response.body);
+      expect(job.artifactFormat).toBe("geojson");
+      expect((await read(ada, job.id)).artifactFormat).toBe("geojson");
+      expect(engine.submissions.map((submission) => submission.body)).toEqual([
+        { dataset: "smoke", parameters: { bounds }, artifact_format: "geojson" },
+      ]);
+    });
+
+    // An engine on an older Core forbids the field, so a job without a format must not send it.
+    it("records no artifact format for a job without one, and sends the engine none", async () => {
+      const job = await submit(ada);
+
+      expect(job.artifactFormat).toBeNull();
+      expect(engine.submissions.map((submission) => submission.body)).toEqual([
+        { dataset: "smoke", parameters: { bounds } },
+      ]);
+    });
+
+    it("rejects an artifact format that isn't a format name, without asking the engine", async () => {
+      const response = await ada
+        .post("/api/jobs")
+        .send({ dataset: "smoke", parameters: { bounds }, artifactFormat: "../png" })
+        .expect(400);
+
+      const error = errorResponseSchema.parse(response.body).error;
+      expect(error.code).toBe("VALIDATION_FAILED");
+      expect(error.errors?.map((issue) => issue.path)).toEqual(["artifactFormat"]);
+      expect(engine.submissions).toEqual([]);
     });
 
     it("rejects an invalid body without asking the engine", async () => {
@@ -500,6 +536,176 @@ describe("Jobs (e2e)", () => {
 
       expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
       expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
+    });
+  });
+
+  // Real packages from DTCC Engine: a smoke slice with a PNG, and one without an extra file.
+  let withPng: Buffer;
+  let withoutArtifact: Buffer;
+
+  async function fixture(name: string): Promise<Buffer> {
+    return readFile(new URL(`../fixtures/${name}`, import.meta.url));
+  }
+
+  beforeAll(async () => {
+    withPng = await fixture("smoke-slice-png.dtccpkg");
+    withoutArtifact = await fixture("smoke-slice.dtccpkg");
+  });
+
+  async function completedWith(agent: Agent, packageBytes: Buffer): Promise<Job> {
+    const job = await submit(agent);
+    engine.completeJob(lastEngineJobId(), packageBytes);
+    return read(agent, job.id);
+  }
+
+  describe("GET /api/jobs/:id/artifact", () => {
+    // The PNG's SHA-256, from that package's manifest.
+    const pngSha256 = "2f6a7fde84db9b1c2451b65bdccb57f4395a06927e8d061152e0f34bf994edd1";
+
+    it("serves the extra file in a completed job's package, with its media type", async () => {
+      const job = await completedWith(ada, withPng);
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact`).buffer(true).parse(binary).expect(200);
+
+      expect(response.headers["content-type"]).toBe("image/png");
+      expect(response.headers["content-disposition"]).toBe(`attachment; filename="smoke-${job.id}.png"`);
+      const sha256 = createHash("sha256").update(response.body as Buffer);
+      expect(sha256.digest("hex")).toBe(pngSha256);
+    });
+
+    // The real package with its PNG relabelled: the manifest's media type isn't trusted for formats the API doesn't know.
+    it("serves an extra file of a format it doesn't know as plain bytes, named after the format", async () => {
+      const unknown = await fixture("smoke-slice-unknown-format.dtccpkg");
+      const job = await completedWith(ada, unknown);
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact`).buffer(true).parse(binary).expect(200);
+
+      expect(response.headers["content-type"]).toBe("application/octet-stream");
+      expect(response.headers["content-disposition"]).toBe(`attachment; filename="smoke-${job.id}.xyz"`);
+    });
+
+    it("answers NOT_FOUND for a completed job whose package has no extra file", async () => {
+      const job = await completedWith(ada, withoutArtifact);
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact`).expect(404);
+
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("NOT_FOUND");
+    });
+
+    // Each from the real package: one isn't a ZIP, one lists a PNG it doesn't hold, one has its PNG's bytes flipped.
+    it("answers INTERNAL_ERROR for a package it can't read the extra file from", async () => {
+      vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+      const missing = await fixture("smoke-slice-png-missing.dtccpkg");
+      const corrupt = await fixture("smoke-slice-png-corrupt.dtccpkg");
+
+      const statuses: number[] = [];
+      for (const packageBytes of [randomBytes(4096), missing, corrupt]) {
+        const job = await completedWith(ada, packageBytes);
+        statuses.push((await ada.get(`/api/jobs/${job.id}/artifact`)).status);
+      }
+
+      expect(statuses).toEqual([500, 500, 500]);
+    });
+
+    it("answers CONFLICT for a job that hasn't completed", async () => {
+      const job = await submit(ada);
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact`).expect(409);
+
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("CONFLICT");
+    });
+
+    it("answers NOT_FOUND for another user's job, as for one that does not exist", async () => {
+      const graces = await completedWith(grace, withPng);
+
+      const other = await ada.get(`/api/jobs/${graces.id}/artifact`).expect(404);
+      const missing = await ada.get(`/api/jobs/${missingId}/artifact`).expect(404);
+
+      expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+      expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
+    });
+
+    it("needs a logged-in user and a job id", async () => {
+      await request(app.getHttpServer()).get(`/api/jobs/${missingId}/artifact`).expect(401);
+      const response = await ada.get("/api/jobs/not-a-uuid/artifact").expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("VALIDATION_FAILED");
+    });
+  });
+
+  describe("GET /api/jobs/:id/artifact/metadata", () => {
+    // The values in the PNG's manifest entry, as Core wrote them.
+    it("says where the map places an image, and what its colors stand for", async () => {
+      const job = await completedWith(ada, withPng);
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact/metadata`).expect(200);
+
+      expect(response.body).toEqual({
+        format: "png",
+        boundsWgs84: [11.976970530546582, 57.70405950028257, 11.980747861783474, 57.70607764364638],
+        legend: { field: "speed", unit: "m/s", valueRange: [0, 11.21410308244582], colormap: "viridis" },
+      });
+    });
+
+    it("places GeoJSON by its own coordinates, with no legend", async () => {
+      const geojson = await fixture("calibration-grid-geojson.dtccpkg");
+      const job = await completedWith(ada, geojson);
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact/metadata`).expect(200);
+
+      expect(response.body).toEqual({ format: "geojson", boundsWgs84: null, legend: null });
+    });
+
+    // Core's aerial photo fixture: a placed PNG in its own colors.
+    it("places an image in its own colors with no legend", async () => {
+      const job = await completedWith(ada, await fixture("orthophoto-raster-png.dtccpkg"));
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact/metadata`).expect(200);
+
+      expect(response.body).toEqual({
+        format: "png",
+        boundsWgs84: [11.97089521245672, 57.701361749762576, 11.970962340229367, 57.70138865115344],
+        legend: null,
+      });
+    });
+
+    // The real package without the PNG its manifest lists: placing it would put an image on the map that can't load.
+    it("answers INTERNAL_ERROR for a package that lacks the file its manifest lists, or isn't one", async () => {
+      vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+      const missing = await fixture("smoke-slice-png-missing.dtccpkg");
+
+      const statuses: number[] = [];
+      for (const packageBytes of [randomBytes(4096), missing]) {
+        const job = await completedWith(ada, packageBytes);
+        statuses.push((await ada.get(`/api/jobs/${job.id}/artifact/metadata`)).status);
+      }
+
+      expect(statuses).toEqual([500, 500]);
+    });
+
+    it("answers NOT_FOUND for a package without an extra file, or another user's job", async () => {
+      const job = await completedWith(ada, withoutArtifact);
+      const graces = await completedWith(grace, withPng);
+
+      await ada.get(`/api/jobs/${job.id}/artifact/metadata`).expect(404);
+      const response = await ada.get(`/api/jobs/${graces.id}/artifact/metadata`).expect(404);
+
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("NOT_FOUND");
+    });
+
+    it("answers CONFLICT for a job that hasn't completed", async () => {
+      const job = await submit(ada);
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact/metadata`).expect(409);
+
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("CONFLICT");
+    });
+
+    it("needs a logged-in user and a job id", async () => {
+      await request(app.getHttpServer()).get(`/api/jobs/${missingId}/artifact/metadata`).expect(401);
+      const response = await ada.get("/api/jobs/not-a-uuid/artifact/metadata").expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("VALIDATION_FAILED");
     });
   });
 });

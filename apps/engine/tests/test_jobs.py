@@ -5,10 +5,12 @@ holding its limit would be, so that it places jobs there. The `served_client` fi
 it also runs the Dataset Definitions that tests register.
 """
 
+import json
 import re
 import threading
 import time
 import uuid
+import zipfile
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -1215,3 +1217,44 @@ def test_existing_job_and_package_stay_readable_after_dataset_is_withheld(
     rejected = withheld_client.post("/api/v1/jobs", json=SMOKE, headers=AUTHORIZED)
     assert rejected.status_code == 422
     assert rejected.json() == {"detail": "Dataset 'smoke' is not registered"}
+
+
+CALIBRATION_GRID = {"dataset": "calibration_grid", "parameters": {"bounds": BOUNDS}}
+
+
+def derived_artifacts(package: Path) -> list[dict]:
+    """The manifest entries of the package's derived artifacts."""
+    with zipfile.ZipFile(package) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    return [artifact for artifact in manifest["artifacts"] if artifact["role"] == "derived"]
+
+
+def test_job_with_an_artifact_format_packages_that_derived_artifact(
+    served_client: TestClient, served_jobs: Jobs
+) -> None:
+    job_id = submit(served_client, {**CALIBRATION_GRID, "artifact_format": "geojson"})
+    wait_until(served_client, job_id, lambda job: job["state"] == "completed")
+    assert [artifact["format"] for artifact in derived_artifacts(served_jobs.package_path(job_id))] == ["geojson"]
+
+
+def test_job_without_an_artifact_format_packages_no_derived_artifact(
+    served_client: TestClient, served_jobs: Jobs
+) -> None:
+    job_id = submit(served_client, CALIBRATION_GRID)
+    wait_until(served_client, job_id, lambda job: job["state"] == "completed")
+    assert derived_artifacts(served_jobs.package_path(job_id)) == []
+
+
+@pytest.mark.parametrize("artifact_format", ["png", "no_such_format"], ids=["not-offered", "unknown"])
+def test_artifact_format_the_dataset_does_not_offer_is_rejected_before_submission(
+    client: TestClient, jobs: Jobs, artifact_format: str
+) -> None:
+    before = job_count(jobs)
+    response = client.post(
+        "/api/v1/jobs", json={**CALIBRATION_GRID, "artifact_format": artifact_format}, headers=AUTHORIZED
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        f"Dataset 'calibration_grid' offers no '{artifact_format}' artifact; it offers: geojson"
+    )
+    assert job_count(jobs) == before

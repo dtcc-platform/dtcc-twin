@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sweref } from "@/lib/sweref";
 import {
-  areaBounds,
+  swerefBounds,
   areaSizeProblem,
   areaSizeProblemText,
   areaSquareMetres,
@@ -13,9 +13,9 @@ import {
 const chalmers: Area = { west: 11.97, south: 57.686, east: 11.98, north: 57.692 };
 const coreBounds = [319370, 6397790, 319996, 6398431];
 
-describe("areaBounds", () => {
+describe("swerefBounds", () => {
   it("contains every corner of the box, in whole metres", () => {
-    const [minX, minY, maxX, maxY] = areaBounds(chalmers);
+    const [minX, minY, maxX, maxY] = swerefBounds(chalmers);
     const corners = [
       [chalmers.west, chalmers.south],
       [chalmers.east, chalmers.south],
@@ -34,7 +34,7 @@ describe("areaBounds", () => {
   });
 
   it("reaches past DTCC Core's bounds only where the grid's turn pushes a corner out", () => {
-    const [minX, minY, maxX, maxY] = areaBounds(chalmers);
+    const [minX, minY, maxX, maxY] = swerefBounds(chalmers);
 
     // West of the central meridian, the box's south-east corner lies south of its south-west one,
     // and its north-west corner north of its north-east one; the other two sides are Core's.
@@ -49,6 +49,12 @@ describe("areaSquareMetres", () => {
   it("measures the bounds that contain the box", () => {
     // 626 m by 695 m
     expect(areaSquareMetres(chalmers)).toBe(435_070);
+  });
+
+  it("gives a box without width or height no size, though the turned grid's bounds around it have one", () => {
+    expect(areaSquareMetres({ ...chalmers, east: chalmers.west })).toBe(0);
+    expect(areaSquareMetres({ ...chalmers, north: chalmers.south })).toBe(0);
+    expect(areaSquareMetres({ ...chalmers, west: chalmers.east, east: chalmers.west })).toBe(0);
   });
 });
 

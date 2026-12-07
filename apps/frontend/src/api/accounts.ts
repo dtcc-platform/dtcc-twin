@@ -1,6 +1,7 @@
 import type { CreateUserBody, SetUserStatusBody, UpdateUserBody, User, UserListQuery, UserPage } from "@repo/contracts";
 import { keepPreviousData, mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api } from "./client/api-client.ts";
+import { authQueries } from "./auth.ts";
 import { keyQueries } from "./keys.ts";
 
 const all = ["accounts"] as const;
@@ -21,6 +22,15 @@ export const accountQueries = {
 };
 
 export const accountMutations = {
+  /** The logged-in user's own name and email. */
+  updateMe: () =>
+    mutationOptions({
+      mutationFn: async (body: UpdateUserBody) => (await api.patch<User>("/users/me", body)).data,
+      onSuccess: (user, _body, _onMutateResult, { client }) => {
+        client.setQueryData(authQueries.me().queryKey, user);
+        return client.invalidateQueries({ queryKey: all });
+      },
+    }),
   create: () =>
     mutationOptions({
       mutationFn: async (body: CreateUserBody) => (await api.post<User>("/admin/users", body)).data,

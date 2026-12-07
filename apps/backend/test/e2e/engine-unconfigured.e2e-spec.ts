@@ -58,4 +58,10 @@ describe("Without a configured engine (e2e)", () => {
   it("still reports ready, since the engine is optional", async () => {
     await request(app.getHttpServer()).get("/api/health/ready").expect(200);
   });
+
+  it("reports the engine unavailable", async () => {
+    const response = await request(app.getHttpServer()).get("/api/health/engine").expect(200);
+
+    expect(response.body).toEqual({ status: "unavailable" });
+  });
 });

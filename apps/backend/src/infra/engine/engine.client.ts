@@ -19,10 +19,14 @@ import {
 } from "./engine.schemas.js";
 
 const jsonTimeoutMs = 10_000;
+// Short, since a status check that waits long says the engine is down anyway.
+const healthTimeoutMs = 3000;
 // For the whole download, not only its start.
 const downloadTimeoutMs = 60_000;
 
 type SendOptions = { body?: unknown; timeoutMs?: number };
+
+type JobRequest = { dataset: string; parameters: Record<string, unknown>; artifact_format?: string };
 
 /**
  * DTCC Engine's HTTP API, the only code that knows its routes, token and response shapes. Every failure to get an
@@ -40,6 +44,18 @@ export class EngineClient {
     this.token = config.get("ENGINE_API_TOKEN", { infer: true });
     this.gatewayKey = config.get("ENGINE_GATEWAY_KEY", { infer: true });
     if (!this.baseUrl) this.logger.warn("DTCC Engine is not configured: ENGINE_URL is empty, so its routes answer 503");
+  }
+
+  /** Whether the engine answers its health check; false, not a throw, when it doesn't or isn't configured. */
+  async isReachable(): Promise<boolean> {
+    try {
+      const response = await this.send("/health", { timeoutMs: healthTimeoutMs });
+      await response.body?.cancel();
+      return response.status === 200;
+    } catch (error) {
+      if (error instanceof EngineUnavailableError) return false;
+      throw error;
+    }
   }
 
   async listDatasets(): Promise<Dataset[]> {
@@ -69,8 +85,11 @@ export class EngineClient {
    * Submits a job and returns the engine's id for it. Parameters the engine rejects throw a 400: a
    * `ValidationException` naming them, or a `BadRequestException` with the engine's message.
    */
-  async submitJob(dataset: string, parameters: Record<string, unknown>): Promise<string> {
-    const response = await this.send("/jobs", { body: { dataset, parameters } });
+  async submitJob(dataset: string, parameters: Record<string, unknown>, artifactFormat?: string): Promise<string> {
+    const request: JobRequest = { dataset, parameters };
+    // An engine on an older Core forbids artifact_format, so a job without one leaves it out.
+    if (artifactFormat !== undefined) request.artifact_format = artifactFormat;
+    const response = await this.send("/jobs", { body: request });
     const body: unknown = await response.json().catch(() => undefined);
 
     if (response.status === 202) {
@@ -181,6 +200,13 @@ function toDataset(descriptor: EngineDescriptor): Dataset {
     dataCategory: descriptor.data_category,
     resultKind: descriptor.result_kind,
     argsSchema: descriptor.args_schema,
+    artifactFormats: (descriptor.export ?? []).map((entry) => ({
+      product: entry.product,
+      formats: entry.web_formats.map((format) => ({
+        format,
+        requires: entry.constraints[format]?.arguments ?? {},
+      })),
+    })),
     timeoutHint: descriptor.timeout_hint,
   };
 }

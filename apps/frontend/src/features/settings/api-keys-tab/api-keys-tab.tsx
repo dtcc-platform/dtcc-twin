@@ -1,0 +1,92 @@
+import { maxApiKeysPerUser, type ApiKey } from "@repo/contracts";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { createColumnHelper, rowPaginationFeature, tableFeatures, useTable } from "@tanstack/react-table";
+import { toast } from "sonner";
+import { authQueries } from "@/api/auth";
+import { keyMutations, keyQueries } from "@/api/keys";
+import { ConfirmButton } from "@/components/common/confirm-button";
+import { DataTable } from "@/components/common/data-table";
+import { NewKeyDialog } from "@/features/keys/new-key-dialog";
+
+const features = tableFeatures({ rowPaginationFeature });
+const columnHelper = createColumnHelper<typeof features, ApiKey>();
+const columns = columnHelper.columns([
+  columnHelper.accessor("name", {
+    header: "Name",
+    cell: ({ row }) => (
+      <div className="flex flex-col">
+        <span className="font-medium">{row.original.name}</span>
+        {row.original.description && (
+          <span className="text-muted-foreground whitespace-normal">{row.original.description}</span>
+        )}
+      </div>
+    ),
+  }),
+  columnHelper.accessor("prefix", {
+    header: "Key",
+    cell: ({ getValue }) => <code className="font-mono text-xs">{getValue()}…</code>,
+  }),
+  columnHelper.accessor("createdAt", {
+    header: "Created",
+    cell: ({ getValue }) => new Date(getValue()).toLocaleDateString(undefined, { dateStyle: "medium" }),
+  }),
+  columnHelper.display({ id: "actions", header: "", cell: ({ row }) => <DeleteKeyButton apiKey={row.original} /> }),
+]);
+
+export function ApiKeysTab() {
+  const me = useQuery(authQueries.me());
+  const keys = useQuery(keyQueries.list());
+  const items = keys.data?.items ?? [];
+  const table = useTable({ features, columns, data: items });
+  if (!me.data) return null;
+
+  const active = me.data.status === "active";
+  const full = items.length >= maxApiKeysPerUser;
+
+  return (
+    <div className="relative min-h-full">
+      <div inert={!active} className="flex flex-col gap-4">
+        <div className="flex items-start justify-between gap-6">
+          <p className="text-muted-foreground">
+            Keys let DTCC Core reach our data services. Each key is shown once, when you create it.
+          </p>
+          <NewKeyDialog disabled={!active || full || keys.isPending} />
+        </div>
+        <DataTable table={table} query={keys} emptyMessage="No API keys yet." />
+        {full && (
+          <p className="text-sm text-muted-foreground">
+            {`You have ${String(maxApiKeysPerUser)} keys, the most an account can have. Delete one to create another.`}
+          </p>
+        )}
+      </div>
+      {!active && (
+        <div className="absolute -inset-4 flex items-center justify-center bg-background/60">
+          <p className="max-w-sm rounded-lg border bg-background p-4 text-center text-sm shadow-sm">
+            {me.data.status === "pending"
+              ? "Your account is waiting for an admin's approval. You can create API keys once it is approved."
+              : "Your account has been disabled."}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DeleteKeyButton({ apiKey }: { apiKey: ApiKey }) {
+  const remove = useMutation(keyMutations.delete());
+
+  return (
+    <ConfirmButton
+      label="Delete"
+      title={`Delete ${apiKey.name}?`}
+      description="Anything using this key stops working at once. This cannot be undone."
+      disabled={remove.isPending}
+      onConfirm={() =>
+        remove.mutate(apiKey.id, {
+          onSuccess: () => toast.success(`${apiKey.name} was deleted.`),
+          onError: (error) => toast.error(error.message),
+        })
+      }
+    />
+  );
+}

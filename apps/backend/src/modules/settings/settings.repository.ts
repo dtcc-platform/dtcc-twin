@@ -27,5 +27,11 @@ export class SettingsRepository {
 }
 
 function toSettings(row: typeof settings.$inferSelect): Settings {
-  return { userId: row.userId, theme: row.theme, notificationsEnabled: row.notificationsEnabled };
+  return {
+    userId: row.userId,
+    theme: row.theme,
+    notificationsEnabled: row.notificationsEnabled,
+    lastProjectId: row.lastProjectId,
+    lastVersionId: row.lastVersionId,
+  };
 }

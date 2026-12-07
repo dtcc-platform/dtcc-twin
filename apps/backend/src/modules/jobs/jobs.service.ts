@@ -1,15 +1,23 @@
+import type { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
-import type { ReadStream } from "node:fs";
 import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import type { CreateJobBody, Job, JobPage, OffsetPaginationQuery } from "@repo/contracts";
+import type { CreateJobBody, Job, JobArtifactMetadata, JobPage, OffsetPaginationQuery } from "@repo/contracts";
 import { EngineClient, type EngineJob } from "../../infra/engine/engine.client.js";
 import { EngineUnavailableError } from "../../infra/engine/engine.errors.js";
-import { PackageStorage } from "../../infra/storage/package-storage.js";
+import { PackageStorage, type ManifestArtifact } from "../../infra/storage/package-storage.js";
 import { UsersService } from "../users/users.service.js";
 import { JobLimit } from "./job-limit.js";
 import { JobsRepository, type JobChanges, type StoredJob } from "./jobs.repository.js";
 
-export type JobPackage = { content: ReadStream; fileName: string };
+export type JobFile = { content: Readable; fileName: string; mediaType: string };
+
+// Not the manifest's media type, which comes from the package: a format not listed here is served as plain bytes.
+const artifactMediaTypes = new Map([
+  ["geojson", "application/geo+json"],
+  ["png", "image/png"],
+  ["tif", "image/tiff"],
+]);
+const octetStream = "application/octet-stream";
 
 @Injectable()
 export class JobsService {
@@ -29,7 +37,7 @@ export class JobsService {
     const slot = await this.limit.take(userId);
     let engineJobId: string;
     try {
-      engineJobId = await this.engine.submitJob(body.dataset, body.parameters);
+      engineJobId = await this.engine.submitJob(body.dataset, body.parameters, body.artifactFormat);
     } catch (error) {
       await this.limit.giveBack(slot);
       throw error;
@@ -50,14 +58,44 @@ export class JobsService {
     return this.refresh(job);
   }
 
-  /** The completed job's package, from storage: the engine deletes its own copy after 30 days. */
-  async package(userId: string, id: string): Promise<JobPackage> {
-    const job = await this.get(userId, id);
-    if (job.state !== "completed") throw new ConflictException(`Job ${id} has not completed`);
+  /** Whether the user has the job, without asking the engine about it as `get` does. */
+  async exists(userId: string, id: string): Promise<boolean> {
+    return (await this.repository.findById(userId, id)) !== undefined;
+  }
 
+  /** The completed job's package, from storage: the engine deletes its own copy after 30 days. */
+  async package(userId: string, id: string): Promise<JobFile> {
+    const job = await this.completed(userId, id);
     const content = await this.storage.open(job.id);
     if (!content) throw new Error(`The package of completed job ${id} is missing from storage`);
-    return { content, fileName: `${job.dataset}-${job.id}.dtccpkg` };
+    return { content, fileName: `${job.dataset}-${job.id}.dtccpkg`, mediaType: "application/zip" };
+  }
+
+  /** The extra file in the completed job's package, such as its GeoJSON, from storage. */
+  async artifact(userId: string, id: string): Promise<JobFile> {
+    const job = await this.completed(userId, id);
+    const artifact = await this.storage.openArtifact(job.id);
+    if (!artifact) throw new NotFoundException(`Job ${id} has no artifact`);
+    const fileName = `${job.dataset}-${job.id}.${artifact.format}`;
+    return { content: artifact.content, fileName, mediaType: artifactMediaTypes.get(artifact.format) ?? octetStream };
+  }
+
+  /** Where the map places the extra file in the completed job's package, and its legend. */
+  async artifactMetadata(userId: string, id: string): Promise<JobArtifactMetadata> {
+    const job = await this.completed(userId, id);
+    const artifact = await this.storage.artifactEntry(job.id);
+    if (!artifact) throw new NotFoundException(`Job ${id} has no artifact`);
+    return {
+      format: artifact.format,
+      boundsWgs84: artifact.placement?.bounds_wgs84 ?? null,
+      legend: legendOf(artifact.rendering),
+    };
+  }
+
+  private async completed(userId: string, id: string): Promise<Job> {
+    const job = await this.get(userId, id);
+    if (job.state !== "completed") throw new ConflictException(`Job ${id} has not completed`);
+    return job;
   }
 
   /** check the job status, will probably change to cron later */
@@ -91,6 +129,13 @@ export class JobsService {
     const completed = await this.repository.complete(job.userId, job.id);
     return completed ?? job;
   }
+}
+
+// An image in its own colors, such as an aerial photo, has no colormap or value range, and so no legend.
+function legendOf(rendering: ManifestArtifact["rendering"]): JobArtifactMetadata["legend"] {
+  if (!rendering?.colormap || !rendering.value_range) return null;
+  const { field, unit, value_range: valueRange, colormap } = rendering;
+  return { field, unit, valueRange, colormap };
 }
 
 function changesFrom(engineJob: EngineJob | null): JobChanges {
