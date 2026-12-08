@@ -15,12 +15,12 @@ export function useOpenLayers(): Layer[] {
   return area ? (layers.data?.items ?? []) : [];
 }
 
-/** The layers the map draws: the shown layers of every shown area of the open version. */
+/** The layers the map draws: the shown layers of every area of the open version, shown or not. */
 export function useShownLayers(): Layer[] {
   const { areas } = useOpenArea();
   // One query per area, each the same one its Layers list uses, so a change there reaches the map.
   return useQueries({
-    queries: areas.filter((area) => area.visible).map((area) => areaLayers(area.id)),
+    queries: areas.map((area) => areaLayers(area.id)),
     combine: (results) => results.flatMap((result) => result.data?.items ?? []).filter((layer) => layer.visible),
   });
 }
