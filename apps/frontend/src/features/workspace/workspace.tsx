@@ -13,6 +13,7 @@ import { DatasetsPanel } from "@/features/datasets/datasets-panel";
 import { DownloadsPanel } from "@/features/jobs/downloads-panel";
 import { ResultLayers } from "@/features/layers/map/result-layers";
 import { MapControls } from "@/features/workspace/map-controls/map-controls";
+import { MapLegend } from "@/features/workspace/map-legend/map-legend";
 import { MapView } from "@/features/workspace/map/map-view";
 import { PanelButtons } from "@/features/workspace/panel-buttons/panel-buttons";
 import { TopBar } from "@/features/workspace/top-bar/top-bar";
@@ -62,7 +63,7 @@ export function Workspace() {
             <ResultLayers />
           </MapView>
           <TopBar />
-          <div className="pointer-events-none absolute top-17 bottom-3 left-3 z-10 flex items-start gap-2 *:pointer-events-auto">
+          <div className="pointer-events-none absolute top-17 bottom-3 left-3 z-10 flex flex-col items-start gap-2 *:pointer-events-auto">
             {panelOpen ? (
               <WorkspacePanel
                 onClose={() => {
@@ -82,6 +83,9 @@ export function Workspace() {
                 <MapIcon className="stroke-[1.5]" />
               </Button>
             )}
+            <div className="mt-auto shrink-0">
+              <MapLegend />
+            </div>
           </div>
           <PanelButtons />
           {right && (

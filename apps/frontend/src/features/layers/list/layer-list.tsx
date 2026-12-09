@@ -1,6 +1,6 @@
 import { nextLayerColor, type Layer } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon, LockOpenIcon } from "lucide-react";
+import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { isActiveJob, jobQueries } from "@/api/jobs";
@@ -86,8 +86,6 @@ function LayerItem({ layer, added, resetColor }: { layer: Layer; added: boolean;
         >
           {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
         </Button>
-        {/* Locking a layer isn't there yet, so the lock only shows. */}
-        <LockOpenIcon aria-hidden className="mx-1.5 size-4 shrink-0 text-neutral-400" />
         <DropdownMenu>
           <DropdownMenuTrigger render={<MoreButton name={layer.name} />} />
           <DropdownMenuContent side="right" align="start" className="w-48">
