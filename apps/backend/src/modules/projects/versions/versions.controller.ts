@@ -43,6 +43,12 @@ export class VersionsController {
     return this.versions.create(user.userId, projectId, body);
   }
 
+  @Post("versions/:id/duplicate")
+  @Serialize(versionSchema)
+  duplicate(@CurrentUser() user: AuthUser, @Param({ schema: idParamsSchema }) { id }: IdParams): Promise<Version> {
+    return this.versions.duplicate(user.userId, id);
+  }
+
   @Patch("versions/:id")
   @Serialize(versionSchema)
   update(
