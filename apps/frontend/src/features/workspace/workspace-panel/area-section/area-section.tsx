@@ -17,6 +17,7 @@ import { workspaceMapId } from "@/features/workspace/map/map-view";
 import { useOpenArea } from "@/features/workspace/use-open-area";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
 import { formatDay } from "@/lib/format-day";
+import { scrollIntoView } from "@/lib/scroll-into-view";
 import { cn } from "@/lib/utils";
 import { AreaMenu } from "./area-menu/area-menu";
 import { CoordinatesForm } from "./coordinates-form/coordinates-form";
@@ -119,6 +120,7 @@ function AreaRow({ area, open }: { area: Area; open: boolean }) {
 
   return (
     <li
+      ref={open ? scrollIntoView : undefined}
       data-open={open || undefined}
       className="group flex items-center rounded-md pr-1 hover:bg-muted data-open:bg-primary/10"
     >

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { versionMutations } from "@/api/versions";
 import { VersionMenu } from "./version-menu/version-menu";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { scrollIntoView } from "@/lib/scroll-into-view";
 import { useOpenVersion, projectVersions } from "@/features/workspace/use-open-version";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
 
@@ -45,6 +46,7 @@ export function VersionsSection({ projectId }: { projectId: string | null }) {
           {versions.data.items.map((version) => (
             <li
               key={version.id}
+              ref={version.id === openId ? scrollIntoView : undefined}
               data-open={version.id === openId || undefined}
               className="group flex items-center rounded-md border border-transparent pr-1 hover:bg-muted data-open:border-primary/70 data-open:bg-primary/10"
             >

@@ -15,18 +15,23 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
+import { scrollIntoView } from "@/lib/scroll-into-view";
 import { ColorPicker } from "./color-picker/color-picker.tsx";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerProblem } from "./layer-status.ts";
 
 /** An area's layers, in the order they were added, each spinning until its job is done. */
 export function LayerList({ layers }: { layers: Layer[] }) {
+  // Layers that arrive after the first render were just added, and scroll into view.
+  const [firstIds] = useState(() => new Set(layers.map((layer) => layer.id)));
+
   return (
     <ul className="flex flex-col gap-1">
       {layers.map((layer) => (
         <LayerItem
           key={layer.id}
           layer={layer}
+          added={!firstIds.has(layer.id)}
           // The color the backend gives a new layer beside the area's others.
           resetColor={nextLayerColor(layers.filter((other) => other.id !== layer.id).map((other) => other.color))}
         />
@@ -35,7 +40,7 @@ export function LayerList({ layers }: { layers: Layer[] }) {
   );
 }
 
-function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) {
+function LayerItem({ layer, added, resetColor }: { layer: Layer; added: boolean; resetColor: string }) {
   const [expanded, setExpanded] = useState(false);
   const job = useQuery(jobQueries.detail(layer.jobId));
   const update = useMutation(layerMutations.update());
@@ -45,6 +50,7 @@ function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) 
 
   return (
     <li
+      ref={added ? scrollIntoView : undefined}
       className="rounded-lg hover:bg-muted data-expanded:bg-neutral-200 dark:data-expanded:bg-muted"
       data-expanded={expanded || undefined}
     >
