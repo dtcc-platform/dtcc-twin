@@ -6,9 +6,10 @@ import type { ReactNode } from "react";
 import { useMap } from "react-map-gl/maplibre";
 import { toast } from "sonner";
 import { areaMutations } from "@/api/areas";
+import { savedAreaMutations } from "@/api/saved-areas";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { areaSquareMetres, formatSquareMetres, maxSquareMetres } from "@/features/area/area";
+import { areaSquareMetres, formatSquareMetres, maxSquareMetres, sameArea } from "@/features/area/area";
 import { useAreaStore } from "@/features/area/area-store";
 import { savedAreaChoices } from "@/features/area/saved-area-choices";
 import { fitBox } from "@/features/workspace/map/fit-box";
@@ -16,6 +17,7 @@ import { workspaceMapId } from "@/features/workspace/map/map-view";
 import { useOpenArea } from "@/features/workspace/use-open-area";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
 import { formatDay } from "@/lib/format-day";
+import { cn } from "@/lib/utils";
 import { AreaMenu } from "./area-menu/area-menu";
 import { CoordinatesForm } from "./coordinates-form/coordinates-form";
 import { SavedAreasCard } from "./saved-areas-card/saved-areas-card";
@@ -141,10 +143,7 @@ function AreaRow({ area, open }: { area: Area; open: boolean }) {
           </span>
         </span>
       </button>
-      {/* REVIEW: no action yet; what the design's bookmark does is still to be settled. */}
-      <Button variant="ghost" size="icon-sm" aria-label={`Bookmark ${area.name}`}>
-        <BookmarkIcon className="fill-primary text-primary" />
-      </Button>
+      <SaveButton area={area} />
       <Button
         variant="ghost"
         size="icon-sm"
@@ -162,5 +161,36 @@ function AreaRow({ area, open }: { area: Area; open: boolean }) {
       </Button>
       <AreaMenu area={area} />
     </li>
+  );
+}
+
+/** Keeps the area's box in the user's saved areas, or takes every saved area with that box out. */
+function SaveButton({ area }: { area: Area }) {
+  const savedAreas = useQuery(savedAreaChoices());
+  const save = useMutation(savedAreaMutations.create());
+  const remove = useMutation(savedAreaMutations.delete());
+  const saved = savedAreas.data?.items.filter((savedArea) => sameArea(savedArea.area, area.box)) ?? [];
+  const failed = (error: unknown) => {
+    toast.error("Couldn't change the saved areas", { description: error instanceof Error ? error.message : undefined });
+  };
+
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      className="text-neutral-600 dark:text-muted-foreground"
+      aria-label={`Save ${area.name}`}
+      aria-pressed={saved.length > 0}
+      disabled={!savedAreas.data || save.isPending || remove.isPending}
+      onClick={() => {
+        if (saved.length === 0) {
+          save.mutate({ name: area.name, area: area.box }, { onError: failed });
+        } else {
+          Promise.all(saved.map((savedArea) => remove.mutateAsync(savedArea.id))).catch(failed);
+        }
+      }}
+    >
+      <BookmarkIcon className={cn(saved.length > 0 && "fill-primary text-primary")} />
+    </Button>
   );
 }
