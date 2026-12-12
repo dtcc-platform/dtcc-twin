@@ -53,7 +53,8 @@ test/                     e2e specs and their helpers
 A case study is a project that admins prepare for everyone to open. It lives in the same tables as any project, so its versions, areas and layers work as they do everywhere else.
 
 - **No owner:** `projects.kind` is `case_study` and `user_id` is null; a check constraint allows no other combination. Deleting the admin who made a case study leaves it in place, but for now not its layers: they go with that admin's jobs.
-- **Its tag, description, date and publishing** are a row in `case_studies`, keyed by the project. The date is the day the study was done, which an admin sets. A case study starts as a draft (`published_at` null).
+- **Its tag, description, date and publishing** are a row in `case_studies`, keyed by the project. The date is the day the study was done, which an admin sets. There is no row until one of them is first written: until then the case study is a draft with none of them, as with `settings`.
+- **Two modules:** `projects` creates, lists and renames a case study's project through `ProjectsService`; `case-studies` reads and writes only `case_studies`, and puts the two together by id. So creating a case study with a tag, or changing its name and tag in one request, is two saves. If the second fails, the first stays: a new case study is then a draft with only its name.
 - **Editing:** the project, version, area and layer routes reach the caller's own projects and, for an admin, every case study. A user gets 404 for a case study there, and nobody reaches another user's project. Listing and creating projects stay the caller's own, and a case study is never anyone's last-opened project in `/settings`.
 - **Admin routes** (`/admin/case-studies`): list them all, create one (with an empty "Version 1"), change its name, tag, description and date with `PATCH /:id`, and publish or unpublish with `PUT /:id/published`. Deleting is `DELETE /projects/:id`.
 

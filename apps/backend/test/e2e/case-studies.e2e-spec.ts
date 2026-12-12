@@ -142,14 +142,38 @@ describe("Case studies for admins (e2e)", () => {
   });
 
   describe("GET /api/admin/case-studies", () => {
-    it("lists every case study, drafts included, by the study's date, newest first, and those without one last", async () => {
+    it("lists every case study, drafts included, by the study's date, newest first, then the undated, newest made first", async () => {
       // Made in another order than either the dates or the list, so only the dates explain the list.
       await create({ name: "May", studyDate: "2026-05-20" });
       await create({ name: "Undated" });
       const march = await create({ name: "March", studyDate: "2026-03-01" });
+      await create({ name: "Undated, made later" });
+      // A minute apart, so "made later" holds even within the same millisecond.
+      await query("update projects set created_at = created_at - interval '1 minute' where name = 'Undated'");
       await admin.put(`/api/admin/case-studies/${march.id}/published`).send({ published: true }).expect(200);
 
-      expect((await list()).map((caseStudy) => caseStudy.name)).toEqual(["May", "March", "Undated"]);
+      expect((await list()).map((caseStudy) => caseStudy.name)).toEqual([
+        "May",
+        "March",
+        "Undated, made later",
+        "Undated",
+      ]);
+    });
+
+    it("shows a case study with no row of its own yet as a draft with nothing filled in", async () => {
+      const [project] = await query<{ id: string }>(
+        "insert into projects (name, kind) values ('Lindholmen', 'case_study') returning id",
+      );
+      if (!project) throw new Error("INSERT … RETURNING returned no row");
+
+      const empty = { id: project.id, name: "Lindholmen", tag: null, description: null, studyDate: null };
+      expect(await list()).toEqual([{ ...empty, publishedAt: null }]);
+      const response = await admin
+        .put(`/api/admin/case-studies/${project.id}/published`)
+        .send({ published: true })
+        .expect(200);
+      expect(caseStudySchema.parse(response.body)).toMatchObject(empty);
+      expect(caseStudySchema.parse(response.body).publishedAt).not.toBeNull();
     });
 
     it("leaves out personal projects", async () => {
@@ -204,10 +228,27 @@ describe("Case studies for admins (e2e)", () => {
       expect(errorResponseSchema.parse(response.body).error.errors?.map((issue) => issue.path)).toEqual(["name"]);
     });
 
+    it("answers NOT_FOUND to an admin for their own personal project too, and leaves it", async () => {
+      const owner = await app
+        .get(UsersService)
+        .create({ email: "root@example.com", name: "Root", password: "correct horse" });
+      const root = request.agent(app.getHttpServer()).set(await authHeader("admin", { userId: owner.id }));
+      const mine = projectSchema.parse((await root.post("/api/projects").send({ name: "Mine" }).expect(201)).body);
+
+      await root.patch(`/api/admin/case-studies/${mine.id}`).send({ name: "Taken", tag: "Stray" }).expect(404);
+
+      expect(await query("select name from projects")).toEqual([{ name: "Mine" }]);
+      expect(await query("select tag from case_studies")).toEqual([]);
+    });
+
     it("answers NOT_FOUND for a personal project, as for one that does not exist, and leaves it", async () => {
       const personal = await personalProjectId();
 
-      const other = await admin.patch(`/api/admin/case-studies/${personal}`).send({ name: "Taken" }).expect(404);
+      const other = await admin
+        .patch(`/api/admin/case-studies/${personal}`)
+        .send({ name: "Taken", tag: "Taken" })
+        .expect(404);
+      await admin.patch(`/api/admin/case-studies/${personal}`).send({ tag: "Taken" }).expect(404);
       const missing = await admin.patch(`/api/admin/case-studies/${missingId}`).send({ name: "None" }).expect(404);
 
       expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
@@ -263,7 +304,7 @@ describe("Case studies for admins (e2e)", () => {
   });
 
   it("is deleted through its project, its own row included", async () => {
-    const { id } = await create();
+    const { id } = await create({ name: "Lindholmen", tag: "Air Quality" });
 
     await admin.delete(`/api/projects/${id}`).expect(204);
 

@@ -45,6 +45,41 @@ export class ProjectsRepository {
     return this.db.transaction(async (tx) => toProject(await insertProject(tx, { userId, name }, firstVersionName)));
   }
 
+  // The four below are a case study's project, which no user owns: they check no caller.
+
+  async insertCaseStudy(name: string, firstVersionName: string): Promise<Project> {
+    return this.db.transaction(async (tx) =>
+      toProject(await insertProject(tx, { kind: "case_study", name }, firstVersionName)),
+    );
+  }
+
+  /** Newest made first. */
+  async findCaseStudies(): Promise<Project[]> {
+    const rows = await this.db
+      .select()
+      .from(projects)
+      .where(isCaseStudy)
+      .orderBy(desc(projects.createdAt), desc(projects.id));
+    return rows.map(toProject);
+  }
+
+  async findCaseStudyById(id: string): Promise<Project | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(projects)
+      .where(and(eq(projects.id, id), isCaseStudy));
+    return row && toProject(row);
+  }
+
+  async renameCaseStudy(id: string, name: string): Promise<Project | undefined> {
+    const [row] = await this.db
+      .update(projects)
+      .set({ name })
+      .where(and(eq(projects.id, id), isCaseStudy))
+      .returning();
+    return row && toProject(row);
+  }
+
   async update(caller: Caller, id: string, changes: UpdateProjectBody): Promise<Project | undefined> {
     if (Object.keys(changes).length === 0) return this.findById(caller, id);
     const [row] = await this.db
@@ -64,8 +99,9 @@ export class ProjectsRepository {
   }
 }
 
-/** A new project with its first version. For a transaction that inserts more with it, such as a case study's own row. */
-export async function insertProject(
+const isCaseStudy = eq(projects.kind, "case_study");
+
+async function insertProject(
   tx: Transaction,
   values: typeof projects.$inferInsert,
   firstVersionName: string,
@@ -79,7 +115,7 @@ export async function insertProject(
 /** The caller's own projects and, for an admin, every case study, which has no owner. */
 export function projectReachableBy({ userId, role }: Caller): SQL {
   const own = eq(projects.userId, userId);
-  return role === "admin" ? sql`(${own} or ${eq(projects.kind, "case_study")})` : own;
+  return role === "admin" ? sql`(${own} or ${isCaseStudy})` : own;
 }
 
 /** Marks the project as edited now, for a change to anything in it. False when the caller doesn't reach it. */

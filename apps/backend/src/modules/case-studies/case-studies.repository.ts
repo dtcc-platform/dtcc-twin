@@ -1,87 +1,62 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
-import type { CaseStudy, CreateCaseStudyBody, UpdateCaseStudyBody } from "@repo/contracts";
-import { and, desc, eq, sql } from "drizzle-orm";
-import type { Database, Transaction } from "../../infra/database/database.js";
-import { insertProject } from "../projects/projects.repository.js";
-import { projects } from "../projects/projects.table.js";
+import type { CaseStudy, UpdateCaseStudyBody } from "@repo/contracts";
+import { eq, sql } from "drizzle-orm";
+import type { Database } from "../../infra/database/database.js";
 import { caseStudies } from "./case-studies.table.js";
 
+/** What a case study has beyond its project. */
+export type CaseStudyDetails = Omit<CaseStudy, "id" | "name">;
+
+type DetailChanges = Omit<UpdateCaseStudyBody, "name">;
+
+// Only this module's own table: a case study's project comes from ProjectsService.
 @Injectable()
 export class CaseStudiesRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  /** By the study's date, newest first; those without one last, newest made first. */
-  async findAll(): Promise<CaseStudy[]> {
-    const rows = await selectCaseStudies(this.db).orderBy(
-      sql`${caseStudies.studyDate} desc nulls last`,
-      desc(projects.createdAt),
-      desc(projects.id),
-    );
-    return rows.map(toCaseStudy);
+  /** Every row, keyed by its project's id. */
+  async findAll(): Promise<Map<string, CaseStudyDetails>> {
+    const rows = await this.db.select().from(caseStudies);
+    return new Map(rows.map((row) => [row.projectId, toDetails(row)]));
   }
 
-  /** A draft: its project, which no user owns, the project's first version, and its own row, together or not at all. */
-  async insert({ name, ...details }: CreateCaseStudyBody, firstVersionName: string): Promise<CaseStudy> {
-    return this.db.transaction(async (tx) => {
-      const project = await insertProject(tx, { kind: "case_study", name }, firstVersionName);
-      await tx.insert(caseStudies).values({ projectId: project.id, ...details });
-      const caseStudy = await findById(tx, project.id);
-      if (!caseStudy) throw new Error("The case study just inserted is missing");
-      return caseStudy;
-    });
+  async findByProjectId(projectId: string): Promise<CaseStudyDetails | undefined> {
+    const [row] = await this.db.select().from(caseStudies).where(eq(caseStudies.projectId, projectId));
+    return row && toDetails(row);
   }
 
-  async update(id: string, { name, ...details }: UpdateCaseStudyBody): Promise<CaseStudy | undefined> {
-    return this.db.transaction(async (tx) => {
-      if (!(await findById(tx, id))) return undefined;
-      if (name !== undefined)
-        await tx
-          .update(projects)
-          .set({ name })
-          .where(and(eq(projects.id, id), isCaseStudy));
-      if (Object.keys(details).length > 0) {
-        await tx.update(caseStudies).set(details).where(eq(caseStudies.projectId, id));
-      }
-      return findById(tx, id);
-    });
+  /** Needs at least one change: an empty SET is an error. */
+  async upsert(projectId: string, changes: DetailChanges): Promise<CaseStudyDetails> {
+    const [row] = await this.db
+      .insert(caseStudies)
+      .values({ projectId, ...changes })
+      .onConflictDoUpdate({ target: caseStudies.projectId, set: changes })
+      .returning();
+    if (!row) throw new Error("INSERT … RETURNING returned no row");
+    return toDetails(row);
   }
 
   /** Publishing keeps the time of a case study already published. */
-  async setPublished(id: string, published: boolean): Promise<CaseStudy | undefined> {
-    return this.db.transaction(async (tx) => {
-      if (!(await findById(tx, id))) return undefined;
-      const publishedAt = published ? sql`coalesce(${caseStudies.publishedAt}, now())` : null;
-      await tx.update(caseStudies).set({ publishedAt }).where(eq(caseStudies.projectId, id));
-      return findById(tx, id);
-    });
+  async setPublished(projectId: string, published: boolean): Promise<CaseStudyDetails> {
+    const [row] = await this.db
+      .insert(caseStudies)
+      .values({ projectId, publishedAt: published ? sql`now()` : null })
+      .onConflictDoUpdate({
+        target: caseStudies.projectId,
+        set: { publishedAt: published ? sql`coalesce(${caseStudies.publishedAt}, now())` : null },
+      })
+      .returning();
+    if (!row) throw new Error("INSERT … RETURNING returned no row");
+    return toDetails(row);
   }
 }
 
-const isCaseStudy = eq(projects.kind, "case_study");
-
-// Joined on the kind too: nothing in the database stops a `case_studies` row on a personal project.
-function selectCaseStudies(db: Database | Transaction) {
-  return db
-    .select({
-      id: projects.id,
-      name: projects.name,
-      tag: caseStudies.tag,
-      description: caseStudies.description,
-      studyDate: caseStudies.studyDate,
-      publishedAt: caseStudies.publishedAt,
-    })
-    .from(caseStudies)
-    .innerJoin(projects, and(eq(projects.id, caseStudies.projectId), isCaseStudy));
-}
-
-async function findById(db: Database | Transaction, id: string): Promise<CaseStudy | undefined> {
-  const [row] = await selectCaseStudies(db).where(eq(projects.id, id));
-  return row && toCaseStudy(row);
-}
-
-type CaseStudyRow = Awaited<ReturnType<typeof selectCaseStudies>>[number];
-
-function toCaseStudy(row: CaseStudyRow): CaseStudy {
-  return { ...row, publishedAt: row.publishedAt?.toISOString() ?? null };
+function toDetails(row: typeof caseStudies.$inferSelect): CaseStudyDetails {
+  return {
+    tag: row.tag,
+    description: row.description,
+    studyDate: row.studyDate,
+    publishedAt: row.publishedAt?.toISOString() ?? null,
+  };
 }
