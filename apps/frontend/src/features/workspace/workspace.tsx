@@ -22,6 +22,7 @@ import { WorkspacePanel } from "@/features/workspace/workspace-panel/workspace-p
 import { cn } from "@/lib/utils";
 import { AllProjectsDialog } from "./all-projects-dialog/all-projects-dialog";
 import { ViewerChangesStoreContext, createViewerChangesStore } from "./viewer-changes-store";
+import { WelcomeDialog } from "./welcome-dialog/welcome-dialog";
 import { WorkspaceStoreContext, createWorkspaceStore } from "./workspace-store";
 
 const workspaceRoute = getRouteApi("/");
@@ -108,6 +109,7 @@ export function Workspace() {
             {drawing && <ConfirmBar />}
             <MapControls />
             <AllProjectsDialog />
+            <WelcomeDialog />
           </AreaStoreContext>
         </ViewerChangesStoreContext>
       </WorkspaceStoreContext>
