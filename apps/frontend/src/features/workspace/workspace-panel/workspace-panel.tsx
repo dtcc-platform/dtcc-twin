@@ -24,7 +24,7 @@ export function WorkspacePanel({ onClose }: { onClose: () => void }) {
           <NoProjects />
         ) : (
           <>
-            <VersionsSection projectId={open.status === "open" ? open.project.id : null} />
+            <VersionsSection />
             <AreaSection />
             <LayersSection />
           </>

@@ -14,6 +14,7 @@ import { savedAreaChoices } from "@/features/area/saved-area-choices";
 import { fitBox } from "@/features/workspace/map/fit-box";
 import { workspaceMapId } from "@/features/workspace/map/map-view";
 import { useOpenArea } from "@/features/workspace/use-open-area";
+import { useAccess } from "@/features/workspace/use-open-project";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
 import { formatDay } from "@/lib/format-day";
 import { AreaMenu } from "./area-menu/area-menu";
@@ -23,13 +24,14 @@ import { SavedAreasCard } from "./saved-areas-card/saved-areas-card";
 /** The open version's areas; choosing one opens it and moves the map to it, and + adds a new one. */
 export function AreaSection() {
   const { versionId, areas, area: open } = useOpenArea();
+  const { canEdit } = useAccess();
   const drawing = useAreaStore((state) => state.drawing);
   const { startDrawing, startEnteringCoordinates, startChoosingSavedArea } = useAreaStore((state) => state.actions);
-  const savedAreas = useQuery({ ...savedAreaChoices(), enabled: versionId !== null });
+  const savedAreas = useQuery({ ...savedAreaChoices(), enabled: canEdit && versionId !== null });
   const list = areas.length > 0 && (
     <ul className="flex max-h-39 flex-col gap-1 overflow-y-auto">
       {areas.map((area) => (
-        <AreaRow key={area.id} area={area} open={area.id === open?.id} />
+        <AreaRow key={area.id} area={area} open={area.id === open?.id} canEdit={canEdit} />
       ))}
     </ul>
   );
@@ -38,9 +40,10 @@ export function AreaSection() {
     <PanelSection
       title="Areas"
       count={areas.length}
-      addLabel="Add an area"
+      addLabel={canEdit ? "Add an area" : undefined}
       addActive={drawing !== null}
       addMenu={
+        canEdit &&
         versionId !== null && (
           <>
             <AddItem icon={<SquareDashedMousePointerIcon />} title="Draw an area" onClick={startDrawing}>
@@ -70,7 +73,7 @@ export function AreaSection() {
         </div>
       ) : (
         list ||
-        (versionId !== null && (
+        (canEdit && versionId !== null && (
           <p className="px-7 pb-1 text-xs text-muted-foreground">No area yet. Click + to add one.</p>
         ))
       )}
@@ -110,7 +113,7 @@ function AddItem({ icon, title, children, disabled, onClick }: AddItemProps) {
   );
 }
 
-function AreaRow({ area, open }: { area: Area; open: boolean }) {
+function AreaRow({ area, open, canEdit }: { area: Area; open: boolean; canEdit: boolean }) {
   const navigate = useNavigate();
   const map = useMap()[workspaceMapId];
   const update = useMutation(areaMutations.update());
@@ -142,25 +145,29 @@ function AreaRow({ area, open }: { area: Area; open: boolean }) {
         </span>
       </button>
       {/* REVIEW: no action yet; what the design's bookmark does is still to be settled. */}
-      <Button variant="ghost" size="icon-sm" aria-label={`Bookmark ${area.name}`}>
-        <BookmarkIcon className="fill-primary text-primary" />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="text-neutral-600 dark:text-muted-foreground"
-        aria-label={area.visible ? `Hide ${area.name}` : `Show ${area.name}`}
-        disabled={update.isPending}
-        onClick={() => {
-          update.mutate(
-            { id: area.id, body: { visible: !area.visible } },
-            { onError: (error) => toast.error("Couldn't change the area", { description: error.message }) },
-          );
-        }}
-      >
-        {area.visible ? <EyeIcon /> : <EyeOffIcon />}
-      </Button>
-      <AreaMenu area={area} />
+      {canEdit && (
+        <Button variant="ghost" size="icon-sm" aria-label={`Bookmark ${area.name}`}>
+          <BookmarkIcon className="fill-primary text-primary" />
+        </Button>
+      )}
+      {canEdit && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-neutral-600 dark:text-muted-foreground"
+          aria-label={area.visible ? `Hide ${area.name}` : `Show ${area.name}`}
+          disabled={update.isPending}
+          onClick={() => {
+            update.mutate(
+              { id: area.id, body: { visible: !area.visible } },
+              { onError: (error) => toast.error("Couldn't change the area", { description: error.message }) },
+            );
+          }}
+        >
+          {area.visible ? <EyeIcon /> : <EyeOffIcon />}
+        </Button>
+      )}
+      {canEdit && <AreaMenu area={area} />}
     </li>
   );
 }

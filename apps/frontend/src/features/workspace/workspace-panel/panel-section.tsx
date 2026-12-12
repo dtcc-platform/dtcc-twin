@@ -13,7 +13,8 @@ const besidePanel = 18;
 type PanelSectionProps = {
   title: string;
   count?: number;
-  addLabel: string;
+  /** Leaving it out leaves out the add button, for a reader who can't add. */
+  addLabel?: string;
   /** Leaving it and `addMenu` out disables the add button. */
   onAdd?: () => void;
   /** The items of a menu the add button opens, in place of `onAdd`. */
@@ -47,7 +48,7 @@ export function PanelSection({
       onClick={onAdd}
     />
   );
-  const add = (
+  const add = addLabel !== undefined && (
     <Tooltip>
       <TooltipTrigger render={addMenu ? <DropdownMenuTrigger render={addButton} /> : addButton}>
         <PlusIcon />

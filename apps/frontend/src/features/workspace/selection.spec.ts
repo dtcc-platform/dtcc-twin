@@ -1,6 +1,6 @@
-import type { Area, Project, Version } from "@repo/contracts";
+import type { Area, CaseStudy, Project, Version } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { pickArea, pickProject, pickVersion } from "./selection.ts";
+import { pickArea, pickOpenProject, pickProject, pickVersion } from "./selection.ts";
 
 function project(id: string, name: string): Project {
   return { id, name, createdAt: "2026-11-22T10:00:00.000Z", updatedAt: "2026-11-22T10:00:00.000Z" };
@@ -91,5 +91,35 @@ describe("pickArea", () => {
 
   it("picks none in a version without areas", () => {
     expect(pickArea([], harbour.id)).toBeUndefined();
+  });
+});
+
+describe("pickOpenProject", () => {
+  const study: CaseStudy = {
+    id: "s1",
+    name: "Lindholmen air quality",
+    tag: null,
+    description: null,
+    studyDate: null,
+    publishedAt: "2026-11-22T10:00:00.000Z",
+  };
+
+  it("opens the user's own project the address names", () => {
+    expect(pickOpenProject(projects, [study], linked.id, last.id)).toEqual({ kind: "personal", project: linked });
+  });
+
+  it("opens the case study the address names, for a user with projects of their own too", () => {
+    expect(pickOpenProject(projects, [study], study.id, last.id)).toEqual({ kind: "case-study", project: study });
+  });
+
+  it("opens the case study the address names for nobody logged in, who has no projects", () => {
+    expect(pickOpenProject([], [study], study.id, null)).toEqual({ kind: "case-study", project: study });
+  });
+
+  it("falls back to the user's own projects, never to a case study", () => {
+    expect(pickOpenProject(projects, [study], "gone", last.id)).toEqual({ kind: "personal", project: last });
+    expect(pickOpenProject(projects, [study], undefined, null)).toEqual({ kind: "personal", project: latest });
+    expect(pickOpenProject([], [study], undefined, null)).toBeUndefined();
+    expect(pickOpenProject([], [study], "gone", null)).toBeUndefined();
   });
 });

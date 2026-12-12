@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
+import { useAccess } from "@/features/workspace/use-open-project";
 import { ColorPicker } from "./color-picker/color-picker.tsx";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerProblem } from "./layer-status.ts";
@@ -37,7 +38,8 @@ export function LayerList({ layers }: { layers: Layer[] }) {
 
 function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) {
   const [expanded, setExpanded] = useState(false);
-  const job = useQuery(jobQueries.detail(layer.jobId));
+  const { scope, canEdit } = useAccess();
+  const job = useQuery(jobQueries.detail(layer.jobId, scope));
   const update = useMutation(layerMutations.update());
   const remove = useMutation(layerMutations.delete());
   const problem = job.isError ? job.error.message : layerProblem(job.data);
@@ -68,41 +70,47 @@ function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) 
           </span>
           {waiting && <Spinner className="mr-1 size-3.5 text-muted-foreground" />}
         </button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="text-neutral-600 dark:text-muted-foreground"
-          aria-label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
-          disabled={update.isPending}
-          onClick={() => {
-            update.mutate({ id: layer.id, body: { visible: !layer.visible } }, { onError: changeFailed });
-          }}
-        >
-          {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
-        </Button>
-        {/* Locking a layer isn't there yet, so the lock only shows. */}
-        <LockOpenIcon aria-hidden className="mx-1.5 size-4 shrink-0 text-neutral-400" />
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<MoreButton name={layer.name} />} />
-          <DropdownMenuContent side="right" align="start" className="w-48">
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={remove.isPending}
+        {canEdit && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-neutral-600 dark:text-muted-foreground"
+              aria-label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
+              disabled={update.isPending}
               onClick={() => {
-                remove.mutate(layer.id, { onError: changeFailed });
+                update.mutate({ id: layer.id, body: { visible: !layer.visible } }, { onError: changeFailed });
               }}
             >
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+              {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
+            </Button>
+            {/* Locking a layer isn't there yet, so the lock only shows. */}
+            <LockOpenIcon aria-hidden className="mx-1.5 size-4 shrink-0 text-neutral-400" />
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<MoreButton name={layer.name} />} />
+              <DropdownMenuContent side="right" align="start" className="w-48">
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    remove.mutate(layer.id, { onError: changeFailed });
+                  }}
+                >
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
       </div>
       {expanded && (
         <div className="flex flex-col gap-2 px-3 pb-3">
-          <div className="flex items-center gap-2.5">
-            <LayerColor layer={layer} resetColor={resetColor} />
-            <OpacitySlider layer={layer} />
-          </div>
+          {canEdit && (
+            <div className="flex items-center gap-2.5">
+              <LayerColor layer={layer} resetColor={resetColor} />
+              <OpacitySlider layer={layer} />
+            </div>
+          )}
           {job.data?.state === "completed" && job.data.artifactFormat === "png" && <ImageLegend jobId={layer.jobId} />}
         </div>
       )}

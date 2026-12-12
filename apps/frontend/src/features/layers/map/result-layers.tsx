@@ -1,7 +1,9 @@
 import type { Layer as AreaLayer } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { Layer, Source } from "react-map-gl/maplibre";
+import type { Scope } from "@/api/client/scope";
 import { jobFileUrl, jobQueries } from "@/api/jobs";
+import { useAccess } from "@/features/workspace/use-open-project";
 import { useShownLayers } from "../use-open-layers.ts";
 
 /** The open version's shown layers, on the map. */
@@ -11,16 +13,17 @@ export function ResultLayers() {
 
 /** One layer's result, once its job has completed with a file the map draws. */
 function JobResult({ layer }: { layer: AreaLayer }) {
-  const job = useQuery(jobQueries.detail(layer.jobId));
+  const { scope } = useAccess();
+  const job = useQuery(jobQueries.detail(layer.jobId, scope));
   if (job.data?.state !== "completed") return null;
-  if (job.data.artifactFormat === "geojson") return <GeoJsonResult layer={layer} />;
-  if (job.data.artifactFormat === "png") return <ImageResult layer={layer} />;
+  if (job.data.artifactFormat === "geojson") return <GeoJsonResult layer={layer} scope={scope} />;
+  if (job.data.artifactFormat === "png") return <ImageResult layer={layer} scope={scope} />;
   return null;
 }
 
 /** The image stretched between its corners, which the artifact's metadata gives in longitude and latitude. */
-function ImageResult({ layer }: { layer: AreaLayer }) {
-  const metadata = useQuery(jobQueries.artifactMetadata(layer.jobId));
+function ImageResult({ layer, scope }: { layer: AreaLayer; scope: Scope }) {
+  const metadata = useQuery(jobQueries.artifactMetadata(layer.jobId, scope));
   if (!metadata.data?.boundsWgs84) return null;
 
   const [west, south, east, north] = metadata.data.boundsWgs84;
@@ -29,7 +32,7 @@ function ImageResult({ layer }: { layer: AreaLayer }) {
     <Source
       id={id}
       type="image"
-      url={jobFileUrl(layer.jobId, "artifact")}
+      url={jobFileUrl(layer.jobId, "artifact", scope)}
       coordinates={[
         [west, north],
         [east, north],
@@ -43,8 +46,8 @@ function ImageResult({ layer }: { layer: AreaLayer }) {
 }
 
 /** Areas filled, lines and area outlines drawn, and points as dots, all in the layer's color and opacity. */
-function GeoJsonResult({ layer }: { layer: AreaLayer }) {
-  const geojson = useQuery(jobQueries.geojson(layer.jobId));
+function GeoJsonResult({ layer, scope }: { layer: AreaLayer; scope: Scope }) {
+  const geojson = useQuery(jobQueries.geojson(layer.jobId, scope));
   if (!geojson.data) return null;
 
   const id = `layer-${layer.id}`;

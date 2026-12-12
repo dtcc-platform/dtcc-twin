@@ -14,6 +14,7 @@ import { swerefBounds } from "@/features/area/area";
 import { usePendingDownloadsStore } from "@/features/jobs/pending-downloads-store";
 import { layerMutations } from "@/api/layers";
 import { useOpenArea } from "@/features/workspace/use-open-area";
+import { useAccess } from "@/features/workspace/use-open-project";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { drawsOnMap } from "@/lib/artifact-formats";
 import { DatasetFieldControl } from "./dataset-field-control.tsx";
@@ -48,7 +49,8 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
   const { setRight } = useWorkspaceStore((state) => state.actions);
   const createLayer = useMutation(layerMutations.create());
   const { add: addDownload } = usePendingDownloadsStore((state) => state.actions);
-  const runnable = area !== null && me.data?.status === "active" && !create.isPending;
+  const { canEdit } = useAccess();
+  const runnable = canEdit && area !== null && me.data?.status === "active" && !create.isPending;
 
   // The job is submitted by now, so a layer that can't be added can be tried again: nothing else attaches it.
   function addLayer(areaId: string, jobId: string) {
