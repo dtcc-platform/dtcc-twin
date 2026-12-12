@@ -64,7 +64,7 @@ export class ProjectsRepository {
   }
 }
 
-/** A new project with its first version. For a transaction that inserts more with it, such as a case study's card. */
+/** A new project with its first version. For a transaction that inserts more with it, such as a case study's own row. */
 export async function insertProject(
   tx: Transaction,
   values: typeof projects.$inferInsert,

@@ -17,7 +17,7 @@ export type CaseStudy = z.infer<typeof caseStudySchema>;
 export const caseStudyListSchema = z.object({ items: z.array(caseStudySchema) });
 export type CaseStudyList = z.infer<typeof caseStudyListSchema>;
 
-// The card's fields: null empties one.
+// Null empties one of these.
 const tagSchema = z.string().trim().min(1).max(30).nullable();
 const descriptionSchema = z.string().trim().min(1).max(500).nullable();
 const studyDateSchema = z.iso.date().nullable();

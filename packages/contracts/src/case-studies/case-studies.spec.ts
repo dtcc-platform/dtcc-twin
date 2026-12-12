@@ -20,18 +20,18 @@ describe("caseStudySchema", () => {
     expect(caseStudySchema.parse({ ...caseStudy, kind: "case_study" })).toEqual(caseStudy);
   });
 
-  it("takes a draft with an empty card", () => {
+  it("takes a draft with no tag, description or date", () => {
     const draft = { ...caseStudy, tag: null, description: null, studyDate: null, publishedAt: null };
     expect(caseStudySchema.parse(draft)).toEqual(draft);
   });
 });
 
 describe("createCaseStudyBodySchema", () => {
-  it("takes a trimmed name alone, leaving the card for later", () => {
+  it("takes a trimmed name alone, leaving the rest for later", () => {
     expect(createCaseStudyBodySchema.parse({ name: "  Lindholmen  " })).toEqual({ name: "Lindholmen" });
   });
 
-  it("takes the card's fields, trimmed", () => {
+  it("takes the tag, description and date, trimmed", () => {
     expect(
       createCaseStudyBodySchema.parse({
         name: "Lindholmen",
@@ -57,7 +57,7 @@ describe("createCaseStudyBodySchema", () => {
 });
 
 describe("updateCaseStudyBodySchema", () => {
-  it("takes any subset of fields, and null to empty one of the card's", () => {
+  it("takes any subset of fields, and null to empty the tag, description or date", () => {
     expect(updateCaseStudyBodySchema.parse({})).toEqual({});
     expect(updateCaseStudyBodySchema.parse({ name: "  Lindholmen  " })).toEqual({ name: "Lindholmen" });
     expect(updateCaseStudyBodySchema.parse({ tag: "  Air Quality  ", studyDate: "2026-05-20" })).toEqual({
@@ -83,7 +83,7 @@ describe("updateCaseStudyBodySchema", () => {
 describe.each([
   ["createCaseStudyBodySchema", createCaseStudyBodySchema],
   ["updateCaseStudyBodySchema", updateCaseStudyBodySchema],
-])("%s card fields", (_, schema) => {
+])("%s tag, description and date", (_, schema) => {
   const name = "Lindholmen";
 
   it("rejects a blank or overlong tag", () => {

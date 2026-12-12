@@ -2,7 +2,7 @@ import { date, snakeCase, timestamp, uuid, varchar } from "drizzle-orm/pg-core";
 import { timestamps } from "../../infra/database/columns.js";
 import { projects } from "../projects/projects.table.js";
 
-/** What a case study has beyond its project: its card, and whether visitors see it. */
+/** What a case study has beyond its project: a tag, a description, a date, and whether visitors see it. */
 export const caseStudies = snakeCase.table("case_studies", {
   projectId: uuid()
     .primaryKey()

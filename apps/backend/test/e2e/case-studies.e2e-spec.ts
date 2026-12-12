@@ -39,7 +39,7 @@ describe("Case study tables (e2e)", () => {
     ).rejects.toThrow(/projects_owner_check/);
   });
 
-  it("keeps a case study when a user is deleted, and deletes its card with the case study", async () => {
+  it("keeps a case study when a user is deleted, and deletes its own row with its project", async () => {
     await query("insert into projects (name, user_id) values ('Mine', $1)", [userId]);
     const [caseStudy] = await query<{ id: string }>(
       "insert into projects (name, kind) values ('Lindholmen', 'case_study') returning id",
@@ -85,7 +85,7 @@ describe("Case studies for admins (e2e)", () => {
     return caseStudyListSchema.parse((await admin.get("/api/admin/case-studies").expect(200)).body).items;
   }
 
-  // A user's own project, which no case-study route may reach, even with a card row that should never be there.
+  // A user's own project, which no case-study route may reach, even with a `case_studies` row that should never be there.
   async function personalProjectId(): Promise<string> {
     const user = await app
       .get(UsersService)
@@ -114,12 +114,12 @@ describe("Case studies for admins (e2e)", () => {
   });
 
   describe("POST /api/admin/case-studies", () => {
-    it("creates a draft with no owner under a trimmed name, with its card and a Version 1 to start from", async () => {
-      const card = { tag: "Air Quality", description: "Along the quay.", studyDate: "2026-05-20" };
+    it("creates a draft with no owner under a trimmed name, with its tag, description and date, and a Version 1", async () => {
+      const details = { tag: "Air Quality", description: "Along the quay.", studyDate: "2026-05-20" };
 
-      const caseStudy = await create({ name: "  Lindholmen  ", ...card });
+      const caseStudy = await create({ name: "  Lindholmen  ", ...details });
 
-      expect(caseStudy).toEqual({ id: caseStudy.id, name: "Lindholmen", ...card, publishedAt: null });
+      expect(caseStudy).toEqual({ id: caseStudy.id, name: "Lindholmen", ...details, publishedAt: null });
       expect(await query("select id, kind, user_id from projects")).toEqual([
         { id: caseStudy.id, kind: "case_study", user_id: null },
       ]);
@@ -127,7 +127,7 @@ describe("Case studies for admins (e2e)", () => {
       expect(versionPageSchema.parse(versions.body).items.map((version) => version.name)).toEqual(["Version 1"]);
     });
 
-    it("leaves the card empty when only a name is given", async () => {
+    it("leaves the tag, description and date empty when only a name is given", async () => {
       expect(await create({ name: "Lindholmen" })).toMatchObject({ tag: null, description: null, studyDate: null });
     });
 
@@ -160,7 +160,7 @@ describe("Case studies for admins (e2e)", () => {
   });
 
   describe("PATCH /api/admin/case-studies/:id", () => {
-    it("renames it and changes its card, emptying a field given null", async () => {
+    it("renames it and changes its other fields, emptying one given null", async () => {
       const { id } = await create({ name: "Lindholmen", tag: "Air Quality", description: "Along the quay." });
 
       const response = await admin
@@ -173,7 +173,7 @@ describe("Case studies for admins (e2e)", () => {
       expect(await list()).toEqual([{ ...changed, publishedAt: null }]);
     });
 
-    it("changes the name alone, or the card alone", async () => {
+    it("changes the name alone, or another field alone", async () => {
       const caseStudy = await create({ name: "Lindholmen", tag: "Air Quality" });
 
       const renamed = await admin.patch(`/api/admin/case-studies/${caseStudy.id}`).send({ name: "Frihamnen" });
@@ -262,7 +262,7 @@ describe("Case studies for admins (e2e)", () => {
     });
   });
 
-  it("is deleted through its project, card included", async () => {
+  it("is deleted through its project, its own row included", async () => {
     const { id } = await create();
 
     await admin.delete(`/api/projects/${id}`).expect(204);

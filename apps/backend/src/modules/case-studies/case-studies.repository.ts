@@ -21,18 +21,18 @@ export class CaseStudiesRepository {
     return rows.map(toCaseStudy);
   }
 
-  /** A draft: its project, which no user owns, the project's first version, and its card, together or not at all. */
-  async insert({ name, ...card }: CreateCaseStudyBody, firstVersionName: string): Promise<CaseStudy> {
+  /** A draft: its project, which no user owns, the project's first version, and its own row, together or not at all. */
+  async insert({ name, ...details }: CreateCaseStudyBody, firstVersionName: string): Promise<CaseStudy> {
     return this.db.transaction(async (tx) => {
       const project = await insertProject(tx, { kind: "case_study", name }, firstVersionName);
-      await tx.insert(caseStudies).values({ projectId: project.id, ...card });
+      await tx.insert(caseStudies).values({ projectId: project.id, ...details });
       const caseStudy = await findById(tx, project.id);
       if (!caseStudy) throw new Error("The case study just inserted is missing");
       return caseStudy;
     });
   }
 
-  async update(id: string, { name, ...card }: UpdateCaseStudyBody): Promise<CaseStudy | undefined> {
+  async update(id: string, { name, ...details }: UpdateCaseStudyBody): Promise<CaseStudy | undefined> {
     return this.db.transaction(async (tx) => {
       if (!(await findById(tx, id))) return undefined;
       if (name !== undefined)
@@ -40,7 +40,9 @@ export class CaseStudiesRepository {
           .update(projects)
           .set({ name })
           .where(and(eq(projects.id, id), isCaseStudy));
-      if (Object.keys(card).length > 0) await tx.update(caseStudies).set(card).where(eq(caseStudies.projectId, id));
+      if (Object.keys(details).length > 0) {
+        await tx.update(caseStudies).set(details).where(eq(caseStudies.projectId, id));
+      }
       return findById(tx, id);
     });
   }
@@ -58,7 +60,7 @@ export class CaseStudiesRepository {
 
 const isCaseStudy = eq(projects.kind, "case_study");
 
-// Joined on the kind too: nothing in the database stops a card row on a personal project.
+// Joined on the kind too: nothing in the database stops a `case_studies` row on a personal project.
 function selectCaseStudies(db: Database | Transaction) {
   return db
     .select({
