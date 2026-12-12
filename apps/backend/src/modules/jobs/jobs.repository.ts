@@ -3,9 +3,10 @@ import { InjectDrizzle } from "@nestjs/drizzle";
 import type { CreateJobBody, Job } from "@repo/contracts";
 import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../../infra/database/database.js";
+import { anyOwner, type JobReader } from "./job-reader.js";
 import { jobs } from "./jobs.table.js";
 
-/** A job with what never leaves the API: the engine's id for it, and its owner. */
+/** A job with what never leaves the backend: the engine's id for it, and its owner. */
 export type StoredJob = Job & { engineJobId: string; userId: string };
 
 export type JobChanges = Pick<Job, "state" | "progress" | "error">;
@@ -23,12 +24,11 @@ export class JobsRepository {
     return { jobs: rows.map(toStoredJob), total };
   }
 
-  /** A null `userId` finds the job whoever owns it. */
-  async findById(userId: string | null, id: string): Promise<StoredJob | undefined> {
+  async findById(reader: JobReader, id: string): Promise<StoredJob | undefined> {
     const [row] = await this.db
       .select()
       .from(jobs)
-      .where(and(eq(jobs.id, id), userId === null ? undefined : eq(jobs.userId, userId)));
+      .where(and(eq(jobs.id, id), reader === anyOwner ? undefined : eq(jobs.userId, reader)));
     return row && toStoredJob(row);
   }
 

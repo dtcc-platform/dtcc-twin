@@ -117,7 +117,7 @@ describe("Jobs (e2e)", () => {
         .send({ dataset: "smoke", parameters: { bounds, source: "LM" } })
         .expect(201);
 
-      // The owner is not in the response, which only ever goes to the owner.
+      // The owner is stored, and is not in the response.
       expect(await query("select user_id from jobs")).toEqual([{ user_id: adaId }]);
       expect(response.body).not.toHaveProperty("userId");
       expect(jobSchema.parse(response.body)).toMatchObject({

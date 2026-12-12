@@ -8,6 +8,7 @@ import {
   caseStudySchema,
   errorResponseSchema,
   jobSchema,
+  layerSchema,
   projectSchema,
   versionPageSchema,
   type Job,
@@ -81,8 +82,8 @@ describe("A case study's job results (e2e)", () => {
     return jobSchema.parse((await agent.get(`/api/jobs/${submitted.id}`).expect(200)).body);
   }
 
-  // An area in the project's first version, with a layer of the job.
-  async function addLayer(agent: Agent, projectId: string, jobId: string): Promise<void> {
+  // An area in the project's first version, with a layer of the job; answers the layer's id.
+  async function addLayer(agent: Agent, projectId: string, jobId: string): Promise<string> {
     const [version] = versionPageSchema.parse(
       (await agent.get(`/api/projects/${projectId}/versions`).expect(200)).body,
     ).items;
@@ -90,17 +91,22 @@ describe("A case study's job results (e2e)", () => {
     const area = areaSchema.parse(
       (await agent.post(`/api/versions/${version.id}/areas`).send({ box }).expect(201)).body,
     );
-    await agent.post(`/api/areas/${area.id}/layers`).send({ jobId, name: "Wind speed" }).expect(201);
+    const layer = await agent.post(`/api/areas/${area.id}/layers`).send({ jobId, name: "Wind speed" }).expect(201);
+    return layerSchema.parse(layer.body).id;
+  }
+
+  async function newCaseStudy(published: boolean): Promise<string> {
+    const created = await admin.post("/api/admin/case-studies").send({ name: "Lindholmen" }).expect(201);
+    const { id } = caseStudySchema.parse(created.body);
+    if (published) await admin.put(`/api/admin/case-studies/${id}/published`).send({ published: true }).expect(200);
+    return id;
   }
 
   // A case study with one layer, of a completed job of the admin's.
-  async function caseStudyWithResult(published: boolean): Promise<{ id: string; job: Job }> {
-    const created = await admin.post("/api/admin/case-studies").send({ name: "Lindholmen" }).expect(201);
-    const { id } = caseStudySchema.parse(created.body);
+  async function caseStudyWithResult(published: boolean): Promise<{ id: string; job: Job; layerId: string }> {
+    const id = await newCaseStudy(published);
     const job = await completedJob(admin);
-    await addLayer(admin, id, job.id);
-    if (published) await admin.put(`/api/admin/case-studies/${id}/published`).send({ published: true }).expect(200);
-    return { id, job };
+    return { id, job, layerId: await addLayer(admin, id, job.id) };
   }
 
   // Supertest buffers only text and JSON by default; an image is compared as bytes.
@@ -146,7 +152,9 @@ describe("A case study's job results (e2e)", () => {
       }
     });
 
-    it("answers NOT_FOUND for a draft's job, as for one that does not exist, with the same message", async () => {
+    it("answers NOT_FOUND for a draft's job, as for one that does not exist, with the same error", async () => {
+      // Beside a published one with a job of its own, so "something is published" is not enough.
+      await caseStudyWithResult(true);
       const { job } = await caseStudyWithResult(false);
 
       const hidden = routes("/api/case-studies", job.id);
@@ -154,8 +162,27 @@ describe("A case study's job results (e2e)", () => {
         const absent = errorResponseSchema.parse((await visitor.get(path).expect(404)).body).error;
         const draft = errorResponseSchema.parse((await visitor.get(hidden[index] ?? "").expect(404)).body).error;
         expect(absent.code).toBe("NOT_FOUND");
-        expect(draft.message.replaceAll(job.id, "id")).toBe(absent.message.replaceAll(missingId, "id"));
+        expect({ code: draft.code, message: draft.message.replaceAll(job.id, "id") }).toEqual({
+          code: absent.code,
+          message: absent.message.replaceAll(missingId, "id"),
+        });
       }
+    });
+
+    it("gives anyone a job that a published case study shares with a draft or with a personal project", async () => {
+      const { job } = await caseStudyWithResult(true);
+      await addLayer(admin, await newCaseStudy(false), job.id);
+      const mine = projectSchema.parse((await admin.post("/api/projects").send({}).expect(201)).body);
+      await addLayer(admin, mine.id, job.id);
+
+      expect(await statuses(visitor, routes("/api/case-studies", job.id))).toEqual([200, 200, 200]);
+    });
+
+    it("serves no package, to visitors or admins", async () => {
+      const { job } = await caseStudyWithResult(true);
+
+      expect(await statuses(visitor, [`/api/case-studies/jobs/${job.id}/package`])).toEqual([404]);
+      expect(await statuses(admin, [`/api/admin/case-studies/jobs/${job.id}/package`])).toEqual([404]);
     });
 
     it("answers NOT_FOUND for a job no case study uses, the admin's own included", async () => {
@@ -172,7 +199,7 @@ describe("A case study's job results (e2e)", () => {
     });
 
     it("stops serving a job once its case study is unpublished, or its layer removed", async () => {
-      const { id, job } = await caseStudyWithResult(true);
+      const { id, job, layerId } = await caseStudyWithResult(true);
       const paths = routes("/api/case-studies", job.id);
       expect(await statuses(visitor, paths)).toEqual([200, 200, 200]);
 
@@ -180,18 +207,16 @@ describe("A case study's job results (e2e)", () => {
       expect(await statuses(visitor, paths)).toEqual([404, 404, 404]);
 
       await admin.put(`/api/admin/case-studies/${id}/published`).send({ published: true }).expect(200);
-      await admin.delete(`/api/projects/${id}`).expect(204);
+      expect(await statuses(visitor, paths)).toEqual([200, 200, 200]);
+      await admin.delete(`/api/layers/${layerId}`).expect(204);
       expect(await statuses(visitor, paths)).toEqual([404, 404, 404]);
     });
 
     it("answers CONFLICT for the file of a job that has not completed", async () => {
-      const created = await admin.post("/api/admin/case-studies").send({ name: "Lindholmen" }).expect(201);
-      const { id } = caseStudySchema.parse(created.body);
       const running = jobSchema.parse(
         (await admin.post("/api/jobs").send({ dataset: "smoke", parameters: { bounds } }).expect(201)).body,
       );
-      await addLayer(admin, id, running.id);
-      await admin.put(`/api/admin/case-studies/${id}/published`).send({ published: true }).expect(200);
+      await addLayer(admin, await newCaseStudy(true), running.id);
 
       expect(await statuses(visitor, routes("/api/case-studies", running.id))).toEqual([200, 409, 409]);
     });

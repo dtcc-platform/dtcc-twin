@@ -426,7 +426,9 @@ describe("Reading a case study (e2e)", () => {
       }
     });
 
-    it("answers NOT_FOUND for a draft, as for one that does not exist, with the same message", async () => {
+    it("answers NOT_FOUND for a draft, as for one that does not exist, with the same error", async () => {
+      // Beside a published one, so "something is published" is not enough.
+      await build("Published", true);
       const draft = await build("Draft", false);
       const missing = { id: missingId, versionId: missingId, areaId: missingId, layerId: missingId };
 
@@ -435,7 +437,10 @@ describe("Reading a case study (e2e)", () => {
         const absent = errorResponseSchema.parse((await visitor.get(route).expect(404)).body).error;
         const hidden = errorResponseSchema.parse((await visitor.get(drafts[index] ?? "").expect(404)).body).error;
         expect(absent.code).toBe("NOT_FOUND");
-        expect(hidden.message.replaceAll(/[0-9a-f-]{36}/g, "id")).toBe(absent.message.replaceAll(missingId, "id"));
+        expect({ code: hidden.code, message: hidden.message.replaceAll(/[0-9a-f-]{36}/g, "id") }).toEqual({
+          code: absent.code,
+          message: absent.message.replaceAll(missingId, "id"),
+        });
       }
     });
 

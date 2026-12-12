@@ -7,6 +7,7 @@ import { EngineUnavailableError } from "../../infra/engine/engine.errors.js";
 import { PackageStorage, type ManifestArtifact } from "../../infra/storage/package-storage.js";
 import { UsersService } from "../users/users.service.js";
 import { JobLimit } from "./job-limit.js";
+import type { JobReader } from "./job-reader.js";
 import { JobsRepository, type JobChanges, type StoredJob } from "./jobs.repository.js";
 
 export type JobFile = FileToSend;
@@ -52,9 +53,8 @@ export class JobsService {
     return { items, limit, offset, total };
   }
 
-  /** A null `userId` reads the job whoever owns it: for a caller that has itself decided the reader may see it. */
-  async get(userId: string | null, id: string): Promise<Job> {
-    const job = await this.repository.findById(userId, id);
+  async get(reader: JobReader, id: string): Promise<Job> {
+    const job = await this.repository.findById(reader, id);
     if (!job) throw new NotFoundException(`Job ${id} not found`);
     return this.refresh(job);
   }
@@ -73,8 +73,8 @@ export class JobsService {
   }
 
   /** The extra file in the completed job's package, such as its GeoJSON, from storage. */
-  async artifact(userId: string | null, id: string): Promise<JobFile> {
-    const job = await this.completed(userId, id);
+  async artifact(reader: JobReader, id: string): Promise<JobFile> {
+    const job = await this.completed(reader, id);
     const artifact = await this.storage.openArtifact(job.id);
     if (!artifact) throw new NotFoundException(`Job ${id} has no artifact`);
     const fileName = `${job.dataset}-${job.id}.${artifact.format}`;
@@ -82,8 +82,8 @@ export class JobsService {
   }
 
   /** Where the map places the extra file in the completed job's package, and its legend. */
-  async artifactMetadata(userId: string | null, id: string): Promise<JobArtifactMetadata> {
-    const job = await this.completed(userId, id);
+  async artifactMetadata(reader: JobReader, id: string): Promise<JobArtifactMetadata> {
+    const job = await this.completed(reader, id);
     const artifact = await this.storage.artifactEntry(job.id);
     if (!artifact) throw new NotFoundException(`Job ${id} has no artifact`);
     return {
@@ -93,8 +93,8 @@ export class JobsService {
     };
   }
 
-  private async completed(userId: string | null, id: string): Promise<Job> {
-    const job = await this.get(userId, id);
+  private async completed(reader: JobReader, id: string): Promise<Job> {
+    const job = await this.get(reader, id);
     if (job.state !== "completed") throw new ConflictException(`Job ${id} has not completed`);
     return job;
   }

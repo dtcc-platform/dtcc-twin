@@ -12,6 +12,7 @@ import type {
   UpdateCaseStudyBody,
   VersionPage,
 } from "@repo/contracts";
+import { anyOwner } from "../jobs/job-reader.js";
 import { JobsService, type JobFile } from "../jobs/jobs.service.js";
 import { AreasService } from "../projects/areas/areas.service.js";
 import { anyCaseStudy } from "../projects/caller.js";
@@ -69,17 +70,17 @@ export class CaseStudiesService {
   /** A job is read through the case study whose layer uses it, whoever ran it. */
   async getJob(drafts: boolean, jobId: string): Promise<Job> {
     await this.jobShown(drafts, jobId);
-    return this.jobs.get(null, jobId);
+    return this.jobs.get(anyOwner, jobId);
   }
 
   async jobArtifact(drafts: boolean, jobId: string): Promise<JobFile> {
     await this.jobShown(drafts, jobId);
-    return this.jobs.artifact(null, jobId);
+    return this.jobs.artifact(anyOwner, jobId);
   }
 
   async jobArtifactMetadata(drafts: boolean, jobId: string): Promise<JobArtifactMetadata> {
     await this.jobShown(drafts, jobId);
-    return this.jobs.artifactMetadata(null, jobId);
+    return this.jobs.artifactMetadata(anyOwner, jobId);
   }
 
   async create({ name, ...details }: CreateCaseStudyBody): Promise<CaseStudy> {
@@ -109,8 +110,8 @@ export class CaseStudiesService {
   /** Throws 404, as for a job that doesn't exist, unless a case study the reader may see has a layer of it. */
   private async jobShown(drafts: boolean, jobId: string): Promise<void> {
     const using = await this.layers.caseStudiesUsing(jobId);
-    const details = drafts ? undefined : await this.repository.findAll();
-    const shown = details ? using.some((id) => details.get(id)?.publishedAt) : using.length > 0;
+    const published = drafts ? [] : await Promise.all(using.map((id) => this.repository.findByProjectId(id)));
+    const shown = drafts ? using.length > 0 : published.some((details) => details?.publishedAt);
     if (!shown) throw new NotFoundException(`Job ${jobId} not found`);
   }
 

@@ -53,7 +53,7 @@ test/                     e2e specs and their helpers
 A case study is a project that admins prepare for everyone to open. It belongs to no user, and starts as a draft that only admins see.
 
 - **Editing:** the project, version, area and layer routes reach the caller's own projects and, for an admin, every case study. A user gets 404 for a case study there, and nobody reaches another user's project.
-- **Read routes** (`/case-studies`): anyone lists the published case studies and reads what is in one, on the same paths as the project and job routes: `/:id/versions`, `/versions/:id/areas`, `/areas/:id/layers`, and a layer's job under `/jobs/:id`. Admins read drafts the same way under `/admin/case-studies`.
+- **Read routes** (`/case-studies`): anyone lists the published case studies and reads what is in one, on the same paths as the project and job routes: `/:id/versions`, `/versions/:id/areas`, `/areas/:id/layers`, and a layer's job and its file under `/jobs/:id`. Admins read drafts the same way under `/admin/case-studies`.
 - **Admin routes** (`/admin/case-studies`): list them all, create one, change its name, tag, description and date with `PATCH /:id`, and publish or unpublish with `PUT /:id/published`. Deleting is `DELETE /projects/:id`.
 
 ## Database
