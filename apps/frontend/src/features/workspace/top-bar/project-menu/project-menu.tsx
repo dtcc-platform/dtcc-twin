@@ -14,7 +14,7 @@ import {
 import { authQueries } from "@/api/auth";
 import { Skeleton } from "@/components/ui/skeleton";
 import { recentProjects, useOpenProject } from "@/features/workspace/use-open-project";
-import { AllProjectsDialog } from "./all-projects-dialog/all-projects-dialog";
+import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { NewProjectDialog } from "./new-project-dialog/new-project-dialog";
 
 /**
@@ -30,10 +30,10 @@ export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> 
   });
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
-  const [browsing, setBrowsing] = useState(false);
+  const { setBrowsing } = useWorkspaceStore((state) => state.actions);
   const others = projects.data?.items.filter((project) => open.status !== "open" || project.id !== open.project.id);
 
-  // Nobody logged in can still have a case study open, and the last user's projects can still be in the cache.
+  // The last user's projects can still be in the cache once nobody is logged in.
   if (!me.data || open.status === "logged-out" || open.status === "unavailable") return null;
 
   return (
@@ -101,7 +101,6 @@ export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> 
         </DropdownMenu>
       )}
       <NewProjectDialog open={creating} onOpenChange={setCreating} />
-      <AllProjectsDialog open={browsing} onOpenChange={setBrowsing} />
     </>
   );
 }

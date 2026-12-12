@@ -2,20 +2,27 @@ import { useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useOpenProject } from "@/features/workspace/use-open-project";
+import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { CaseStudies } from "./case-studies/case-studies";
 import { MyProjects } from "./my-projects/my-projects";
 
-type AllProjectsDialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
-
 /** The user's projects, and on a tab of their own the case studies, as cards to open one. */
-export function AllProjectsDialog({ open, onOpenChange }: AllProjectsDialogProps) {
+export function AllProjectsDialog() {
+  const browsing = useWorkspaceStore((state) => state.browsing);
+  const { setBrowsing } = useWorkspaceStore((state) => state.actions);
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={browsing}
+      onOpenChange={(open) => {
+        setBrowsing(open);
+      }}
+    >
       <DialogContent className="flex max-h-[85vh] flex-col gap-4 sm:max-w-[54rem]">
         {/* Inside the content, which unmounts on closing, so each opening starts on its tab without a search. */}
         <AllProjects
           onOpened={() => {
-            onOpenChange(false);
+            setBrowsing(false);
           }}
         />
       </DialogContent>

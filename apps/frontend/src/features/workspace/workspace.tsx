@@ -20,6 +20,7 @@ import { PanelButtons } from "@/features/workspace/panel-buttons/panel-buttons";
 import { TopBar } from "@/features/workspace/top-bar/top-bar";
 import { WorkspacePanel } from "@/features/workspace/workspace-panel/workspace-panel";
 import { cn } from "@/lib/utils";
+import { AllProjectsDialog } from "./all-projects-dialog/all-projects-dialog";
 import { ViewerChangesStoreContext, createViewerChangesStore } from "./viewer-changes-store";
 import { WorkspaceStoreContext, createWorkspaceStore } from "./workspace-store";
 
@@ -106,6 +107,7 @@ export function Workspace() {
             )}
             {drawing && <ConfirmBar />}
             <MapControls />
+            <AllProjectsDialog />
           </AreaStoreContext>
         </ViewerChangesStoreContext>
       </WorkspaceStoreContext>
