@@ -13,7 +13,7 @@ export type Project = z.infer<typeof projectSchema>;
 export const projectPageSchema = offsetPage(projectSchema);
 export type ProjectPage = z.infer<typeof projectPageSchema>;
 
-const projectNameSchema = z.string().trim().min(1).max(100);
+export const projectNameSchema = z.string().trim().min(1).max(100);
 
 /** Comes with an empty "Version 1". Without a name, it's "Project N", one past the highest N the user has. */
 export const createProjectBodySchema = z.strictObject({ name: projectNameSchema.optional() });
