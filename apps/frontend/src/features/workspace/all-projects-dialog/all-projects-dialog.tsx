@@ -1,10 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { authQueries } from "@/api/auth";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useOpenProject } from "@/features/workspace/use-open-project";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { CaseStudies } from "./case-studies/case-studies";
 import { MyProjects } from "./my-projects/my-projects";
+import { tabsFor, type Tab } from "./tabs";
+
+const titles: Record<Tab, string> = { mine: "My Projects", "case-studies": "Case Studies" };
 
 /** The user's projects, and on a tab of their own the case studies, as cards to open one. */
 export function AllProjectsDialog() {
@@ -30,30 +35,33 @@ export function AllProjectsDialog() {
   );
 }
 
-type Tab = "mine" | "case-studies";
-
 function AllProjects({ onOpened }: { onOpened: () => void }) {
+  const me = useQuery(authQueries.me());
   const open = useOpenProject();
   const openId = open.status === "open" ? open.project.id : null;
-  // On the tab that holds what is open.
-  const [tab, setTab] = useState<Tab>(open.status === "open" && open.scope !== "personal" ? "case-studies" : "mine");
+  const { tabs, first } = tabsFor({
+    loggedIn: Boolean(me.data),
+    caseStudyOpen: open.status === "open" && open.scope !== "personal",
+  });
+  const [chosen, setChosen] = useState(first);
+  // Logging out with the dialog open leaves only the case studies.
+  const tab = tabs.includes(chosen) ? chosen : first;
 
   return (
     <>
-      <DialogTitle className="sr-only">Projects</DialogTitle>
+      <DialogTitle className="sr-only">{tabs.length > 1 ? "Projects" : titles[tab]}</DialogTitle>
       <Tabs
         value={tab}
         onValueChange={(value: Tab) => {
-          setTab(value);
+          setChosen(value);
         }}
       >
         <TabsList variant="line" className="w-full justify-start border-b">
-          <TabsTrigger value="mine" className="flex-none px-3 text-base data-active:text-primary">
-            My Projects
-          </TabsTrigger>
-          <TabsTrigger value="case-studies" className="flex-none px-3 text-base data-active:text-primary">
-            Case Studies
-          </TabsTrigger>
+          {tabs.map((value) => (
+            <TabsTrigger key={value} value={value} className="flex-none px-3 text-base data-active:text-primary">
+              {titles[value]}
+            </TabsTrigger>
+          ))}
         </TabsList>
       </Tabs>
       {tab === "mine" ? (
