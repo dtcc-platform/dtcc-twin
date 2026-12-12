@@ -11,6 +11,7 @@ import {
 import type {
   Chat,
   ChatAvailability,
+  ChatMessageList,
   ChatTurn,
   CreateChatBody,
   QuestionContext,
@@ -62,11 +63,21 @@ export class ChatsService implements OnApplicationBootstrap {
     return this.repository.insert(userId, project);
   }
 
+  async get(userId: string, id: string): Promise<Chat> {
+    const chat = await this.repository.findById(userId, id);
+    if (!chat) throw new NotFoundException(`Chat ${id} not found`);
+    return chat;
+  }
+
+  async messages(userId: string, chatId: string): Promise<ChatMessageList> {
+    const chat = await this.get(userId, chatId);
+    return { items: await this.repository.listMessages(chat.id) };
+  }
+
   async send(userId: string, chatId: string, body: SendQuestionBody): Promise<ChatTurn> {
     const user = await this.users.get(userId);
     if (user.status !== "active") throw new ForbiddenException("Only active accounts can chat");
-    const chat = await this.repository.findById(userId, chatId);
-    if (!chat) throw new NotFoundException(`Chat ${chatId} not found`);
+    const chat = await this.get(userId, chatId);
     if (!this.available) throw new ServiceUnavailableException("The agent is unavailable");
     if (body.projectId !== chat.projectId) throw new BadRequestException("This chat belongs to another project");
     const context = await this.contextOf(userId, chat, body);

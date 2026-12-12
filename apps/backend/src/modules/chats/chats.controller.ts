@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Res } from "@nestjs/common";
 import {
   chatAvailabilitySchema,
+  chatMessageListSchema,
   chatSchema,
   chatStreamEventSchema,
   chatTurnSchema,
@@ -9,6 +10,7 @@ import {
   sendQuestionBodySchema,
   type Chat,
   type ChatAvailability,
+  type ChatMessageList,
   type ChatTurn,
   type CreateChatBody,
   type IdParams,
@@ -65,6 +67,22 @@ export class ChatsController {
       },
     });
     response.on("close", stopFollowing);
+  }
+
+  @Get(":id")
+  @Serialize(chatSchema)
+  get(@CurrentUser() user: AuthUser, @Param({ schema: idParamsSchema }) { id }: IdParams): Promise<Chat> {
+    return this.chats.get(user.userId, id);
+  }
+
+  /** Questions and answers only: what the tools did is stored for the model, and not returned. */
+  @Get(":id/messages")
+  @Serialize(chatMessageListSchema)
+  messages(
+    @CurrentUser() user: AuthUser,
+    @Param({ schema: idParamsSchema }) { id }: IdParams,
+  ): Promise<ChatMessageList> {
+    return this.chats.messages(user.userId, id);
   }
 
   @Post()

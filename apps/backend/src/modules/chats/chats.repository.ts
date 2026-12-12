@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
-import type { AnswerEnding, Chat, ChatTurn, QuestionContext } from "@repo/contracts";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { AnswerEnding, Chat, ChatMessage, ChatTurn, QuestionContext } from "@repo/contracts";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../../infra/database/database.js";
 import { chatMessages } from "./chat-messages.table.js";
 import { chatTurns, type ModelRequest } from "./chat-turns.table.js";
@@ -20,6 +20,15 @@ export type TurnEnding = {
 };
 
 const unfinished = inArray(chatTurns.state, ["queued", "running"]);
+const maxListedMessages = 100;
+const nowhere: QuestionContext = {
+  projectId: null,
+  projectName: null,
+  versionId: null,
+  versionName: null,
+  areaId: null,
+  areaName: null,
+};
 
 // Every query a route makes names the owner, so another user's chat matches no row.
 @Injectable()
@@ -41,6 +50,17 @@ export class ChatsRepository {
       .from(chats)
       .where(and(eq(chats.userId, userId), eq(chats.id, id)));
     return row && toChat(row);
+  }
+
+  /** The chat's latest questions and answers, oldest first: what its panel shows. */
+  async listMessages(chatId: string): Promise<ChatMessage[]> {
+    const rows = await this.db
+      .select()
+      .from(chatMessages)
+      .where(eq(chatMessages.chatId, chatId))
+      .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
+      .limit(maxListedMessages);
+    return rows.reverse().map(toMessage);
   }
 
   async hasUnfinishedTurn(chatId: string): Promise<boolean> {
@@ -140,6 +160,19 @@ function toChat(row: typeof chats.$inferSelect): Chat {
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+function toMessage(row: typeof chatMessages.$inferSelect): ChatMessage {
+  const base = {
+    id: row.id,
+    chatId: row.chatId,
+    turnId: row.turnId,
+    text: row.text,
+    createdAt: row.createdAt.toISOString(),
+  };
+  return row.kind === "question"
+    ? { ...base, kind: "question", context: row.context ?? nowhere }
+    : { ...base, kind: "answer", ending: row.ending ?? "unfinished" };
 }
 
 function toTurn(row: typeof chatTurns.$inferSelect): ChatTurn {

@@ -34,6 +34,7 @@ export {
 export {
   answerEndingSchema,
   chatAvailabilitySchema,
+  chatMessageListSchema,
   chatMessageSchema,
   chatSchema,
   chatStreamEventSchema,
@@ -47,6 +48,7 @@ export {
   type Chat,
   type ChatAvailability,
   type ChatMessage,
+  type ChatMessageList,
   type ChatStreamEvent,
   type ChatTurn,
   type ChatTurnState,

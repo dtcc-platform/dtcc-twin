@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  chatMessageListSchema,
   chatMessageSchema,
   chatSchema,
   chatStreamEventSchema,
@@ -62,6 +63,16 @@ describe("chatMessageSchema", () => {
     expect(chatMessageSchema.parse(question)).toEqual(question);
     expect(chatMessageSchema.parse(answer)).toEqual(answer);
     expect(chatMessageSchema.safeParse({ ...answer, ending: "stopped" }).success).toBe(false);
+  });
+});
+
+describe("chatMessageListSchema", () => {
+  it("strips what a stored message has beyond a question or an answer", () => {
+    const answer = { kind: "answer", id, chatId: id, turnId: id, text: "Hello", ending: "finished", createdAt: now };
+
+    expect(chatMessageListSchema.parse({ items: [{ ...answer, context: null, modelRequests: [] }] })).toEqual({
+      items: [answer],
+    });
   });
 });
 

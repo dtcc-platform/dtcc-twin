@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { DownloadIcon, FolderTreeIcon, WavesIcon } from "lucide-react";
+import { DownloadIcon, FolderTreeIcon, MessageCircleIcon, WavesIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { authQueries } from "@/api/auth";
 import { isActiveJob, jobQueries } from "@/api/jobs";
@@ -28,6 +28,11 @@ export function PanelButtons() {
         <Button variant="ghost" size="icon-lg" className={button} aria-label="Simulations" disabled>
           <WavesIcon />
         </Button>
+      </div>
+      <div className={group}>
+        <PanelButton content="chat" label="Lurkie">
+          <MessageCircleIcon />
+        </PanelButton>
       </div>
       <div className={group}>
         <PanelButton

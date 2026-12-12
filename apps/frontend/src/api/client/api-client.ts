@@ -34,10 +34,20 @@ export function createApiClient(config: CreateAxiosDefaults = {}) {
       if (refreshed) return client.request({ ...request, retriedAfterRefresh: true });
     }
 
-    throw new ApiError(error.response.status, error.response.data, { cause: error });
+    throw new ApiError(error.response.status, await readBody(error.response.data), { cause: error });
   });
 
   return client;
+}
+
+// A request for a stream gets its error body as a stream too; the error is in it, as JSON.
+async function readBody(data: unknown): Promise<unknown> {
+  if (!(data instanceof ReadableStream)) return data;
+  try {
+    return (await new Response(data as ReadableStream<Uint8Array>).json()) as unknown;
+  } catch {
+    return undefined;
+  }
 }
 
 export const api = createApiClient();

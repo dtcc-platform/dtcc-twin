@@ -76,7 +76,7 @@ DTCC Engine runs Datasets as jobs. `/api/datasets` lists them without a login, a
 
 ## The agent
 
-A chat where a user asks in plain language and a language model answers. `/api/chats` creates a chat and takes its questions; the answer is written in the background and watched on a stream.
+A chat where a user asks in plain language and a language model answers. `/api/chats` creates a chat and takes its questions; the answer is written in the background and watched on a stream. `GET /api/chats/:id/messages` returns a chat's latest hundred questions and answers, oldest first; a last question with no answer is still being answered.
 
 - **Configuration:** `MODEL_PROVIDER` (only `bedrock`), `MODEL_ID` and `MODEL_THINKING_LEVEL`, with `AWS_REGION` and `AWS_BEARER_TOKEN_BEDROCK` for Amazon Bedrock. At boot the backend sends the model one small request. Left empty, set wrong, or with the model not answering, the backend still boots and warns once, `GET /api/chats/availability` answers `false`, and a question answers 503.
 - **A turn** is one question and everything done to answer it: a row in `chat_turns` (`queued`, `running`, `done` or `failed`). `POST /api/chats/:id/questions` stores the question and its queued turn and answers with the turn; it never waits for the model. A chat has one unfinished turn at a time, which a partial unique index enforces, so a second question meanwhile answers 409.

@@ -1,6 +1,7 @@
 import type { INestApplication } from "@nestjs/common";
 import {
   chatAvailabilitySchema,
+  chatMessageListSchema,
   chatSchema,
   chatTurnSchema,
   errorResponseSchema,
@@ -114,6 +115,13 @@ describe("Chats (e2e)", () => {
     expect(await messagesOf(chat.id)).toEqual([]);
   });
 
+  it("needs a logged-in user to read a chat and its messages", async () => {
+    const chat = await createChat(ada);
+
+    await request(app.getHttpServer()).get(`/api/chats/${chat.id}`).expect(401);
+    await request(app.getHttpServer()).get(`/api/chats/${chat.id}/messages`).expect(401);
+  });
+
   describe("GET /api/chats/availability", () => {
     it("says the agent can be used when a model is configured and answers", async () => {
       const response = await ada.get("/api/chats/availability").expect(200);
@@ -151,6 +159,105 @@ describe("Chats (e2e)", () => {
       expect(errorResponseSchema.parse(missing.body).error.code).toBe("VALIDATION_FAILED");
 
       await ada.post("/api/chats").send({ projectId: null, title: "Mine" }).expect(400);
+    });
+  });
+
+  describe("GET /api/chats/:id", () => {
+    it("returns the caller's chat", async () => {
+      const chat = await createChat(ada);
+
+      const response = await ada.get(`/api/chats/${chat.id}`).expect(200);
+
+      expect(chatSchema.parse(response.body)).toEqual(chat);
+    });
+
+    it("answers NOT_FOUND for another user's chat, as for one that does not exist", async () => {
+      const graces = await createChat(grace);
+
+      const other = await ada.get(`/api/chats/${graces.id}`).expect(404);
+      await ada.get(`/api/chats/${missingId}`).expect(404);
+
+      expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+    });
+
+    it("rejects an id that is not a UUID", async () => {
+      const response = await ada.get("/api/chats/not-a-uuid").expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("VALIDATION_FAILED");
+    });
+  });
+
+  describe("GET /api/chats/:id/messages", () => {
+    async function listed(agent: Agent, chatId: string) {
+      const response = await agent.get(`/api/chats/${chatId}/messages`).expect(200);
+      return chatMessageListSchema.parse(response.body).items;
+    }
+
+    it("returns the chat's questions and answers, oldest first", async () => {
+      const chat = await createChat(ada);
+      model.script({ text: "There are 35 Datasets." });
+      const first = await ask(ada, chat.id, "Which Datasets do you have?");
+      await answered(first);
+      const second = await ask(ada, chat.id, "And simulations?");
+      await answered(second);
+
+      expect(await listed(ada, chat.id)).toMatchObject([
+        { kind: "question", chatId: chat.id, turnId: first.id, text: "Which Datasets do you have?" },
+        { kind: "answer", chatId: chat.id, turnId: first.id, text: "There are 35 Datasets.", ending: "finished" },
+        { kind: "question", chatId: chat.id, turnId: second.id, text: "And simulations?" },
+        { kind: "answer", chatId: chat.id, turnId: second.id, text: "ok", ending: "finished" },
+      ]);
+    });
+
+    it("ends with a question that has no answer while its answer is being written", async () => {
+      const chat = await createChat(ada);
+      const hold = gate();
+      model.script({ text: "Thinking" }, { wait: hold.wait });
+      const turn = await ask(ada, chat.id, "Hello");
+
+      expect(await listed(ada, chat.id)).toMatchObject([{ kind: "question", turnId: turn.id, text: "Hello" }]);
+
+      hold.open();
+      await answered(turn);
+      expect((await listed(ada, chat.id)).map((message) => message.kind)).toEqual(["question", "answer"]);
+    });
+
+    it("returns the latest hundred of a long chat, still oldest first", async () => {
+      const chat = await createChat(ada);
+      const turn = await ask(ada, chat.id, "Hello");
+      await answered(turn);
+      await query(
+        `insert into chat_messages (chat_id, turn_id, kind, text, ending)
+         select $1, $2, 'answer', 'Later ' || n, 'finished' from generate_series(1, 100) as n`,
+        [chat.id, turn.id],
+      );
+
+      const items = await listed(ada, chat.id);
+
+      expect(items).toHaveLength(100);
+      expect(items[0]?.text).toBe("Later 1");
+      expect(items.at(-1)?.text).toBe("Later 100");
+    });
+
+    it("returns an empty list for a chat with no question yet", async () => {
+      const chat = await createChat(ada);
+
+      expect(await listed(ada, chat.id)).toEqual([]);
+    });
+
+    it("answers NOT_FOUND for another user's chat, as for one that does not exist", async () => {
+      const graces = await createChat(grace);
+
+      const other = await ada.get(`/api/chats/${graces.id}/messages`).expect(404);
+      await ada.get(`/api/chats/${missingId}/messages`).expect(404);
+
+      expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+    });
+
+    it("rejects an id that is not a UUID", async () => {
+      const response = await ada.get("/api/chats/not-a-uuid/messages").expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("VALIDATION_FAILED");
     });
   });
 

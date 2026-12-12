@@ -55,6 +55,10 @@ export const chatMessageSchema = z.discriminatedUnion("kind", [
 ]);
 export type ChatMessage = z.infer<typeof chatMessageSchema>;
 
+/** A chat's questions and answers, oldest first: the latest ones, which is what the panel shows. */
+export const chatMessageListSchema = z.object({ items: z.array(chatMessageSchema) });
+export type ChatMessageList = z.infer<typeof chatMessageListSchema>;
+
 export const chatTurnStateSchema = z.enum(["queued", "running", "done", "failed"]);
 export type ChatTurnState = z.infer<typeof chatTurnStateSchema>;
 

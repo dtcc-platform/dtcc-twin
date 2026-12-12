@@ -12,10 +12,20 @@ type FloatingCardProps = {
   onBack?: () => void;
   children?: ReactNode;
   className?: string;
+  /** For a card that lays its body out itself, such as one that fills the column and scrolls a part of it. */
+  bodyClassName?: string;
 };
 
 /** A panel over the right of the map, which its chevron closes towards the edge. */
-export function FloatingCard({ title, description, onClose, onBack, children, className }: FloatingCardProps) {
+export function FloatingCard({
+  title,
+  description,
+  onClose,
+  onBack,
+  children,
+  className,
+  bodyClassName,
+}: FloatingCardProps) {
   return (
     <section
       aria-label={title}
@@ -41,7 +51,9 @@ export function FloatingCard({ title, description, onClose, onBack, children, cl
           <ChevronRightIcon />
         </Button>
       </header>
-      {children && <div className="flex min-h-0 flex-col overflow-y-auto px-4 pt-3 pb-4">{children}</div>}
+      {children && (
+        <div className={cn("flex min-h-0 flex-col overflow-y-auto px-4 pt-3 pb-4", bodyClassName)}>{children}</div>
+      )}
     </section>
   );
 }
