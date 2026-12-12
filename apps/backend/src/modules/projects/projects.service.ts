@@ -6,7 +6,7 @@ import type {
   ProjectPage,
   UpdateProjectBody,
 } from "@repo/contracts";
-import { defaultName } from "./default-name.js";
+import { defaultName, firstVersionName } from "./default-name.js";
 import { ProjectsRepository, type Caller } from "./projects.repository.js";
 
 @Injectable()
@@ -26,7 +26,7 @@ export class ProjectsService {
 
   async create(userId: string, body: CreateProjectBody): Promise<Project> {
     const name = body.name ?? defaultName("Project", await this.repository.findNames(userId));
-    return this.repository.insert(userId, name, "Version 1");
+    return this.repository.insert(userId, name, firstVersionName);
   }
 
   async update(caller: Caller, id: string, changes: UpdateProjectBody): Promise<Project> {

@@ -42,12 +42,7 @@ export class ProjectsRepository {
   }
 
   async insert(userId: string, name: string, firstVersionName: string): Promise<Project> {
-    return this.db.transaction(async (tx) => {
-      const [row] = await tx.insert(projects).values({ userId, name }).returning();
-      if (!row) throw new Error("INSERT … RETURNING returned no row");
-      await tx.insert(versions).values({ projectId: row.id, name: firstVersionName });
-      return toProject(row);
-    });
+    return this.db.transaction(async (tx) => toProject(await insertProject(tx, { userId, name }, firstVersionName)));
   }
 
   async update(caller: Caller, id: string, changes: UpdateProjectBody): Promise<Project | undefined> {
@@ -67,6 +62,18 @@ export class ProjectsRepository {
       .returning({ id: projects.id });
     return rows.length > 0;
   }
+}
+
+/** A new project with its first version. For a transaction that inserts more with it, such as a case study's card. */
+export async function insertProject(
+  tx: Transaction,
+  values: typeof projects.$inferInsert,
+  firstVersionName: string,
+): Promise<typeof projects.$inferSelect> {
+  const [row] = await tx.insert(projects).values(values).returning();
+  if (!row) throw new Error("INSERT … RETURNING returned no row");
+  await tx.insert(versions).values({ projectId: row.id, name: firstVersionName });
+  return row;
 }
 
 /** The caller's own projects and, for an admin, every case study, which has no owner. */

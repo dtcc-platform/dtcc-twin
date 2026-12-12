@@ -1,5 +1,21 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import type { INestApplication } from "@nestjs/common";
+import {
+  caseStudyListSchema,
+  caseStudySchema,
+  errorResponseSchema,
+  projectSchema,
+  versionPageSchema,
+  type CaseStudy,
+} from "@repo/contracts";
+import request, { type Agent } from "supertest";
+import type { App } from "supertest/types.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { UsersService } from "../../src/modules/users/users.service.js";
+import { authHeader } from "../helpers/auth.js";
+import { createTestApp } from "../helpers/create-test-app.js";
 import { query, truncateAllTables } from "../helpers/database.js";
+
+const missingId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b";
 
 describe("Case study tables (e2e)", () => {
   let userId: string;
@@ -38,6 +54,200 @@ describe("Case study tables (e2e)", () => {
     ]);
 
     await query("delete from projects where id = $1", [caseStudy.id]);
+    expect(await query("select project_id from case_studies")).toEqual([]);
+  });
+});
+
+describe("Case studies for admins (e2e)", () => {
+  let app: INestApplication<App>;
+  // An admin with no row, who passes every role check; a case study belongs to no user.
+  let admin: Agent;
+
+  beforeAll(async () => {
+    app = await createTestApp();
+    admin = request.agent(app.getHttpServer()).set(await authHeader("admin"));
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  beforeEach(async () => {
+    await truncateAllTables();
+  });
+
+  async function create(body: Record<string, unknown> = { name: "Lindholmen" }): Promise<CaseStudy> {
+    const response = await admin.post("/api/admin/case-studies").send(body).expect(201);
+    return caseStudySchema.parse(response.body);
+  }
+
+  async function list(): Promise<CaseStudy[]> {
+    return caseStudyListSchema.parse((await admin.get("/api/admin/case-studies").expect(200)).body).items;
+  }
+
+  // A user's own project, which no case-study route may reach.
+  async function personalProjectId(): Promise<string> {
+    const user = await app
+      .get(UsersService)
+      .create({ email: "ada@example.com", name: "Ada", password: "correct horse" });
+    const ada = request.agent(app.getHttpServer()).set(await authHeader("user", { userId: user.id }));
+    return projectSchema.parse((await ada.post("/api/projects").send({ name: "Mine" }).expect(201)).body).id;
+  }
+
+  it("is for admins only", async () => {
+    const server = app.getHttpServer();
+    const user = await authHeader("user");
+
+    const anonymous = await request(server).get("/api/admin/case-studies").expect(401);
+    expect(errorResponseSchema.parse(anonymous.body).error.code).toBe("UNAUTHORIZED");
+    const listed = await request(server).get("/api/admin/case-studies").set(user).expect(403);
+    expect(errorResponseSchema.parse(listed.body).error.code).toBe("FORBIDDEN");
+    await request(server).post("/api/admin/case-studies").set(user).send({ name: "Lindholmen" }).expect(403);
+    await request(server).patch(`/api/admin/case-studies/${missingId}`).set(user).send({}).expect(403);
+    await request(server)
+      .put(`/api/admin/case-studies/${missingId}/published`)
+      .set(user)
+      .send({ published: true })
+      .expect(403);
+  });
+
+  describe("POST /api/admin/case-studies", () => {
+    it("creates a draft with no owner under a trimmed name, with its card and a Version 1 to start from", async () => {
+      const card = { tag: "Air Quality", description: "Along the quay.", studyDate: "2026-05-20" };
+
+      const caseStudy = await create({ name: "  Lindholmen  ", ...card });
+
+      expect(caseStudy).toEqual({ id: caseStudy.id, name: "Lindholmen", ...card, publishedAt: null });
+      expect(await query("select id, kind, user_id from projects")).toEqual([
+        { id: caseStudy.id, kind: "case_study", user_id: null },
+      ]);
+      const versions = await admin.get(`/api/projects/${caseStudy.id}/versions`).expect(200);
+      expect(versionPageSchema.parse(versions.body).items.map((version) => version.name)).toEqual(["Version 1"]);
+    });
+
+    it("leaves the card empty when only a name is given", async () => {
+      expect(await create({ name: "Lindholmen" })).toMatchObject({ tag: null, description: null, studyDate: null });
+    });
+
+    it("rejects an invalid body with the path of each issue, and creates nothing", async () => {
+      const response = await admin.post("/api/admin/case-studies").send({ studyDate: "in May" }).expect(400);
+
+      const { error } = errorResponseSchema.parse(response.body);
+      expect(error.code).toBe("VALIDATION_FAILED");
+      expect(error.errors?.map((issue) => issue.path).sort()).toEqual(["name", "studyDate"]);
+      expect(await query("select id from projects")).toEqual([]);
+    });
+  });
+
+  describe("GET /api/admin/case-studies", () => {
+    it("lists every case study, drafts included, by the study's date, newest first, and those without one last", async () => {
+      await create({ name: "Undated" });
+      const march = await create({ name: "March", studyDate: "2026-03-01" });
+      await create({ name: "May", studyDate: "2026-05-20" });
+      await admin.put(`/api/admin/case-studies/${march.id}/published`).send({ published: true }).expect(200);
+
+      expect((await list()).map((caseStudy) => caseStudy.name)).toEqual(["May", "March", "Undated"]);
+    });
+
+    it("leaves out personal projects", async () => {
+      await personalProjectId();
+
+      expect(await list()).toEqual([]);
+    });
+  });
+
+  describe("PATCH /api/admin/case-studies/:id", () => {
+    it("renames it and changes its card, emptying a field given null", async () => {
+      const { id } = await create({ name: "Lindholmen", tag: "Air Quality", description: "Along the quay." });
+
+      const response = await admin
+        .patch(`/api/admin/case-studies/${id}`)
+        .send({ name: "  Frihamnen  ", tag: null, studyDate: "2026-05-20" })
+        .expect(200);
+
+      const changed = { id, name: "Frihamnen", tag: null, description: "Along the quay.", studyDate: "2026-05-20" };
+      expect(caseStudySchema.parse(response.body)).toEqual({ ...changed, publishedAt: null });
+      expect(await list()).toEqual([{ ...changed, publishedAt: null }]);
+    });
+
+    it("changes nothing for an empty body", async () => {
+      const caseStudy = await create({ name: "Lindholmen", tag: "Air Quality" });
+
+      const response = await admin.patch(`/api/admin/case-studies/${caseStudy.id}`).send({}).expect(200);
+
+      expect(caseStudySchema.parse(response.body)).toEqual(caseStudy);
+    });
+
+    it("rejects a blank name", async () => {
+      const { id } = await create();
+
+      const response = await admin.patch(`/api/admin/case-studies/${id}`).send({ name: " " }).expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.errors?.map((issue) => issue.path)).toEqual(["name"]);
+    });
+
+    it("answers NOT_FOUND for a personal project, as for one that does not exist, and leaves it", async () => {
+      const personal = await personalProjectId();
+
+      const other = await admin.patch(`/api/admin/case-studies/${personal}`).send({ name: "Taken" }).expect(404);
+      const missing = await admin.patch(`/api/admin/case-studies/${missingId}`).send({ name: "None" }).expect(404);
+
+      expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+      expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
+      expect(await query("select name from projects")).toEqual([{ name: "Mine" }]);
+    });
+  });
+
+  describe("PUT /api/admin/case-studies/:id/published", () => {
+    async function setPublished(id: string, published: boolean): Promise<CaseStudy> {
+      const response = await admin.put(`/api/admin/case-studies/${id}/published`).send({ published }).expect(200);
+      return caseStudySchema.parse(response.body);
+    }
+
+    it("publishes a draft, keeps that time when published again, and makes it a draft again", async () => {
+      const { id } = await create();
+
+      const published = await setPublished(id, true);
+      expect(published.publishedAt).not.toBeNull();
+      // A minute into the past, so publishing again would show as a later time.
+      await query("update case_studies set published_at = published_at - interval '1 minute'");
+      const [before] = await list();
+
+      expect(await setPublished(id, true)).toEqual(before);
+      expect(await setPublished(id, false)).toEqual({ ...published, publishedAt: null });
+    });
+
+    it("rejects a body that doesn't say whether it is published", async () => {
+      const { id } = await create();
+
+      const response = await admin.put(`/api/admin/case-studies/${id}/published`).send({}).expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.errors?.map((issue) => issue.path)).toEqual(["published"]);
+    });
+
+    it("answers NOT_FOUND for a personal project, as for one that does not exist", async () => {
+      const personal = await personalProjectId();
+
+      const other = await admin
+        .put(`/api/admin/case-studies/${personal}/published`)
+        .send({ published: true })
+        .expect(404);
+      const missing = await admin
+        .put(`/api/admin/case-studies/${missingId}/published`)
+        .send({ published: true })
+        .expect(404);
+
+      expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+      expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
+    });
+  });
+
+  it("is deleted through its project, card included", async () => {
+    const { id } = await create();
+
+    await admin.delete(`/api/projects/${id}`).expect(204);
+
+    expect(await list()).toEqual([]);
     expect(await query("select project_id from case_studies")).toEqual([]);
   });
 });
