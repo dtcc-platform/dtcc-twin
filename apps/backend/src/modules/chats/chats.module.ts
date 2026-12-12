@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { GeocodingModule } from "../../infra/geocoding/geocoding.module.js";
 import { ModelModule } from "../../infra/model/model.module.js";
+import { SandboxModule } from "../../infra/sandbox/sandbox.module.js";
 import { StorageModule } from "../../infra/storage/storage.module.js";
 import { DatasetsModule } from "../datasets/datasets.module.js";
 import { JobsModule } from "../jobs/jobs.module.js";
@@ -22,6 +23,7 @@ import { WorkspaceDescriptions } from "./workspace-description.js";
   imports: [
     ModelModule,
     GeocodingModule,
+    SandboxModule,
     StorageModule,
     UsersModule,
     ProjectsModule,

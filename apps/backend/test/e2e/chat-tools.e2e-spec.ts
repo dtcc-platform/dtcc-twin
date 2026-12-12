@@ -163,6 +163,7 @@ describe("Chat tools (e2e)", () => {
     expect(step?.tools.map((tool) => tool.name)).toEqual([
       "get_dataset_parameters",
       "run_dataset",
+      "run_code",
       "add_layer",
       "update_layer",
       "find_place",

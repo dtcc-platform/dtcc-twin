@@ -10,3 +10,9 @@ export const chatTitleLength = 60;
 export const maxAreaSquareKilometres = 25;
 // The side of the box a place gets when it is a point, or smaller than this across.
 export const placeBoxMetres = 250;
+// The most the code sandbox is sent in one call, over all the result files it names.
+export const maxSandboxFileBytes = 100 * 1024 * 1024;
+// How much of what a script printed the model is handed.
+export const maxPrintedCharacters = 20_000;
+// How long a shutdown waits for running turns to close what they hold open; well inside the container's 30 s.
+export const shutdownWaitMs = 10_000;

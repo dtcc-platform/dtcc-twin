@@ -35,6 +35,8 @@ describe("envSchema", () => {
       JOB_LIMIT_PER_HOUR: 10,
       MODEL_THINKING_LEVEL: "low",
       GEOCODING_URL: "https://nominatim.openstreetmap.org",
+      SANDBOX_ENABLED: false,
+      SANDBOX_PACKAGES_DIR: ".data/sandbox-packages",
     });
     expect(MODEL_PROVIDER).toBeUndefined();
     expect(MODEL_ID).toBeUndefined();
@@ -134,6 +136,13 @@ describe("envSchema", () => {
     const wrong = envSchema.parse({ MODEL_PROVIDER: "no-such-provider", MODEL_THINKING_LEVEL: "extreme", ...required });
     expect(wrong.MODEL_PROVIDER).toBe("no-such-provider");
     expect(wrong.MODEL_THINKING_LEVEL).toBe("extreme");
+  });
+
+  it("switches the code sandbox on only for true, and takes an empty SANDBOX_ENABLED as off", () => {
+    expect(envSchema.parse({ SANDBOX_ENABLED: "true", ...required }).SANDBOX_ENABLED).toBe(true);
+    expect(envSchema.parse({ SANDBOX_ENABLED: "false", ...required }).SANDBOX_ENABLED).toBe(false);
+    expect(envSchema.parse({ SANDBOX_ENABLED: "", ...required }).SANDBOX_ENABLED).toBe(false);
+    expect(() => envSchema.parse({ SANDBOX_ENABLED: "maybe", ...required })).toThrow(/SANDBOX_ENABLED/);
   });
 
   it("treats empty engine variables as unset, since .env.example leaves them empty", () => {

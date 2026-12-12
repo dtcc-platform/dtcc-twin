@@ -103,6 +103,17 @@ export class ToolRunner {
     return results;
   }
 
+  /** Tells the tools that keep something open for a turn that it has ended. Never throws. */
+  async turnEnded(turnId: string): Promise<void> {
+    for (const tool of this.byName.values()) {
+      try {
+        await tool.turnEnded?.(turnId);
+      } catch (error) {
+        this.logger.warn(`Tool ${tool.name} could not close turn ${turnId}: ${String(error)}`);
+      }
+    }
+  }
+
   private async ended(
     job: Job,
     call: ToolCall,

@@ -11,7 +11,7 @@ import {
 import { answerOffers } from "./answer-offers.js";
 import type { StoredToolCall } from "./chat-messages.table.js";
 import type { ModelRequest } from "./chat-turns.table.js";
-import { maxAttemptsPerTurn, maxOutputTokensPerStep, maxStepsPerTurn } from "./chats.constants.js";
+import { maxAttemptsPerTurn, maxOutputTokensPerStep, maxStepsPerTurn, shutdownWaitMs } from "./chats.constants.js";
 import { ChatsRepository, type ClaimedTurn, type StoredMessage } from "./chats.repository.js";
 import { fixedText } from "./fixed-text.js";
 import { ToolContexts } from "./tools/tool-contexts.js";
@@ -27,7 +27,7 @@ import { WorkspaceDescriptions, type ChatResult } from "./workspace-description.
 @Injectable()
 export class TurnRunner implements OnApplicationShutdown {
   private readonly logger = new Logger(TurnRunner.name);
-  private readonly running = new Map<string, AbortController>();
+  private readonly running = new Map<string, { abort: AbortController; ended: Promise<void> }>();
 
   constructor(
     private readonly repository: ChatsRepository,
@@ -45,11 +45,11 @@ export class TurnRunner implements OnApplicationShutdown {
   async run(turnId: string): Promise<void> {
     if (this.running.has(turnId)) return;
     // Before the claim, so the queue's sweep never takes a turn this process has just claimed for a lost one.
-    const abort = new AbortController();
-    this.running.set(turnId, abort);
+    const run = { abort: new AbortController(), ended: Promise.resolve() };
+    this.running.set(turnId, run);
+    run.ended = this.claimAndAnswer(turnId, run.abort.signal);
     try {
-      const turn = await this.repository.claimTurn(turnId);
-      if (turn) await this.answer(turn, abort.signal);
+      await run.ended;
     } finally {
       this.running.delete(turnId);
     }
@@ -57,12 +57,31 @@ export class TurnRunner implements OnApplicationShutdown {
 
   /** Stops the turn if this process is running it: for a turn whose chat is gone. */
   abort(turnId: string): void {
-    this.running.get(turnId)?.abort();
+    this.running.get(turnId)?.abort.abort();
   }
 
-  // A turn cut off here keeps its state, so the next start of the backend runs it again.
-  onApplicationShutdown(): void {
-    for (const abort of this.running.values()) abort.abort();
+  /**
+   * A turn cut off here keeps its state, so the next start of the backend runs it again. What it held open
+   * outside this process, such as a sandbox session, is closed first, for as long as a shutdown can wait.
+   */
+  async onApplicationShutdown(): Promise<void> {
+    const runs = [...this.running.values()];
+    for (const { abort } of runs) abort.abort();
+    let timer: NodeJS.Timeout | undefined;
+    const waitedEnough = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, shutdownWaitMs);
+    });
+    await Promise.race([Promise.allSettled(runs.map(({ ended }) => ended)), waitedEnough]);
+    clearTimeout(timer);
+  }
+
+  private async claimAndAnswer(turnId: string, signal: AbortSignal): Promise<void> {
+    try {
+      const turn = await this.repository.claimTurn(turnId);
+      if (turn) await this.answer(turn, signal);
+    } finally {
+      await this.tools.turnEnded(turnId);
+    }
   }
 
   private async answer(turn: ClaimedTurn, signal: AbortSignal): Promise<void> {

@@ -68,4 +68,6 @@ export type Tool<Input = unknown> = {
   execute(input: Input, context: ToolContext): Promise<ToolResult | StartedJob>;
   /** For a tool that starts jobs: what the model gets once its job has completed. */
   completed?(job: Job, started: StartedJob, context: ToolContext): Promise<ToolResult>;
+  /** For a tool that keeps something open for a turn's calls: told once the turn has ended, however it ended. */
+  turnEnded?(turnId: string): Promise<void>;
 };

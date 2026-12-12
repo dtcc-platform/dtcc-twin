@@ -66,7 +66,8 @@ export class WorkspaceDescriptions {
       items.map(async (layer) => {
         const job = await this.jobs.get(userId, layer.jobId);
         const shown = layer.visible ? "shown" : "hidden";
-        return `- "${layer.name}": Dataset ${job.dataset}, ${parametersOf(job)}, ${when(job)}, ${shown}. [result ${job.id}]`;
+        const file = job.artifactFormat === null ? "no file" : `a ${job.artifactFormat} file`;
+        return `- "${layer.name}": Dataset ${job.dataset}, ${parametersOf(job)}, ${when(job)}, ${file}, ${shown}. [result ${job.id}]`;
       }),
     );
   }

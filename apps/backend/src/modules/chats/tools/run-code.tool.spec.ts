@@ -1,0 +1,246 @@
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { NotFoundException, ServiceUnavailableException } from "@nestjs/common";
+import type { Job } from "@repo/contracts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fakeSandbox } from "../../../../test/helpers/fake-sandbox.js";
+import { RunCodeTool } from "./run-code.tool.js";
+import type { ToolContext } from "./tool.js";
+
+const jobId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a80";
+const otherJobId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a81";
+const geojson = '{"type":"FeatureCollection","features":[]}';
+
+let packagesDir: string;
+
+beforeAll(async () => {
+  packagesDir = await mkdtemp(join(tmpdir(), "sandbox-packages-"));
+  await mkdir(join(packagesDir, "pyproj"));
+  await writeFile(join(packagesDir, "pyproj", "pyproj-3.8.0-cp312-cp312-manylinux_2_28_aarch64.whl"), "wheel");
+  await writeFile(join(packagesDir, "pyproj", "certifi-2026.11.20-py3-none-any.whl"), "wheel");
+});
+
+afterAll(async () => {
+  await rm(packagesDir, { recursive: true, force: true });
+});
+
+type Options = {
+  /** What the job is, beyond a completed buildings run with a geojson file. */
+  job?: Partial<Job>;
+  /** Whether the chat has the job as a result; it does unless said. */
+  chatHasIt?: boolean;
+  /** Whether the open area has the job as a layer. */
+  layerOfOpenArea?: boolean;
+  /** The file's size in bytes, when it is to be larger than what is there. */
+  bytes?: number;
+  packagesDir?: string;
+  /** Whether the sandbox is switched on; it is unless said. */
+  enabled?: boolean;
+  /** A second result of the chat, with a file of this many bytes. */
+  otherBytes?: number;
+};
+
+function setup(options: Options = {}) {
+  const sandbox = fakeSandbox();
+  const job = { id: jobId, dataset: "buildings", state: "completed", artifactFormat: "geojson", ...options.job } as Job;
+  const jobs = {
+    get: (_userId: string, id: string) =>
+      id === jobId || (id === otherJobId && options.otherBytes !== undefined)
+        ? Promise.resolve({ ...job, id })
+        : Promise.reject(new NotFoundException(`Job ${id} not found`)),
+    artifact: (_userId: string, id: string) => {
+      const bytes = id === otherJobId ? options.otherBytes : options.bytes;
+      return Promise.resolve({
+        content: bytes === undefined ? Readable.from([Buffer.from(geojson)]) : large(bytes),
+        fileName: "buildings.geojson",
+        mediaType: "application/geo+json",
+      });
+    },
+  };
+  const layers = {
+    findByJob: () => Promise.resolve(options.layerOfOpenArea ? { id: "layer-1", jobId } : undefined),
+  };
+  const config = { get: () => options.packagesDir ?? packagesDir };
+  const context = {
+    userId: "user-1",
+    turnId: "turn-1",
+    areaId: "area-1",
+    signal: new AbortController().signal,
+    resultAreaId: () => Promise.resolve(options.chatHasIt === false ? undefined : "area-1"),
+  } as unknown as ToolContext;
+  const client = { ...sandbox.client, enabled: options.enabled ?? true };
+  const tool = new RunCodeTool(client as never, jobs as never, layers as never, config as never);
+  return { tool, context, sandbox };
+}
+
+/** A stream of `bytes` zeros, in pieces, never held whole. */
+function large(bytes: number): Readable {
+  const piece = Buffer.alloc(1024 * 1024);
+  let left = bytes;
+  return new Readable({
+    read() {
+      if (left <= 0) return void this.push(null);
+      const next = piece.subarray(0, Math.min(piece.length, left));
+      left -= next.length;
+      this.push(next);
+    },
+  });
+}
+
+const named = [{ result: jobId, name: "buildings" }];
+
+describe("run_code", () => {
+  it("writes each named result beside the script under its name and format, and returns what was printed", async () => {
+    const { tool, context, sandbox } = setup();
+    sandbox.next({ stdout: "0 features\n" });
+
+    const result = await tool.execute({ script: "print('x')", results: named }, context);
+
+    const [session] = sandbox.sessions;
+    expect(session?.files.get("buildings.geojson")?.toString("utf8")).toBe(geojson);
+    expect(session?.scripts).toEqual(["print('x')"]);
+    expect(result).toEqual({
+      output: { printed: "0 features\n", files: [{ result: jobId, file: "buildings.geojson" }] },
+    });
+  });
+
+  it("uses one session for a turn, writes a file once, and stops the session when the turn ends", async () => {
+    const { tool, context, sandbox } = setup();
+
+    await tool.execute({ script: "print(1)", results: named }, context);
+    sandbox.sessions[0]?.files.clear();
+    const second = await tool.execute({ script: "print(2)", results: named }, context);
+
+    expect(sandbox.sessions).toHaveLength(1);
+    // Not written again: it is in the session already.
+    expect(sandbox.sessions[0]?.files.size).toBe(0);
+    expect(second).toMatchObject({ output: { files: [{ result: jobId, file: "buildings.geojson" }] } });
+
+    await tool.turnEnded("turn-1");
+    expect(sandbox.sessions[0]?.stopped).toBe(true);
+    // Another turn, or this one starting again, gets a session of its own.
+    await tool.execute({ script: "print(3)" }, context);
+    expect(sandbox.sessions).toHaveLength(2);
+  });
+
+  it("reads a layer of the open area the chat never ran, and refuses a result that is neither", async () => {
+    const asLayer = setup({ chatHasIt: false, layerOfOpenArea: true });
+    await expect(asLayer.tool.execute({ script: "print(1)", results: named }, asLayer.context)).resolves.toBeDefined();
+
+    const neither = setup({ chatHasIt: false });
+    await expect(neither.tool.execute({ script: "print(1)", results: named }, neither.context)).rejects.toThrow(
+      /not a result of this chat/,
+    );
+    expect(neither.sandbox.sessions).toEqual([]);
+  });
+
+  it("refuses a result that has not completed, one with no file, and two results under one name", async () => {
+    const running = setup({ job: { state: "running" } });
+    await expect(running.tool.execute({ script: "print(1)", results: named }, running.context)).rejects.toThrow(
+      /has not completed/,
+    );
+
+    const noFile = setup({ job: { artifactFormat: null } });
+    await expect(noFile.tool.execute({ script: "print(1)", results: named }, noFile.context)).rejects.toThrow(
+      /no file/,
+    );
+
+    const twice = setup();
+    const sameName = [...named, { result: otherJobId, name: "buildings" }];
+    await expect(twice.tool.execute({ script: "print(1)", results: sameName }, twice.context)).rejects.toThrow(
+      /one name/,
+    );
+  });
+
+  it("does not send a result above 100 MB, and says so", async () => {
+    const { tool, context, sandbox } = setup({ bytes: 101 * 1024 * 1024 });
+
+    await expect(tool.execute({ script: "print(1)", results: named }, context)).rejects.toThrow(/more than 100 MB/);
+    // Nothing of it reached the sandbox.
+    expect(sandbox.sessions[0]?.files.size ?? 0).toBe(0);
+  });
+
+  it("refuses results that add up to more than 100 MB, having read no more than it had to", async () => {
+    const { tool, context } = setup({ bytes: 60 * 1024 * 1024, otherBytes: 60 * 1024 * 1024 });
+    const both = [...named, { result: otherJobId, name: "trees" }];
+
+    await expect(tool.execute({ script: "print(1)", results: both }, context)).rejects.toThrow(
+      /add up to more than 100 MB/,
+    );
+  });
+
+  it("says that working on results is not available when the sandbox is switched off", async () => {
+    const { tool, context, sandbox } = setup({ enabled: false });
+
+    await expect(tool.execute({ script: "print(1)", results: named }, context)).rejects.toThrow(/not available/);
+    expect(sandbox.sessions).toEqual([]);
+  });
+
+  it("installs pyproj from the package files it holds, once in a session", async () => {
+    const { tool, context, sandbox } = setup();
+
+    await tool.execute({ script: "import pyproj", libraries: ["pyproj"] }, context);
+    await tool.execute({ script: "import pyproj", libraries: ["pyproj"] }, context);
+
+    const [session] = sandbox.sessions;
+    expect([...(session?.files.keys() ?? [])].toSorted()).toEqual([
+      "packages/certifi-2026.11.20-py3-none-any.whl",
+      "packages/pyproj-3.8.0-cp312-cp312-manylinux_2_28_aarch64.whl",
+    ]);
+    expect(session?.commands).toEqual(["pip install --quiet --no-index --find-links packages pyproj"]);
+  });
+
+  it("says a library is not available when its package files are not there", async () => {
+    const { tool, context } = setup({ packagesDir: join(packagesDir, "missing") });
+
+    await expect(tool.execute({ script: "import pyproj", libraries: ["pyproj"] }, context)).rejects.toThrow(
+      /pyproj is not available/,
+    );
+  });
+
+  it("refuses with the script's error when the script fails", async () => {
+    const { tool, context, sandbox } = setup();
+    sandbox.next({ stdout: "before\n", stderr: "ZeroDivisionError: division by zero", failed: true });
+
+    await expect(tool.execute({ script: "1/0" }, context)).rejects.toThrow(/ZeroDivisionError/);
+  });
+
+  it("passes on that the sandbox cannot be reached, and starts afresh the next time", async () => {
+    const { tool, context, sandbox } = setup();
+    await tool.execute({ script: "print(1)" }, context);
+    sandbox.unreachable();
+
+    await expect(tool.execute({ script: "print(2)" }, context)).rejects.toThrow(ServiceUnavailableException);
+    sandbox.reset();
+    await tool.execute({ script: "print(3)" }, context);
+    expect(sandbox.sessions).toHaveLength(1);
+  });
+
+  it("cuts what a script printed to a size the model can take", async () => {
+    const { tool, context, sandbox } = setup();
+    sandbox.next({ stdout: "x".repeat(50_000) });
+
+    const { output } = (await tool.execute({ script: "print('x' * 50000)" }, context)) as {
+      output: { printed: string };
+    };
+
+    expect(output.printed.length).toBeLessThan(21_000);
+    expect(output.printed).toContain("cut");
+  });
+
+  it("accepts only a script, results named in simple words, and the libraries it offers", () => {
+    const { tool } = setup();
+
+    expect(tool.input.safeParse({ script: "print(1)" }).success).toBe(true);
+    expect(tool.input.safeParse({}).success).toBe(false);
+    expect(tool.input.safeParse({ script: "" }).success).toBe(false);
+    expect(tool.input.safeParse({ script: "x", results: [{ result: jobId, name: "../etc/passwd" }] }).success).toBe(
+      false,
+    );
+    expect(tool.input.safeParse({ script: "x", results: [{ result: "not-an-id", name: "a" }] }).success).toBe(false);
+    expect(tool.input.safeParse({ script: "x", libraries: ["rasterio"] }).success).toBe(false);
+    expect(tool.input.safeParse({ script: "x", path: "/tmp" }).success).toBe(false);
+  });
+});
