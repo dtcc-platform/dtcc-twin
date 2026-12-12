@@ -8,12 +8,13 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { recentProjects, useOpenProject } from "@/features/workspace/use-open-project";
 import { NewProjectDialog } from "../new-project-dialog/new-project-dialog";
+import { CaseStudies } from "./case-studies/case-studies";
 import { ProjectCard } from "./project-card/project-card";
 import { shownProjects, type ProjectSort } from "./shown-projects.ts";
 
 type AllProjectsDialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
 
-/** The user's projects as cards, to open, add, rename or delete one. */
+/** The user's projects as cards, to open, add, rename or delete one; and, on a tab of their own, the case studies. */
 export function AllProjectsDialog({ open, onOpenChange }: AllProjectsDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -29,7 +30,37 @@ export function AllProjectsDialog({ open, onOpenChange }: AllProjectsDialogProps
   );
 }
 
+type Tab = "mine" | "case-studies";
+
 function AllProjects({ onOpened }: { onOpened: () => void }) {
+  const open = useOpenProject();
+  // On the tab that holds what is open.
+  const [tab, setTab] = useState<Tab>(open.status === "open" && open.scope !== "personal" ? "case-studies" : "mine");
+
+  return (
+    <>
+      <DialogTitle className="sr-only">Projects</DialogTitle>
+      <Tabs
+        value={tab}
+        onValueChange={(value: Tab) => {
+          setTab(value);
+        }}
+      >
+        <TabsList variant="line" className="w-full justify-start border-b">
+          <TabsTrigger value="mine" className="flex-none px-3 text-base data-active:text-primary">
+            My Projects
+          </TabsTrigger>
+          <TabsTrigger value="case-studies" className="flex-none px-3 text-base data-active:text-primary">
+            Case Studies
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+      {tab === "mine" ? <MyProjects onOpened={onOpened} /> : <CaseStudies onOpened={onOpened} />}
+    </>
+  );
+}
+
+function MyProjects({ onOpened }: { onOpened: () => void }) {
   const projects = useQuery(recentProjects);
   const open = useOpenProject();
   const [creating, setCreating] = useState(false);
@@ -40,17 +71,6 @@ function AllProjects({ onOpened }: { onOpened: () => void }) {
 
   return (
     <>
-      <DialogTitle className="sr-only">Projects</DialogTitle>
-      <Tabs defaultValue="mine">
-        <TabsList variant="line" className="w-full justify-start border-b">
-          <TabsTrigger value="mine" className="flex-none px-3 text-base data-active:text-primary">
-            My Projects
-          </TabsTrigger>
-          <TabsTrigger value="case-studies" disabled className="flex-none px-3 text-base">
-            Case Studies
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
       <div className="flex items-center gap-2">
         <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-medium text-primary">
           All ({projects.data?.total ?? 0})
