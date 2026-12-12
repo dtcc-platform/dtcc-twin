@@ -7,6 +7,9 @@ import { chats } from "./chats.table.js";
 /** What one request to the model used, and who answered it. */
 export type ModelRequest = Usage & { provider: string; modelId: string };
 
+/** A job the turn started, and the start of the turn (`attempts`) that last asked for it. */
+export type StartedByTurn = { id: string; attempt: number };
+
 export const chatTurns = snakeCase.table(
   "chat_turns",
   {
@@ -22,6 +25,8 @@ export const chatTurns = snakeCase.table(
     // How many times the turn has been started; it starts again after a restart of the backend.
     attempts: integer().notNull().default(0),
     modelRequests: jsonb().$type<ModelRequest[]>().notNull().default([]),
+    // The jobs the turn itself started, so a turn that starts again goes back to them and counts them once.
+    startedJobs: jsonb().$type<StartedByTurn[]>().notNull().default([]),
     ...timestamps,
   },
   (table) => [

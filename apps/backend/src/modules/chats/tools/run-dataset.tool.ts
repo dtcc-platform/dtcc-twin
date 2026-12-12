@@ -6,6 +6,8 @@ import { swerefBounds } from "../../../common/geo/sweref.js";
 import { PackageStorage } from "../../../infra/storage/package-storage.js";
 import { DatasetsService } from "../../datasets/datasets.service.js";
 import { JobsService } from "../../jobs/jobs.service.js";
+import { maxJobsPerTurn } from "../chats.constants.js";
+import { stockholmTime } from "../stockholm-time.js";
 import { humanize } from "./humanize.js";
 import { isSetByTheRun } from "./run-parameters.js";
 import type { StartedJob, Tool, ToolContext, ToolLabel, ToolResult } from "./tool.js";
@@ -24,6 +26,13 @@ const input = z.strictObject({
     .string()
     .optional()
     .describe("The web format of the result's file, such as tif. Leave out for the one the map draws."),
+  fresh: z
+    .boolean()
+    .optional()
+    .describe(
+      "True to run now even when an earlier run asked for the same: when the user asks to run it again, and " +
+        "always for data that changes often, such as weather, air quality and transit.",
+    ),
 });
 type Input = z.infer<typeof input>;
 
@@ -34,8 +43,10 @@ const preferredFormats = ["png", "geojson"];
 export class RunDatasetTool implements Tool<Input> {
   readonly name = "run_dataset";
   readonly description =
-    "Runs a Dataset on an area of the open version and waits for it. Returns the new result with its manifest. " +
-    "Use it to get data the workspace does not have.";
+    "Runs a Dataset on an area of the open version and waits for it. Returns the result with its manifest: a new " +
+    "one, or an earlier run of yours or the user's that asked for the same Dataset, parameters, area and " +
+    "format, with when it was produced. Use it to get data the workspace does not have. " +
+    `One question can start at most ${String(maxJobsPerTurn)} runs; an earlier run that is used is not one.`;
   readonly input = input;
 
   constructor(
@@ -51,7 +62,7 @@ export class RunDatasetTool implements Tool<Input> {
   }
 
   async execute(
-    { dataset: name, area: areaName, parameters = {}, format }: Input,
+    { dataset: name, area: areaName, parameters = {}, format, fresh = false }: Input,
     context: ToolContext,
   ): Promise<StartedJob> {
     if ("format" in parameters) throw new BadRequestException("Set the format with `format`, not as a parameter");
@@ -62,28 +73,60 @@ export class RunDatasetTool implements Tool<Input> {
     const dataset = await this.datasets.get(name);
     const area = await context.area(areaName);
     const artifactFormat = formatFor(dataset, parameters, format);
-    // The lookups above take time, and a turn stopped meanwhile must not start a job. One accepted runs on.
-    context.signal.throwIfAborted();
-    // An ordinary job, as the Datasets form starts one: the same limit, and the same place in Downloads.
-    const job = await this.jobs.create(context.userId, {
+    const body = {
       dataset: dataset.name,
       parameters: { ...parameters, bounds: swerefBounds(area.box) },
       ...(artifactFormat !== undefined && { artifactFormat }),
-    });
-    return { job, about: `${dataset.name} on "${area.name}"` };
+    };
+    const about = `${dataset.name} on "${area.name}"`;
+
+    const startedByTurn = await context.startedJobs();
+    // A turn that starts again is asked for its runs again, each under a new call id: a job an earlier start
+    // left for the same run is that run, whatever became of it, and nothing is started in its place.
+    for (const { id } of startedByTurn.filter(({ attempt }) => attempt < context.attempt)) {
+      const left = await this.jobs.get(context.userId, id);
+      if (!asksForTheSame(left, body)) continue;
+      await context.jobStarted(left.id);
+      return { job: left, about };
+    }
+    if (!fresh) {
+      const same = await this.jobs.findSame(context.userId, body);
+      if (same) return { job: same, about, reused: !startedByTurn.some(({ id }) => id === same.id) };
+    }
+    if (startedByTurn.length >= maxJobsPerTurn) {
+      throw new BadRequestException(
+        `One question can start at most ${String(maxJobsPerTurn)} runs, and this one already has. It was not started.`,
+      );
+    }
+
+    // The lookups above take time, and a turn stopped meanwhile must not start a job. One accepted runs on.
+    context.signal.throwIfAborted();
+    // An ordinary job, as the Datasets form starts one: the same limit, and the same place in Downloads.
+    const job = await this.jobs.create(context.userId, body);
+    await context.jobStarted(job.id);
+    return { job, about };
   }
 
-  async completed(job: Job): Promise<ToolResult> {
+  async completed(job: Job, { reused }: StartedJob): Promise<ToolResult> {
     return {
       output: {
         result: job.id,
         dataset: job.dataset,
         format: job.artifactFormat,
-        producedAt: job.completedAt,
+        producedAt: job.completedAt === null ? null : `${stockholmTime(job.completedAt)}, Europe/Stockholm`,
+        ...(reused && { reused: "An earlier run was used; nothing was run now." }),
         manifest: await this.storage.manifest(job.id),
       },
     };
   }
+}
+
+function asksForTheSame(job: Job, body: { dataset: string; parameters: unknown; artifactFormat?: string }): boolean {
+  return (
+    job.dataset === body.dataset &&
+    job.artifactFormat === (body.artifactFormat ?? null) &&
+    isDeepStrictEqual(job.parameters, body.parameters)
+  );
 }
 
 /**

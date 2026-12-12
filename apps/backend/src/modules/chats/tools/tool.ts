@@ -1,5 +1,6 @@
 import type { Area, Job } from "@repo/contracts";
 import type { z } from "zod";
+import type { StartedByTurn } from "../chat-turns.table.js";
 
 /**
  * What every tool is handed besides its input. The loop fills it from the question as it was sent, so the model
@@ -15,6 +16,12 @@ export type ToolContext = {
   areaName: string | null;
   /** Raised when the chat is deleted or the backend shuts down. */
   signal: AbortSignal;
+  /** Which start of the turn this is: above 1 when the turn was cut off and starts again. */
+  attempt: number;
+  /** The jobs the turn has started, each with the start of the turn that last asked for it. */
+  startedJobs(): Promise<StartedByTurn[]>;
+  /** Records a job as asked for in this start of the turn: one just started, or one an earlier start left. */
+  jobStarted(jobId: string): Promise<void>;
   /**
    * The one way a tool gets an area: the open area, or the open version's area of that name. Throws what the
    * model is to be told when there is none. Nothing outside the open version can be reached through it.
@@ -28,8 +35,11 @@ export type ToolLabel = { text: string; subject?: string };
 /** What goes back to the model: anything that can be written as JSON. */
 export type ToolResult = { output: unknown };
 
-/** A job the call started, for the loop to wait on; `about` says what it holds, such as `buildings on "Centrum"`. */
-export type StartedJob = { job: Job; about: string };
+/**
+ * A job for the loop to wait on; `about` says what it holds, such as `buildings on "Centrum"`. `reused` when the
+ * call started nothing and the job is an earlier one that asked for the same.
+ */
+export type StartedJob = { job: Job; about: string; reused?: boolean };
 
 /**
  * An ability the model can call that is not a Dataset. To add one: a class like this, and a line in `tools.ts`.
@@ -47,5 +57,5 @@ export type Tool<Input = unknown> = {
    */
   execute(input: Input, context: ToolContext): Promise<ToolResult | StartedJob>;
   /** For a tool that starts jobs: what the model gets once its job has completed. */
-  completed?(job: Job, context: ToolContext): Promise<ToolResult>;
+  completed?(job: Job, started: StartedJob, context: ToolContext): Promise<ToolResult>;
 };

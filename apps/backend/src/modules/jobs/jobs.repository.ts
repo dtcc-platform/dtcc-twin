@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
 import type { CreateJobBody, Job } from "@repo/contracts";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../../infra/database/database.js";
 import { jobs } from "./jobs.table.js";
 
@@ -28,6 +28,30 @@ export class JobsRepository {
       .from(jobs)
       .where(and(eq(jobs.userId, userId), eq(jobs.id, id)));
     return row && toStoredJob(row);
+  }
+
+  /** The user's jobs that asked for exactly this and have not failed or been cancelled, newest first. */
+  async findSame(
+    userId: string,
+    { dataset, parameters, artifactFormat }: CreateJobBody,
+    limit: number,
+  ): Promise<StoredJob[]> {
+    const rows = await this.db
+      .select()
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.userId, userId),
+          eq(jobs.dataset, dataset),
+          // jsonb compares by value, so the order of the keys does not matter.
+          sql`${jobs.parameters} = ${JSON.stringify(parameters)}::jsonb`,
+          sql`${jobs.artifactFormat} is not distinct from ${artifactFormat ?? null}`,
+          inArray(jobs.state, ["queued", "running", "completed"]),
+        ),
+      )
+      .orderBy(desc(jobs.createdAt), desc(jobs.id))
+      .limit(limit);
+    return rows.map(toStoredJob);
   }
 
   async insert(userId: string, values: CreateJobBody & { engineJobId: string }): Promise<StoredJob> {

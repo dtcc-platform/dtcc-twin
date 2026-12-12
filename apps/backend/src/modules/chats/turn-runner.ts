@@ -156,6 +156,9 @@ export class TurnRunner implements OnApplicationShutdown {
       areaId: where.areaId,
       areaName: where.areaName,
       signal,
+      attempt: turn.attempts,
+      startedJobs: () => this.repository.findStartedJobs(turn.id),
+      jobStarted: (jobId) => this.repository.saveStartedJob(turn, jobId),
     });
     return {
       system: `${fixedText}\n\n${catalogue}`,

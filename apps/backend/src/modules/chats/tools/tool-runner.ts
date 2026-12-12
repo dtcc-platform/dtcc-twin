@@ -94,19 +94,25 @@ export class ToolRunner {
     for (const [position, { index, call, tool, started }] of waiting.entries()) {
       const job = jobs[position] ?? started.job;
       const about = { job: { id: job.id, about: started.about } };
-      results[index] = { ...(await this.ended(job, call, tool, context)), ...about };
+      results[index] = { ...(await this.ended(job, call, tool, started, context)), ...about };
     }
     return results;
   }
 
-  private async ended(job: Job, call: ToolCall, tool: Tool, context: ToolContext): Promise<StoredToolCall> {
+  private async ended(
+    job: Job,
+    call: ToolCall,
+    tool: Tool,
+    started: StartedJob,
+    context: ToolContext,
+  ): Promise<StoredToolCall> {
     if (job.state === "cancelled") return failed(call, "The run was cancelled.");
     // The Engine passes on what kind of error it was and nothing more.
     if (job.state !== "completed")
       return failed(call, `${job.error ?? "The run failed"}. The reason is not available.`);
     if (!tool.completed) return succeeded(call, "Completed.");
     try {
-      return succeeded(call, (await tool.completed(job, context)).output);
+      return succeeded(call, (await tool.completed(job, started, context)).output);
     } catch (error) {
       if (context.signal.aborted) throw error;
       return failed(call, this.reasonOf(error, call));

@@ -13,7 +13,7 @@ import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../../infra/database/database.js";
 import { projects } from "../projects/projects.table.js";
 import { chatMessages, type StoredToolCall } from "./chat-messages.table.js";
-import { chatTurns, type ModelRequest } from "./chat-turns.table.js";
+import { chatTurns, type ModelRequest, type StartedByTurn } from "./chat-turns.table.js";
 import { chats } from "./chats.table.js";
 
 /** A turn the worker has taken: `attempts` counts this start. */
@@ -205,6 +205,25 @@ export class ChatsRepository {
   }
 
   /** Stores one step's tool calls, each with its result, for the steps and questions that follow to read. */
+  /** The jobs the turn has started so far; none once its chat is gone. */
+  async findStartedJobs(turnId: string): Promise<StartedByTurn[]> {
+    const [row] = await this.db
+      .select({ startedJobs: chatTurns.startedJobs })
+      .from(chatTurns)
+      .where(eq(chatTurns.id, turnId));
+    return row?.startedJobs ?? [];
+  }
+
+  /** Records the job as asked for in this start of the turn: a new one, or one an earlier start had started. */
+  async saveStartedJob(turn: ClaimedTurn, jobId: string): Promise<void> {
+    // Only the turn's own run writes this, one call at a time.
+    const others = (await this.findStartedJobs(turn.id)).filter((job) => job.id !== jobId);
+    await this.db
+      .update(chatTurns)
+      .set({ startedJobs: [...others, { id: jobId, attempt: turn.attempts }] })
+      .where(eq(chatTurns.id, turn.id));
+  }
+
   async insertToolCalls(turn: ClaimedTurn, toolCalls: StoredToolCall[]): Promise<void> {
     await this.db
       .insert(chatMessages)

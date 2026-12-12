@@ -2,6 +2,7 @@ import { BadRequestException, HttpException } from "@nestjs/common";
 import type { Area, CreateJobBody, Dataset, Job } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { RunDatasetTool } from "./run-dataset.tool.js";
+import type { StartedByTurn } from "../chat-turns.table.js";
 import type { ToolContext } from "./tool.js";
 
 const centrum: Area = {
@@ -38,8 +39,20 @@ const smoke: Dataset = {
   timeoutHint: null,
 };
 
-function setup(options: { refuse?: HttpException; noArea?: boolean } = {}) {
+type Options = {
+  refuse?: HttpException;
+  noArea?: boolean;
+  /** The user's earlier job that asked for the same, if any. */
+  earlier?: Job;
+  /** The jobs the turn has started already, and in which start of it. */
+  startedByTurn?: StartedByTurn[];
+  /** Which start of the turn this is. */
+  attempt?: number;
+};
+
+function setup(options: Options = {}) {
   const created: { userId: string; body: CreateJobBody }[] = [];
+  const startedByTurn = [...(options.startedByTurn ?? [])];
   const job = { id: "job-1", dataset: "smoke", artifactFormat: "png", completedAt: "2026-12-12T10:05:00.000Z" } as Job;
   const datasets = { get: () => Promise.resolve(smoke) };
   const jobs = {
@@ -48,16 +61,41 @@ function setup(options: { refuse?: HttpException; noArea?: boolean } = {}) {
       created.push({ userId, body });
       return Promise.resolve(job);
     },
+    findSame: () => Promise.resolve(options.earlier),
+    get: (_userId: string, id: string) =>
+      options.earlier?.id === id ? Promise.resolve(options.earlier) : Promise.reject(new Error(`No job ${id}`)),
   };
   const storage = { manifest: () => Promise.resolve({ title: "Smoke", artifacts: [] }) };
   const context = {
     userId: "user-1",
     areaName: "Centrum",
     signal: new AbortController().signal,
+    attempt: options.attempt ?? 1,
+    startedJobs: () => Promise.resolve([...startedByTurn]),
+    jobStarted: (jobId: string) => {
+      const kept = startedByTurn.filter(({ id }) => id !== jobId);
+      startedByTurn.splice(0, startedByTurn.length, ...kept, { id: jobId, attempt: options.attempt ?? 1 });
+      return Promise.resolve();
+    },
     area: () =>
       options.noArea ? Promise.reject(new BadRequestException("No area is open")) : Promise.resolve(centrum),
   } as unknown as ToolContext;
-  return { tool: new RunDatasetTool(datasets as never, jobs as never, storage as never), context, created, job };
+  const tool = new RunDatasetTool(datasets as never, jobs as never, storage as never);
+  return { tool, context, created, job, startedByTurn };
+}
+
+/** A job the turn started for smoke on Centrum with no parameters set, as `execute` would have. */
+async function ownJob(state: Job["state"]): Promise<Job> {
+  const { tool, context, created } = setup();
+  await tool.execute({ dataset: "smoke" }, context);
+  const body = created[0]?.body;
+  return {
+    id: "job-0",
+    dataset: "smoke",
+    parameters: body?.parameters,
+    artifactFormat: body?.artifactFormat ?? null,
+    state,
+  } as Job;
 }
 
 describe("run_dataset", () => {
@@ -132,15 +170,78 @@ describe("run_dataset", () => {
     await expect(tool.execute({ dataset: "smoke" }, context)).rejects.toBe(limit);
   });
 
-  it("gives the completed job's id and whole manifest", async () => {
+  it("uses an earlier job that asked for the same, and starts one all the same when asked for a fresh run", async () => {
+    const earlier = { id: "job-0", dataset: "smoke", state: "completed" } as Job;
+    const used = setup({ earlier });
+
+    expect(await used.tool.execute({ dataset: "smoke" }, used.context)).toEqual({
+      job: earlier,
+      about: 'smoke on "Centrum"',
+      reused: true,
+    });
+    expect(used.created).toEqual([]);
+    expect(used.startedByTurn).toEqual([]);
+
+    const fresh = setup({ earlier });
+    expect(await fresh.tool.execute({ dataset: "smoke", fresh: true }, fresh.context)).toMatchObject({
+      job: { id: "job-1" },
+    });
+    expect(fresh.created).toHaveLength(1);
+    expect(fresh.startedByTurn).toEqual([{ id: "job-1", attempt: 1 }]);
+  });
+
+  it("goes back to the job an earlier start of the turn left for the same run, even failed and even for a fresh run", async () => {
+    const left = await ownJob("failed");
+    const again = setup({ earlier: left, startedByTurn: [{ id: "job-0", attempt: 1 }], attempt: 2 });
+
+    expect(await again.tool.execute({ dataset: "smoke", fresh: true }, again.context)).toEqual({
+      job: left,
+      about: 'smoke on "Centrum"',
+    });
+    expect(again.created).toEqual([]);
+    // Asked for in this start now: a second fresh call for the same is a new run.
+    expect(again.startedByTurn).toEqual([{ id: "job-0", attempt: 2 }]);
+    expect(await again.tool.execute({ dataset: "smoke", fresh: true }, again.context)).toMatchObject({
+      job: { id: "job-1" },
+    });
+    expect(again.created).toHaveLength(1);
+  });
+
+  it("starts a new job for a fresh call after the same run in the same start of the turn", async () => {
+    const own = await ownJob("running");
+    const { tool, context, created } = setup({ earlier: own, startedByTurn: [{ id: "job-0", attempt: 1 }] });
+
+    expect(await tool.execute({ dataset: "smoke", fresh: true }, context)).toMatchObject({ job: { id: "job-1" } });
+    expect(created).toHaveLength(1);
+    // Without `fresh` it joins the one it started, which is no earlier run of anyone's.
+    expect(await tool.execute({ dataset: "smoke" }, context)).toMatchObject({ job: own, reused: false });
+  });
+
+  it("refuses a fourth job in one turn, and still uses an earlier one", async () => {
+    const three = ["a", "b", "c"].map((id) => ({ id, attempt: 1 }));
+    const full = setup({ startedByTurn: three });
+    await expect(full.tool.execute({ dataset: "smoke" }, full.context)).rejects.toThrow(
+      "One question can start at most 3 runs, and this one already has. It was not started.",
+    );
+    expect(full.created).toEqual([]);
+
+    const earlier = { id: "job-0", dataset: "smoke", state: "completed" } as Job;
+    const reusing = setup({ earlier, startedByTurn: three });
+    expect(await reusing.tool.execute({ dataset: "smoke" }, reusing.context)).toMatchObject({ reused: true });
+  });
+
+  it("gives the completed job's id and whole manifest, and says when it was an earlier run", async () => {
     const { tool, job } = setup();
 
-    expect(await tool.completed(job)).toEqual({
+    expect(await tool.completed(job, { job, about: "smoke", reused: true })).toMatchObject({
+      output: { result: "job-1", reused: "An earlier run was used; nothing was run now." },
+    });
+    expect(await tool.completed(job, { job, about: "smoke" })).toEqual({
       output: {
         result: "job-1",
         dataset: "smoke",
         format: "png",
-        producedAt: "2026-12-12T10:05:00.000Z",
+        producedAt: "2026-12-12 11:05, Europe/Stockholm",
         manifest: { title: "Smoke", artifacts: [] },
       },
     });
@@ -153,6 +254,7 @@ describe("run_dataset", () => {
     expect(tool.input.safeParse({ dataset: "smoke", area: "Haga", parameters: { a: 1 }, format: "tif" }).success).toBe(
       true,
     );
+    expect(tool.input.safeParse({ dataset: "smoke", fresh: true }).success).toBe(true);
     expect(tool.input.safeParse({ area: "Haga" }).success).toBe(false);
     expect(tool.input.safeParse({ dataset: "smoke", bounds: [1, 2, 3, 4] }).success).toBe(false);
   });

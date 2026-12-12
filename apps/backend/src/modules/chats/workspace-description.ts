@@ -4,14 +4,10 @@ import { squareKilometres, swerefBounds } from "../../common/geo/sweref.js";
 import { DatasetsService } from "../datasets/datasets.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { LayersService } from "../projects/layers/layers.service.js";
+import { stockholmTime } from "./stockholm-time.js";
 import { ToolContexts } from "./tools/tool-contexts.js";
 
 const maxLayersPerArea = 100;
-const stockholm = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Europe/Stockholm",
-  dateStyle: "short",
-  timeStyle: "short",
-});
 
 /** A result the chat already has: the job's id, and what it holds in a few words. */
 export type ChatResult = { id: string; about: string };
@@ -41,7 +37,7 @@ export class WorkspaceDescriptions {
 
   /** What travels with a question: where it was asked, what is on the open area, and what the chat already has. */
   async describe(userId: string, where: QuestionContext, results: ChatResult[]): Promise<string> {
-    const lines = [`Now: ${stockholm.format(new Date())}, Europe/Stockholm.`];
+    const lines = [`Now: ${stockholmTime(new Date())}, Europe/Stockholm.`];
     if (where.projectId === null) return [...lines, "No project is open."].join("\n");
     lines.push(`Project "${where.projectName ?? ""}", version "${where.versionName ?? ""}".`);
 
@@ -103,6 +99,6 @@ function parametersOf(job: Job): string {
 }
 
 function when(job: Job): string {
-  if (job.completedAt !== null) return `produced ${stockholm.format(new Date(job.completedAt))}`;
+  if (job.completedAt !== null) return `produced ${stockholmTime(job.completedAt)}`;
   return job.state === "queued" || job.state === "running" ? "still running" : job.state;
 }

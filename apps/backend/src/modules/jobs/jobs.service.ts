@@ -18,6 +18,7 @@ const artifactMediaTypes = new Map([
   ["tif", "image/tiff"],
 ]);
 const octetStream = "application/octet-stream";
+const sameJobCandidates = 5;
 
 @Injectable()
 export class JobsService {
@@ -56,6 +57,19 @@ export class JobsService {
     const job = await this.repository.findById(userId, id);
     if (!job) throw new NotFoundException(`Job ${id} not found`);
     return this.refresh(job);
+  }
+
+  /**
+   * The user's newest job that asked for exactly the same Dataset, parameters and format and is running or
+   * completed: what a new one would give. Asks the engine about each it looks at, as `get` does.
+   */
+  async findSame(userId: string, body: CreateJobBody): Promise<Job | undefined> {
+    // One that turns out to have failed since it was last read is passed over for the next.
+    for (const job of await this.repository.findSame(userId, body, sameJobCandidates)) {
+      const now = await this.refresh(job);
+      if (now.state !== "failed" && now.state !== "cancelled") return now;
+    }
+    return undefined;
   }
 
   /** Whether the user has the job, without asking the engine about it as `get` does. */

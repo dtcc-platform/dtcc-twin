@@ -363,14 +363,19 @@ describe("Chat tools (e2e)", () => {
   it("gives the model a failed run, a refused parameter, an hourly limit and a wrong input as results, and goes on", async () => {
     const where = await workspace(ada);
     const chat = await createChat(ada, where.projectId);
+    // One of the hour's three jobs is gone before the question: a run made by hand, of something else.
+    await ada
+      .post("/api/jobs")
+      .send({ dataset: "buildings", parameters: { bounds: [1, 2, 3, 4] } })
+      .expect(201);
+    await submitted(1);
 
     // A run that fails: the Engine passes on what kind of error it was and nothing more.
     model.script({ call: "run_dataset", input: { dataset: "buildings" } });
     model.script({ call: "run_dataset", input: { dataset: "buildings", parameters: { output_dir: "/tmp" } } });
     model.script(
-      { call: "run_dataset", input: { dataset: "buildings" } },
-      { call: "run_dataset", input: { dataset: "buildings" } },
-      { call: "run_dataset", input: { dataset: "buildings" } },
+      { call: "run_dataset", input: { dataset: "buildings", parameters: { smallest_building_size: 1 } } },
+      { call: "run_dataset", input: { dataset: "buildings", parameters: { smallest_building_size: 2 } } },
     );
     model.script(
       { call: "run_dataset", input: { dataset: 7 } },
@@ -384,15 +389,15 @@ describe("Chat tools (e2e)", () => {
     model.script({ text: "Sorry about all that." });
 
     const stream = await follow(await ask(ada, chat.id, "How many buildings?", where));
-    const failing = await submitted(1);
+    const failing = await submitted(2);
     engine.rejectNextSubmit(422, "Worker paths are set by the Engine; remove the 'output_dir' parameter");
     engine.failJob(failing, "RuntimeError");
     await vi.waitFor(() => {
       expect(model.requests).toHaveLength(3);
     });
-    // The limit is three an hour: the failed run and the two that start here use it up.
+    // The limit is three an hour: the run by hand, the failed run and the one that starts here use it up.
     await submitted(4);
-    for (const { jobId } of engine.submissions.slice(2)) engine.completeJob(jobId ?? "", geojsonPackage);
+    engine.completeJob(engine.submissions[3]?.jobId ?? "", geojsonPackage);
     await stream.ended;
 
     expect(resultsIn(1)).toMatchObject([
@@ -401,8 +406,8 @@ describe("Chat tools (e2e)", () => {
     expect(resultsIn(2)).toMatchObject([
       { output: "Worker paths are set by the Engine; remove the 'output_dir' parameter", isError: true },
     ]);
-    expect(resultsIn(3).map((result) => result.isError)).toEqual([false, false, true]);
-    expect(resultsIn(3)[2]?.output).toMatch(/^You can run up to 3 jobs an hour\. Try again in \d+ minutes?\.$/);
+    expect(resultsIn(3).map((result) => result.isError)).toEqual([false, true]);
+    expect(resultsIn(3)[1]?.output).toMatch(/^You can run up to 3 jobs an hour\. Try again in \d+ minutes?\.$/);
     const wrong = resultsIn(4);
     expect(wrong.map((result) => result.isError)).toEqual([true, true, true, true, true, true, true]);
     expect(wrong[0]?.output).toContain("The input is not valid");
@@ -417,7 +422,7 @@ describe("Chat tools (e2e)", () => {
     expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "Sorry about all that.", ending: "finished" });
     // Every call the model made is stored with its result.
     const calls = (await stored(chat.id)).flatMap((message) => message.tool_calls ?? []);
-    expect(calls).toHaveLength(12);
+    expect(calls).toHaveLength(11);
     expect(calls.every((call) => typeof call.output === "string")).toBe(true);
   });
 
