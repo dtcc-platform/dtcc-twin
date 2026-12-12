@@ -37,8 +37,15 @@ export class ToolContexts {
     if (where.versionId === null) throw new BadRequestException("No version is open, so there are no areas");
     const areas = await this.areasOf(where);
     const wanted = name.trim().toLowerCase();
-    const area = areas.find((candidate) => candidate.name.toLowerCase() === wanted);
-    if (area) return area;
+    const named = areas.filter((candidate) => candidate.name.toLowerCase() === wanted);
+    // A name is not unique in a version; the first of several is not the one meant.
+    if (named.length > 1) {
+      throw new BadRequestException(
+        `The open version has ${String(named.length)} areas named "${name}". ` +
+          "Ask the user to rename one, or to open the one they mean",
+      );
+    }
+    if (named[0]) return named[0];
     const names = areas.map((candidate) => `"${candidate.name}"`).join(", ") || "none";
     throw new BadRequestException(`The open version has no area named "${name}". Its areas: ${names}`);
   }

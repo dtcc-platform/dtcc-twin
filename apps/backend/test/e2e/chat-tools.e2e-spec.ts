@@ -165,6 +165,9 @@ describe("Chat tools (e2e)", () => {
       "run_dataset",
       "add_layer",
       "update_layer",
+      "find_place",
+      "create_area",
+      "update_area",
     ]);
     expect(step?.system).toContain("You are Lurkie");
     expect(step?.system).toContain("- buildings: Buildings. Buildings with their heights. Web formats: geojson.");

@@ -45,6 +45,11 @@ export const envSchema = z.object({
   MODEL_THINKING_LEVEL: z.preprocess(emptyAsUnset, z.string().default("low")),
   AWS_REGION: z.preprocess(emptyAsUnset, z.string().optional()),
   AWS_BEARER_TOKEN_BEDROCK: z.preprocess(emptyAsUnset, z.string().optional()),
+  // A Nominatim server, for the agent's place names. Empty means the public one.
+  GEOCODING_URL: z.preprocess(
+    emptyAsUnset,
+    z.url({ protocol: /^https?$/, error: "must be an http(s) URL" }).default("https://nominatim.openstreetmap.org"),
+  ),
   ADMIN_EMAIL: z.preprocess(emptyAsUnset, z.email().optional()),
   ADMIN_PASSWORD: z.preprocess(emptyAsUnset, z.string().min(8).max(128).optional()),
 });

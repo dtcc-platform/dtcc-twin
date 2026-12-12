@@ -195,6 +195,7 @@ function Chat({ active, chat, loading }: ChatProps) {
                 Ask Lurkie about the open area, or about the Datasets you can run on it.
               </p>
               <Suggestions
+                open={!inProject ? "nothing" : area === undefined ? "project" : "area"}
                 disabled={unavailable !== undefined}
                 onAsk={(question) => {
                   setNotSent(undefined);

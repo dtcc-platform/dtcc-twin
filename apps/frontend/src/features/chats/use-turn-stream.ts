@@ -1,9 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { getRouteApi } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { areaQueries } from "@/api/areas";
 import { chatQueries, chatStreams } from "@/api/chats";
 import { ApiError } from "@/api/client/api-error";
 import { layerQueries } from "@/api/layers";
+
+const workspaceRoute = getRouteApi("/");
 
 /** What a tool Lurkie is running says of itself: the line to show, what a run is of, and when it started. */
 export type RunningTool = { id: string; label: string; subject: string | null; startedAt: string };
@@ -20,9 +23,11 @@ const maxWaitMs = 10_000;
 /**
  * Follows the answer being written for `turnId`. The text is held here only while the stream is open and never
  * enters the query cache: when the turn has finished, the chat's messages are fetched again and the text is dropped.
+ * An area Lurkie creates in the answer is opened: the panel is open, since this is what follows the answer in it.
  */
 export function useTurnStream(chatId: string, turnId: string | null): TurnStream {
   const client = useQueryClient();
+  const navigate = workspaceRoute.useNavigate();
   const [stream, setStream] = useState<TurnStream & { turnId: string }>();
 
   // A stream is a connection to open and close with the turn it shows: an outside system, not derived state.
@@ -59,8 +64,17 @@ export function useTurnStream(chatId: string, turnId: string | null): TurnStream
                 (current) => current && { ...current, tools: current.tools.filter((tool) => tool.id !== ended) },
               );
               // A tool can have added an area or a layer, or shown or hidden one: the workspace reads them again.
-              void client.invalidateQueries({ queryKey: areaQueries.all });
+              const areasRead = client.invalidateQueries({ queryKey: areaQueries.all });
               void client.invalidateQueries({ queryKey: layerQueries.all });
+              // An area the tool created is opened, once the areas are read again: the address keeps to an area
+              // the version is known to have. The backend says so only as it happens, never in a replay, so a
+              // reconnect does not pull the workspace back from what the user has opened since.
+              const { createdAreaId } = event;
+              if (createdAreaId !== undefined) {
+                void areasRead.then(() => {
+                  if (!left()) void navigate({ search: (search) => ({ ...search, area: createdAreaId }) });
+                });
+              }
             }
           }
         } catch (error) {
@@ -93,7 +107,7 @@ export function useTurnStream(chatId: string, turnId: string | null): TurnStream
     return () => {
       controller.abort();
     };
-  }, [client, chatId, turnId]);
+  }, [client, navigate, chatId, turnId]);
 
   return stream?.turnId === turnId ? stream : idle;
 }

@@ -6,5 +6,6 @@ import { SavedAreasService } from "./saved-areas.service.js";
 @Module({
   controllers: [SavedAreasController],
   providers: [SavedAreasService, SavedAreasRepository],
+  exports: [SavedAreasService],
 })
 export class SavedAreasModule {}

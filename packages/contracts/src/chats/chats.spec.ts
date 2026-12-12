@@ -174,6 +174,7 @@ describe("chatStreamEventSchema", () => {
         startedAt: "2026-12-12T10:00:00.000Z",
       },
       { type: "tool-finished", id: "call-1" },
+      { type: "tool-finished", id: "call-2", createdAreaId: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a81" },
       { type: "finished", outcome: "done" },
       { type: "finished", outcome: "failed" },
       { type: "start-over" },

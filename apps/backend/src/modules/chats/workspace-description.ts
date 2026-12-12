@@ -1,6 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import type { Area, Dataset, Job, QuestionContext } from "@repo/contracts";
-import { squareKilometres, swerefBounds } from "../../common/geo/sweref.js";
+import { sizeInWords, swerefBounds } from "../../common/geo/sweref.js";
 import { DatasetsService } from "../datasets/datasets.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { LayersService } from "../projects/layers/layers.service.js";
@@ -80,16 +80,11 @@ function catalogueLine({ name, title, description, artifactFormats }: Dataset): 
 function describeOpenArea(area: Area): string {
   const [minX, minY, maxX, maxY] = swerefBounds(area.box);
   const box = `${String(minX)},${String(minY)} to ${String(maxX)},${String(maxY)}`;
-  return `"${area.name}", ${size(area)}, box ${box} (EPSG:3006).`;
+  return `"${area.name}", ${sizeInWords(area.box)}, box ${box} (EPSG:3006).`;
 }
 
 function describeArea(area: Area): string {
-  return `"${area.name}" (${size(area)}, ${area.visible ? "shown" : "hidden"})`;
-}
-
-function size(area: Area): string {
-  const squareKm = squareKilometres(area.box);
-  return squareKm < 0.01 ? `${String(Math.round(squareKm * 1_000_000))} m²` : `${squareKm.toFixed(2)} km²`;
+  return `"${area.name}" (${sizeInWords(area.box)}, ${area.visible ? "shown" : "hidden"})`;
 }
 
 // `bounds` is the area's own box, which the description already gives.

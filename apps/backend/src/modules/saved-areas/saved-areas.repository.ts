@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
 import type { CreateSavedAreaBody, SavedArea, UpdateSavedAreaBody } from "@repo/contracts";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../../infra/database/database.js";
 import { savedAreas } from "./saved-areas.table.js";
 
@@ -23,6 +23,17 @@ export class SavedAreasRepository {
       this.db.$count(savedAreas, owned),
     ]);
     return { items: rows.map(toSavedArea), total };
+  }
+
+  /** The user's saved areas of that name, whatever its case, the newest first; a handful at most. */
+  async findByName(userId: string, name: string): Promise<SavedArea[]> {
+    const rows = await this.db
+      .select()
+      .from(savedAreas)
+      .where(and(eq(savedAreas.userId, userId), sql`lower(${savedAreas.name}) = lower(${name})`))
+      .orderBy(desc(savedAreas.createdAt), desc(savedAreas.id))
+      .limit(5);
+    return rows.map(toSavedArea);
   }
 
   async insert(userId: string, { name, area }: CreateSavedAreaBody): Promise<SavedArea> {

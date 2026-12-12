@@ -22,7 +22,9 @@ export class TurnStreams implements BeforeApplicationShutdown {
 
   add(turnId: string, event: ChatStreamEvent): void {
     const entry = this.entry(turnId);
-    entry.events.push(event);
+    // What a tool created is told to the streams open now and not kept: a stream that connects later gets the
+    // answer again, and must not open the area again over what the user has opened since.
+    entry.events.push(event.type === "tool-finished" ? { type: event.type, id: event.id } : event);
     for (const follower of entry.followers) follower.onEvent(event);
     if (event.type === "finished") {
       setTimeout(() => {

@@ -68,6 +68,8 @@ export class ToolRunner {
         subject: label.subject ?? null,
         startedAt: new Date().toISOString(),
       });
+      // An area the call created, which a workspace watching the answer opens.
+      let createdAreaId: string | undefined;
       try {
         const outcome = await tool.execute(input.data, context);
         if ("job" in outcome) {
@@ -76,11 +78,12 @@ export class ToolRunner {
         }
         const { output, offers, drawn } = outcome;
         results[index] = { ...succeeded(call, output), ...(offers && { offers }), ...(drawn && { drawn }) };
+        createdAreaId = outcome.createdAreaId;
       } catch (error) {
         if (context.signal.aborted) throw error;
         results[index] = failed(call, this.reasonOf(error, call));
       }
-      emit({ type: "tool-finished", id: call.id });
+      emit({ type: "tool-finished", id: call.id, ...(createdAreaId !== undefined && { createdAreaId }) });
     }
 
     const jobs = await this.wait(

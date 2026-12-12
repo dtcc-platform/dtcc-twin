@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { AddLayerTool } from "./add-layer.tool.js";
+import { CreateAreaTool } from "./create-area.tool.js";
+import { FindPlaceTool } from "./find-place.tool.js";
 import { GetDatasetParametersTool } from "./get-dataset-parameters.tool.js";
 import { RunDatasetTool } from "./run-dataset.tool.js";
 import { toolClasses } from "./tools.js";
+import { UpdateAreaTool } from "./update-area.tool.js";
 import { UpdateLayerTool } from "./update-layer.tool.js";
 
 // Built without their services: only what the model is shown of each tool is read here.
@@ -12,6 +15,9 @@ const tools = [
   new RunDatasetTool(undefined as never, undefined as never, undefined as never),
   new AddLayerTool(undefined as never, undefined as never, undefined as never, undefined as never),
   new UpdateLayerTool(undefined as never),
+  new FindPlaceTool(undefined as never),
+  new CreateAreaTool(undefined as never, undefined as never),
+  new UpdateAreaTool(undefined as never),
 ];
 
 describe("the tools", () => {

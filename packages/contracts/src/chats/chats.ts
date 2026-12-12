@@ -129,7 +129,8 @@ export const chatStreamEventSchema = z.discriminatedUnion("type", [
     subject: z.string().nullable(),
     startedAt: z.iso.datetime(),
   }),
-  z.object({ type: z.literal("tool-finished"), id: z.string() }),
+  // `createdAreaId` when the tool created an area: a workspace watching the answer opens it.
+  z.object({ type: z.literal("tool-finished"), id: z.string(), createdAreaId: z.uuid().optional() }),
   z.object({ type: z.literal("finished"), outcome: z.enum(["done", "failed"]) }),
   // The answer is being written again from its beginning: drop the text received so far.
   z.object({ type: z.literal("start-over") }),

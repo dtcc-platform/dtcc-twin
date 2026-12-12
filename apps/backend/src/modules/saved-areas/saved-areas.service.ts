@@ -17,6 +17,11 @@ export class SavedAreasService {
     return { items, limit, offset, total };
   }
 
+  /** The user's saved areas of that name, whatever its case. A name is not unique, so there can be several. */
+  findByName(userId: string, name: string): Promise<SavedArea[]> {
+    return this.repository.findByName(userId, name);
+  }
+
   create(userId: string, body: CreateSavedAreaBody): Promise<SavedArea> {
     return this.repository.insert(userId, body);
   }

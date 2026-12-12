@@ -34,6 +34,7 @@ describe("envSchema", () => {
       PACKAGE_STORAGE_DIR: ".data/packages",
       JOB_LIMIT_PER_HOUR: 10,
       MODEL_THINKING_LEVEL: "low",
+      GEOCODING_URL: "https://nominatim.openstreetmap.org",
     });
     expect(MODEL_PROVIDER).toBeUndefined();
     expect(MODEL_ID).toBeUndefined();
