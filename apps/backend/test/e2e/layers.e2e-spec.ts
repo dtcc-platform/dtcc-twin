@@ -372,17 +372,32 @@ describe("Layers (e2e)", () => {
       expect(await layers(admin, area.id)).toEqual([]);
     });
 
+    it("gives an admin no way into a user's project: only case studies are theirs to edit", async () => {
+      const { area } = await newArea(ada);
+      const layer = await createLayer(ada, area.id, await createJob("ada@example.com"));
+      const jobId = await createJob("admin@example.com");
+
+      await admin.get(`/api/areas/${area.id}/layers`).expect(404);
+      await admin.post(`/api/areas/${area.id}/layers`).send({ jobId, name: "Urban heat" }).expect(404);
+      await admin.patch(`/api/layers/${layer.id}`).send({ visible: false }).expect(404);
+      await admin.delete(`/api/layers/${layer.id}`).expect(404);
+
+      expect(await layers(ada, area.id)).toEqual([layer]);
+    });
+
     it("answers NOT_FOUND to a user for each, and changes nothing", async () => {
       const area = await newCaseStudyArea();
       const layer = await createLayer(admin, area.id, await createJob("admin@example.com"));
       const jobId = await createJob("ada@example.com");
 
       const listed = await ada.get(`/api/areas/${area.id}/layers`).expect(404);
-      await ada.post(`/api/areas/${area.id}/layers`).send({ jobId, name: "Urban heat" }).expect(404);
+      const added = await ada.post(`/api/areas/${area.id}/layers`).send({ jobId, name: "Urban heat" }).expect(404);
       await ada.patch(`/api/layers/${layer.id}`).send({ visible: false }).expect(404);
       await ada.delete(`/api/layers/${layer.id}`).expect(404);
 
       expect(errorResponseSchema.parse(listed.body).error.code).toBe("NOT_FOUND");
+      // The area, not the job, which is the user's own.
+      expect(errorResponseSchema.parse(added.body).error.message).toBe(`Area ${area.id} not found`);
       expect(await layers(admin, area.id)).toEqual([layer]);
     });
   });

@@ -218,6 +218,24 @@ describe("Projects (e2e)", () => {
     });
   });
 
+  it("leaves an admin their own projects, like any user, and other users' out of reach", async () => {
+    const owner = await app
+      .get(UsersService)
+      .create({ email: "root@example.com", name: "Root", password: "correct horse" });
+    const admin = request.agent(app.getHttpServer()).set(await authHeader("admin", { userId: owner.id }));
+    const mine = await create(admin, { name: "Mine" });
+    const adas = await create(ada, { name: "Ada's" });
+
+    expect(await get(admin, mine.id)).toEqual(mine);
+    await admin.patch(`/api/projects/${mine.id}`).send({ name: "Still mine" }).expect(200);
+    await admin.get(`/api/projects/${mine.id}/versions`).expect(200);
+    expect(await names(admin)).toEqual(["Still mine"]);
+
+    await admin.patch(`/api/projects/${adas.id}`).send({ name: "Taken" }).expect(404);
+    await admin.delete(`/api/projects/${adas.id}`).expect(404);
+    expect(await names(ada)).toEqual(["Ada's"]);
+  });
+
   describe("a case study", () => {
     let admin: Agent;
 

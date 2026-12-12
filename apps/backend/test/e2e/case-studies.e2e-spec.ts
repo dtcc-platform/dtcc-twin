@@ -85,13 +85,15 @@ describe("Case studies for admins (e2e)", () => {
     return caseStudyListSchema.parse((await admin.get("/api/admin/case-studies").expect(200)).body).items;
   }
 
-  // A user's own project, which no case-study route may reach.
+  // A user's own project, which no case-study route may reach, even with a card row that should never be there.
   async function personalProjectId(): Promise<string> {
     const user = await app
       .get(UsersService)
       .create({ email: "ada@example.com", name: "Ada", password: "correct horse" });
     const ada = request.agent(app.getHttpServer()).set(await authHeader("user", { userId: user.id }));
-    return projectSchema.parse((await ada.post("/api/projects").send({ name: "Mine" }).expect(201)).body).id;
+    const { id } = projectSchema.parse((await ada.post("/api/projects").send({ name: "Mine" }).expect(201)).body);
+    await query("insert into case_studies (project_id, tag) values ($1, 'Stray')", [id]);
+    return id;
   }
 
   it("is for admins only", async () => {
@@ -141,9 +143,10 @@ describe("Case studies for admins (e2e)", () => {
 
   describe("GET /api/admin/case-studies", () => {
     it("lists every case study, drafts included, by the study's date, newest first, and those without one last", async () => {
+      // Made in another order than either the dates or the list, so only the dates explain the list.
+      await create({ name: "May", studyDate: "2026-05-20" });
       await create({ name: "Undated" });
       const march = await create({ name: "March", studyDate: "2026-03-01" });
-      await create({ name: "May", studyDate: "2026-05-20" });
       await admin.put(`/api/admin/case-studies/${march.id}/published`).send({ published: true }).expect(200);
 
       expect((await list()).map((caseStudy) => caseStudy.name)).toEqual(["May", "March", "Undated"]);
@@ -168,6 +171,21 @@ describe("Case studies for admins (e2e)", () => {
       const changed = { id, name: "Frihamnen", tag: null, description: "Along the quay.", studyDate: "2026-05-20" };
       expect(caseStudySchema.parse(response.body)).toEqual({ ...changed, publishedAt: null });
       expect(await list()).toEqual([{ ...changed, publishedAt: null }]);
+    });
+
+    it("changes the name alone, or the card alone", async () => {
+      const caseStudy = await create({ name: "Lindholmen", tag: "Air Quality" });
+
+      const renamed = await admin.patch(`/api/admin/case-studies/${caseStudy.id}`).send({ name: "Frihamnen" });
+      expect(caseStudySchema.parse(renamed.body)).toEqual({ ...caseStudy, name: "Frihamnen" });
+      const described = await admin
+        .patch(`/api/admin/case-studies/${caseStudy.id}`)
+        .send({ description: "Along the quay." });
+      expect(caseStudySchema.parse(described.body)).toEqual({
+        ...caseStudy,
+        name: "Frihamnen",
+        description: "Along the quay.",
+      });
     });
 
     it("changes nothing for an empty body", async () => {
@@ -195,6 +213,7 @@ describe("Case studies for admins (e2e)", () => {
       expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
       expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
       expect(await query("select name from projects")).toEqual([{ name: "Mine" }]);
+      expect(await query("select tag from case_studies")).toEqual([{ tag: "Stray" }]);
     });
   });
 
@@ -239,6 +258,7 @@ describe("Case studies for admins (e2e)", () => {
 
       expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
       expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
+      expect(await query("select published_at from case_studies")).toEqual([{ published_at: null }]);
     });
   });
 

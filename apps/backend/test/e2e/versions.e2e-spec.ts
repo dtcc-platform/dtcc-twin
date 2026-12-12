@@ -271,6 +271,18 @@ describe("Versions (e2e)", () => {
       expect((await versions(admin, caseStudy.id)).map((version) => version.id)).toEqual([caseStudy.versionId]);
     });
 
+    it("gives an admin no way into a user's project: only case studies are theirs to edit", async () => {
+      const adas = await createProject(ada);
+      const first = await firstVersion(ada, adas.id);
+
+      await admin.get(`/api/projects/${adas.id}/versions`).expect(404);
+      await admin.post(`/api/projects/${adas.id}/versions`).send({}).expect(404);
+      await admin.patch(`/api/versions/${first.id}`).send({ name: "Taken" }).expect(404);
+      await admin.delete(`/api/versions/${first.id}`).expect(404);
+
+      expect(await versions(ada, adas.id)).toEqual([first]);
+    });
+
     it("answers NOT_FOUND to a user for each, and changes nothing", async () => {
       const caseStudy = await insertCaseStudy();
 

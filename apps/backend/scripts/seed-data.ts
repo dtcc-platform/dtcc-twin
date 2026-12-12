@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { PgAsyncDatabase, PgInsertValue, PgQueryResultHKT, PgTable } from "drizzle-orm/pg-core";
 import { caseStudies } from "../src/modules/case-studies/case-studies.table.js";
 import { items } from "../src/modules/items/items.table.js";
+import { firstVersionName } from "../src/modules/projects/default-name.js";
 import { areas } from "../src/modules/projects/areas/areas.table.js";
 import { projects } from "../src/modules/projects/projects.table.js";
 import { versions } from "../src/modules/projects/versions/versions.table.js";
@@ -42,8 +43,8 @@ export const seedData = [
     { id: lindholmen, kind: "case_study", name: "Lindholmen" },
   ]),
   rows(versions, [
-    { id: johannebergVersion, projectId: johanneberg, name: "Version 1" },
-    { projectId: lindholmen, name: "Version 1" },
+    { id: johannebergVersion, projectId: johanneberg, name: firstVersionName },
+    { projectId: lindholmen, name: firstVersionName },
   ]),
   rows(areas, [
     { versionId: johannebergVersion, name: "Campus", west: 11.968, south: 57.685, east: 11.982, north: 57.693 },

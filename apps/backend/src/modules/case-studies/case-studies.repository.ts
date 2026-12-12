@@ -35,7 +35,11 @@ export class CaseStudiesRepository {
   async update(id: string, { name, ...card }: UpdateCaseStudyBody): Promise<CaseStudy | undefined> {
     return this.db.transaction(async (tx) => {
       if (!(await findById(tx, id))) return undefined;
-      if (name !== undefined) await tx.update(projects).set({ name }).where(eq(projects.id, id));
+      if (name !== undefined)
+        await tx
+          .update(projects)
+          .set({ name })
+          .where(and(eq(projects.id, id), isCaseStudy));
       if (Object.keys(card).length > 0) await tx.update(caseStudies).set(card).where(eq(caseStudies.projectId, id));
       return findById(tx, id);
     });
@@ -52,6 +56,8 @@ export class CaseStudiesRepository {
   }
 }
 
+const isCaseStudy = eq(projects.kind, "case_study");
+
 // Joined on the kind too: nothing in the database stops a card row on a personal project.
 function selectCaseStudies(db: Database | Transaction) {
   return db
@@ -64,7 +70,7 @@ function selectCaseStudies(db: Database | Transaction) {
       publishedAt: caseStudies.publishedAt,
     })
     .from(caseStudies)
-    .innerJoin(projects, and(eq(projects.id, caseStudies.projectId), eq(projects.kind, "case_study")));
+    .innerJoin(projects, and(eq(projects.id, caseStudies.projectId), isCaseStudy));
 }
 
 async function findById(db: Database | Transaction, id: string): Promise<CaseStudy | undefined> {
