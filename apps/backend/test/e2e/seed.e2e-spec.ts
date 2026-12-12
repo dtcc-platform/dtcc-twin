@@ -72,6 +72,21 @@ describe("pnpm db:seed (e2e)", { timeout: childTimeout + 10_000 }, () => {
     expect(new Set(rows.map((row) => row.tier))).toEqual(new Set(["default", "elevated"]));
   });
 
+  it("seeds a published case study with an area to open, and a draft", async () => {
+    await seed();
+
+    const caseStudies = await query(
+      `select p.name, p.user_id, c.published_at is not null as published,
+              (select count(*)::int from areas a join versions v on v.id = a.version_id where v.project_id = p.id) as areas
+       from case_studies c join projects p on p.id = c.project_id and p.kind = 'case_study'
+       order by c.published_at nulls last`,
+    );
+    expect(caseStudies).toEqual([
+      { name: "Johanneberg campus", user_id: null, published: true, areas: 1 },
+      { name: "Lindholmen", user_id: null, published: false, areas: 0 },
+    ]);
+  });
+
   it.each([
     ["answered no", "n\n"],
     ["given no answer", ""],

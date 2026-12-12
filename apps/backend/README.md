@@ -48,11 +48,20 @@ test/                     e2e specs and their helpers
 - Disabling revokes the user's API keys and ends their sessions, and login answers 403 `ACCOUNT_DISABLED` once the password matches. An access token already issued keeps working until it expires, up to 15 minutes. Enabling again restores no keys.
 - Admins can't change their own status or delete themselves, and the last active admin can't be disabled or deleted.
 
+## Case studies
+
+A case study is a project that admins prepare for everyone to open. It lives in the same tables as any project, so its versions, areas and layers work as they do everywhere else.
+
+- **No owner:** `projects.kind` is `case_study` and `user_id` is null; a check constraint allows no other combination. Deleting the admin who made a case study leaves it in place.
+- **Its card and publishing** are a row in `case_studies`, keyed by the project: a tag, a description, the day the study was done, which an admin sets, and `published_at`. A case study starts as a draft (`published_at` null).
+- **Editing:** the project, version, area and layer routes reach the caller's own projects and, for an admin, every case study. A user gets 404 for a case study there, and nobody reaches another user's project. Listing and creating projects stay the caller's own, and a case study is never anyone's last-opened project in `/settings`.
+- **Admin routes** (`/admin/case-studies`): list them all, create one (with an empty "Version 1"), change its name and card with `PATCH /:id`, and publish or unpublish with `PUT /:id/published`. Deleting is `DELETE /projects/:id`.
+
 ## Database
 
 - `compose.yaml` runs Postgres 18. `pnpm db:push` syncs the `*.table.ts` files into it.
 - Deploys apply the migrations in `drizzle/` with `node dist/migrate.js`, before the backend starts. `pnpm db:generate` writes the migration for a table change; `test/e2e/migrations.e2e-spec.ts` fails while one is missing, since it migrates an empty database and expects push to find nothing left to do. A generated migration is reviewed like code: a rename can come out as a drop and an add.
-- `pnpm db:seed` adds the active `admin@example.com`, `ada@example.com` (elevated tier) and `alan@example.com`, the pending `katherine@example.com` and the disabled `charles@example.com`, all with the password `password`.
+- `pnpm db:seed` adds the active `admin@example.com`, `ada@example.com` (elevated tier) and `alan@example.com`, the pending `katherine@example.com` and the disabled `charles@example.com`, all with the password `password`. It also adds two case studies: a published one with an area and no layers, and a draft.
 - The app boots without a reachable database or Valkey; `/api/health/ready` answers 503 until both are up.
 
 ## Valkey
