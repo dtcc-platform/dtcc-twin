@@ -1,6 +1,7 @@
 import type { CreateJobBody, Job, JobArtifactMetadata, JobPage } from "@repo/contracts";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api, apiBaseUrl } from "./client/api-client.ts";
+import { scopedPath, type Scope } from "./client/scope.ts";
 
 const all = ["jobs"] as const;
 // Outside `all`: a job's artifact never changes, so submitting a job mustn't refetch each one drawn on the map.
@@ -9,9 +10,9 @@ const artifacts = ["job-artifacts"] as const;
 /** A completed job's files: its whole package, or the extra file in it. */
 export type JobFile = "package" | "artifact";
 
-/** Where a completed job's file is, for a link or for the map to load itself. */
-export function jobFileUrl(id: string, file: JobFile): string {
-  return `${apiBaseUrl}/jobs/${id}/${file}`;
+/** Where a completed job's file is, for a link or for the map to load itself. A case study serves no package. */
+export function jobFileUrl(id: string, file: JobFile, scope: Scope = "personal"): string {
+  return `${apiBaseUrl}${scopedPath(scope, `/jobs/${id}/${file}`)}`;
 }
 
 /** A job still waiting or running, whose state the backend refreshes from the engine on every read. */
@@ -33,25 +34,27 @@ export const jobQueries = {
       queryFn: async ({ signal }) => (await api.get<JobPage>("/jobs", { params: query, signal })).data,
       refetchInterval: (current) => jobPollInterval(current.state.data?.items ?? []),
     }),
-  detail: (id: string) =>
+  /** A user's own job, or with a case study's scope the job of one of its layers, whoever ran it. */
+  detail: (id: string, scope: Scope = "personal") =>
     queryOptions({
-      queryKey: [...all, "detail", id],
-      queryFn: async ({ signal }) => (await api.get<Job>(`/jobs/${id}`, { signal })).data,
+      queryKey: [...all, "detail", id, scope],
+      queryFn: async ({ signal }) => (await api.get<Job>(scopedPath(scope, `/jobs/${id}`), { signal })).data,
       refetchInterval: (current) => jobPollInterval(current.state.data ? [current.state.data] : []),
     }),
   /** A completed job's GeoJSON artifact. */
-  geojson: (id: string) =>
+  geojson: (id: string, scope: Scope = "personal") =>
     queryOptions({
-      queryKey: [...artifacts, "geojson", id],
-      queryFn: async ({ signal }) => (await api.get<GeoJSON.GeoJSON>(`/jobs/${id}/artifact`, { signal })).data,
+      queryKey: [...artifacts, "geojson", id, scope],
+      queryFn: async ({ signal }) =>
+        (await api.get<GeoJSON.GeoJSON>(scopedPath(scope, `/jobs/${id}/artifact`), { signal })).data,
       staleTime: Infinity,
     }),
   /** Where the map places a completed job's artifact, and its legend. */
-  artifactMetadata: (id: string) =>
+  artifactMetadata: (id: string, scope: Scope = "personal") =>
     queryOptions({
-      queryKey: [...artifacts, "metadata", id],
+      queryKey: [...artifacts, "metadata", id, scope],
       queryFn: async ({ signal }) =>
-        (await api.get<JobArtifactMetadata>(`/jobs/${id}/artifact/metadata`, { signal })).data,
+        (await api.get<JobArtifactMetadata>(scopedPath(scope, `/jobs/${id}/artifact/metadata`), { signal })).data,
       staleTime: Infinity,
     }),
 };
