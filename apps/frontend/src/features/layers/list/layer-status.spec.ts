@@ -5,7 +5,6 @@ import { layerProblem } from "./layer-status.ts";
 function job(state: JobState, changes: Partial<Job> = {}): Job {
   return {
     id: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8c",
-    userId: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b",
     dataset: "roads",
     parameters: {},
     artifactFormat: "geojson",

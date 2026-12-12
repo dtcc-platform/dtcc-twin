@@ -14,7 +14,6 @@ export type JobProgress = z.infer<typeof jobProgressSchema>;
 
 export const jobSchema = z.object({
   id: z.uuid(),
-  userId: z.uuid(),
   dataset: z.string(),
   parameters: z.record(z.string(), z.unknown()),
   artifactFormat: z.string().nullable(),

@@ -5,7 +5,8 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import type { Database } from "../../infra/database/database.js";
 import { jobs } from "./jobs.table.js";
 
-export type StoredJob = Job & { engineJobId: string };
+/** A job with what never leaves the API: the engine's id for it, and its owner. */
+export type StoredJob = Job & { engineJobId: string; userId: string };
 
 export type JobChanges = Pick<Job, "state" | "progress" | "error">;
 
