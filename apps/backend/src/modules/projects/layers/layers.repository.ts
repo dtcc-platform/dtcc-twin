@@ -5,8 +5,9 @@ import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
 import type { Database, Transaction } from "../../../infra/database/database.js";
 import { areaReachableBy } from "../areas/areas.repository.js";
 import { areas } from "../areas/areas.table.js";
-import type { Caller } from "../caller.js";
-import { touchVersion } from "../versions/versions.repository.js";
+import { anyCaseStudy, type Caller } from "../caller.js";
+import { touchVersion, versionReachableBy } from "../versions/versions.repository.js";
+import { versions } from "../versions/versions.table.js";
 import { layers } from "./layers.table.js";
 
 @Injectable()
@@ -34,6 +35,16 @@ export class LayersRepository {
       this.db.$count(layers, inArea),
     ]);
     return { items: rows.map(toLayer), total };
+  }
+
+  async findCaseStudyIdsByJob(jobId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectDistinct({ id: versions.projectId })
+      .from(layers)
+      .innerJoin(areas, eq(areas.id, layers.areaId))
+      .innerJoin(versions, eq(versions.id, areas.versionId))
+      .where(and(eq(layers.jobId, jobId), versionReachableBy(this.db, anyCaseStudy)));
+    return rows.map((row) => row.id);
   }
 
   async findById(caller: Caller, id: string): Promise<Layer | undefined> {

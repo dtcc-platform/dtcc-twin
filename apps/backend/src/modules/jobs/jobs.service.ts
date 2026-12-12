@@ -1,7 +1,7 @@
-import type { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import type { CreateJobBody, Job, JobArtifactMetadata, JobPage, OffsetPaginationQuery } from "@repo/contracts";
+import type { FileToSend } from "../../common/files/send-file.js";
 import { EngineClient, type EngineJob } from "../../infra/engine/engine.client.js";
 import { EngineUnavailableError } from "../../infra/engine/engine.errors.js";
 import { PackageStorage, type ManifestArtifact } from "../../infra/storage/package-storage.js";
@@ -9,7 +9,7 @@ import { UsersService } from "../users/users.service.js";
 import { JobLimit } from "./job-limit.js";
 import { JobsRepository, type JobChanges, type StoredJob } from "./jobs.repository.js";
 
-export type JobFile = { content: Readable; fileName: string; mediaType: string };
+export type JobFile = FileToSend;
 
 // Not the manifest's media type, which comes from the package: a format not listed here is served as plain bytes.
 const artifactMediaTypes = new Map([
@@ -52,7 +52,8 @@ export class JobsService {
     return { items, limit, offset, total };
   }
 
-  async get(userId: string, id: string): Promise<Job> {
+  /** A null `userId` reads the job whoever owns it: for a caller that has itself decided the reader may see it. */
+  async get(userId: string | null, id: string): Promise<Job> {
     const job = await this.repository.findById(userId, id);
     if (!job) throw new NotFoundException(`Job ${id} not found`);
     return this.refresh(job);
@@ -72,7 +73,7 @@ export class JobsService {
   }
 
   /** The extra file in the completed job's package, such as its GeoJSON, from storage. */
-  async artifact(userId: string, id: string): Promise<JobFile> {
+  async artifact(userId: string | null, id: string): Promise<JobFile> {
     const job = await this.completed(userId, id);
     const artifact = await this.storage.openArtifact(job.id);
     if (!artifact) throw new NotFoundException(`Job ${id} has no artifact`);
@@ -81,7 +82,7 @@ export class JobsService {
   }
 
   /** Where the map places the extra file in the completed job's package, and its legend. */
-  async artifactMetadata(userId: string, id: string): Promise<JobArtifactMetadata> {
+  async artifactMetadata(userId: string | null, id: string): Promise<JobArtifactMetadata> {
     const job = await this.completed(userId, id);
     const artifact = await this.storage.artifactEntry(job.id);
     if (!artifact) throw new NotFoundException(`Job ${id} has no artifact`);
@@ -92,7 +93,7 @@ export class JobsService {
     };
   }
 
-  private async completed(userId: string, id: string): Promise<Job> {
+  private async completed(userId: string | null, id: string): Promise<Job> {
     const job = await this.get(userId, id);
     if (job.state !== "completed") throw new ConflictException(`Job ${id} has not completed`);
     return job;

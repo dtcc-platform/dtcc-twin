@@ -23,11 +23,12 @@ export class JobsRepository {
     return { jobs: rows.map(toStoredJob), total };
   }
 
-  async findById(userId: string, id: string): Promise<StoredJob | undefined> {
+  /** A null `userId` finds the job whoever owns it. */
+  async findById(userId: string | null, id: string): Promise<StoredJob | undefined> {
     const [row] = await this.db
       .select()
       .from(jobs)
-      .where(and(eq(jobs.userId, userId), eq(jobs.id, id)));
+      .where(and(eq(jobs.id, id), userId === null ? undefined : eq(jobs.userId, userId)));
     return row && toStoredJob(row);
   }
 
