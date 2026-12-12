@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { isActiveJob, jobQueries } from "@/api/jobs";
 import { layerMutations } from "@/api/layers";
+import { useLayerChange } from "@/features/layers/use-layer-change";
 import { MoreButton } from "@/components/common/more-button";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,7 +46,7 @@ type LayerItemProps = { layer: Layer; access: Access; resetColor: string };
 function LayerItem({ layer, access: { scope, canEdit }, resetColor }: LayerItemProps) {
   const [expanded, setExpanded] = useState(false);
   const job = useQuery(jobQueries.detail(layer.jobId, scope));
-  const update = useMutation(layerMutations.update());
+  const view = useLayerChange(canEdit);
   const remove = useMutation(layerMutations.delete());
   const problem = job.isError ? job.error.message : layerProblem(job.data);
   const waiting = !job.isError && (!job.data || isActiveJob(job.data));
@@ -75,20 +76,20 @@ function LayerItem({ layer, access: { scope, canEdit }, resetColor }: LayerItemP
           </span>
           {waiting && <Spinner className="mr-1 size-3.5 text-muted-foreground" />}
         </button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="text-neutral-600 dark:text-muted-foreground"
+          aria-label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
+          disabled={view.pending !== undefined}
+          onClick={() => {
+            view.change(layer.id, { visible: !layer.visible });
+          }}
+        >
+          {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
+        </Button>
         {canEdit && (
           <>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-neutral-600 dark:text-muted-foreground"
-              aria-label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
-              disabled={update.isPending}
-              onClick={() => {
-                update.mutate({ id: layer.id, body: { visible: !layer.visible } }, { onError: changeFailed });
-              }}
-            >
-              {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
-            </Button>
             {/* Locking a layer isn't there yet, so the lock only shows. */}
             <LockOpenIcon aria-hidden className="mx-1.5 size-4 shrink-0 text-neutral-400" />
             <DropdownMenu>
@@ -98,7 +99,9 @@ function LayerItem({ layer, access: { scope, canEdit }, resetColor }: LayerItemP
                   variant="destructive"
                   disabled={remove.isPending}
                   onClick={() => {
-                    remove.mutate(layer.id, { onError: changeFailed });
+                    remove.mutate(layer.id, {
+                      onError: (error) => toast.error("Couldn't change the layer", { description: error.message }),
+                    });
                   }}
                 >
                   Delete
@@ -110,12 +113,10 @@ function LayerItem({ layer, access: { scope, canEdit }, resetColor }: LayerItemP
       </div>
       {expanded && (
         <div className="flex flex-col gap-2 px-3 pb-3">
-          {canEdit && (
-            <div className="flex items-center gap-2.5">
-              <LayerColor layer={layer} resetColor={resetColor} />
-              <OpacitySlider layer={layer} />
-            </div>
-          )}
+          <div className="flex items-center gap-2.5">
+            <LayerColor layer={layer} canEdit={canEdit} resetColor={resetColor} />
+            <OpacitySlider layer={layer} canEdit={canEdit} />
+          </div>
           {job.data?.state === "completed" && job.data.artifactFormat === "png" && (
             <ImageLegend jobId={layer.jobId} scope={scope} />
           )}
@@ -125,10 +126,10 @@ function LayerItem({ layer, access: { scope, canEdit }, resetColor }: LayerItemP
   );
 }
 
-function LayerColor({ layer, resetColor }: { layer: Layer; resetColor: string }) {
-  const save = useMutation(layerMutations.update());
+function LayerColor({ layer, canEdit, resetColor }: { layer: Layer; canEdit: boolean; resetColor: string }) {
+  const view = useLayerChange(canEdit);
   // What was sent while it saves, so the swatch changes at once.
-  const color = (save.isPending ? save.variables.body.color : undefined) ?? layer.color;
+  const color = view.pending?.color ?? layer.color;
 
   return (
     <ColorPicker
@@ -136,18 +137,18 @@ function LayerColor({ layer, resetColor }: { layer: Layer; resetColor: string })
       color={color}
       resetColor={resetColor}
       onChange={(next) => {
-        save.mutate({ id: layer.id, body: { color: next } }, { onError: changeFailed });
+        view.change(layer.id, { color: next });
       }}
     />
   );
 }
 
-/** Follows the pointer in a draft of its own, and saves the opacity once it is let go. */
-function OpacitySlider({ layer }: { layer: Layer }) {
-  const save = useMutation(layerMutations.update());
+/** Follows the pointer in a draft of its own, and changes the opacity once it is let go. */
+function OpacitySlider({ layer, canEdit }: { layer: Layer; canEdit: boolean }) {
+  const view = useLayerChange(canEdit);
   const [draft, setDraft] = useState<number | null>(null);
-  // The draft while dragging, what was sent while it saves, and the saved opacity otherwise.
-  const opacity = draft ?? (save.isPending ? save.variables.body.opacity : undefined) ?? layer.opacity;
+  // The draft while dragging, what was sent while it saves, and the layer's opacity otherwise.
+  const opacity = draft ?? view.pending?.opacity ?? layer.opacity;
   const percent = Math.round(opacity * 100);
 
   return (
@@ -161,10 +162,7 @@ function OpacitySlider({ layer }: { layer: Layer }) {
         }}
         onValueCommitted={(value) => {
           setDraft(null);
-          save.mutate(
-            { id: layer.id, body: { opacity: (typeof value === "number" ? value : (value[0] ?? percent)) / 100 } },
-            { onError: changeFailed },
-          );
+          view.change(layer.id, { opacity: (typeof value === "number" ? value : (value[0] ?? percent)) / 100 });
         }}
       />
       <span className="w-9 shrink-0 rounded-sm border bg-card py-0.5 text-center text-[10px] text-neutral-600 tabular-nums dark:text-muted-foreground">
@@ -172,8 +170,4 @@ function OpacitySlider({ layer }: { layer: Layer }) {
       </span>
     </div>
   );
-}
-
-function changeFailed(error: Error) {
-  toast.error("Couldn't change the layer", { description: error.message });
 }

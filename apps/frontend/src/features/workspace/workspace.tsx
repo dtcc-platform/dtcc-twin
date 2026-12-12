@@ -18,6 +18,7 @@ import { PanelButtons } from "@/features/workspace/panel-buttons/panel-buttons";
 import { TopBar } from "@/features/workspace/top-bar/top-bar";
 import { WorkspacePanel } from "@/features/workspace/workspace-panel/workspace-panel";
 import { cn } from "@/lib/utils";
+import { ViewerChangesStoreContext, createViewerChangesStore } from "./viewer-changes-store";
 import { WorkspaceStoreContext, createWorkspaceStore } from "./workspace-store";
 
 const workspaceRoute = getRouteApi("/");
@@ -25,6 +26,7 @@ const column = "pointer-events-none flex w-88 flex-col gap-2 *:pointer-events-au
 
 export function Workspace() {
   const [store] = useState(createWorkspaceStore);
+  const [viewerChanges] = useState(createViewerChangesStore);
   const right = useStore(store, (state) => state.right);
   const { closeRight } = useStore(store, (state) => state.actions);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -54,51 +56,53 @@ export function Workspace() {
   return (
     <MapProvider>
       <WorkspaceStoreContext value={store}>
-        <AreaStoreContext value={areaStore}>
-          <MapView>
-            <AreaBoxes />
-            {drawing && <AreaDraw key={drawingNumber} />}
-            <AreaSizeLabel />
-            <ResultLayers />
-          </MapView>
-          <TopBar />
-          <div className="pointer-events-none absolute top-17 bottom-3 left-3 z-10 flex items-start gap-2 *:pointer-events-auto">
-            {panelOpen ? (
-              <WorkspacePanel
-                onClose={() => {
-                  setPanelOpen(false);
-                }}
-              />
-            ) : (
-              <Button
-                variant="outline"
-                // The outline variant is see-through in dark mode; this box is solid, like the others on the map.
-                className="size-12 rounded-xl bg-card shadow-md dark:border-border dark:bg-card dark:hover:bg-accent [&_svg:not([class*='size-'])]:size-5"
-                aria-label="Open the workspace"
-                onClick={() => {
-                  setPanelOpen(true);
-                }}
-              >
-                <MapIcon className="stroke-[1.5]" />
-              </Button>
-            )}
-          </div>
-          <PanelButtons />
-          {right && (
-            <div
-              key={right}
-              className={cn(
-                column,
-                "absolute top-17 right-16 bottom-3 z-10 animate-in duration-200 fade-in slide-in-from-right-2",
+        <ViewerChangesStoreContext value={viewerChanges}>
+          <AreaStoreContext value={areaStore}>
+            <MapView>
+              <AreaBoxes />
+              {drawing && <AreaDraw key={drawingNumber} />}
+              <AreaSizeLabel />
+              <ResultLayers />
+            </MapView>
+            <TopBar />
+            <div className="pointer-events-none absolute top-17 bottom-3 left-3 z-10 flex items-start gap-2 *:pointer-events-auto">
+              {panelOpen ? (
+                <WorkspacePanel
+                  onClose={() => {
+                    setPanelOpen(false);
+                  }}
+                />
+              ) : (
+                <Button
+                  variant="outline"
+                  // The outline variant is see-through in dark mode; this box is solid, like the others on the map.
+                  className="size-12 rounded-xl bg-card shadow-md dark:border-border dark:bg-card dark:hover:bg-accent [&_svg:not([class*='size-'])]:size-5"
+                  aria-label="Open the workspace"
+                  onClick={() => {
+                    setPanelOpen(true);
+                  }}
+                >
+                  <MapIcon className="stroke-[1.5]" />
+                </Button>
               )}
-            >
-              {right === "datasets" && <DatasetsPanel kind="datasets" onClose={closeRight} />}
-              {right === "downloads" && <DownloadsPanel onClose={closeRight} />}
             </div>
-          )}
-          {drawing && <ConfirmBar />}
-          <MapControls />
-        </AreaStoreContext>
+            <PanelButtons />
+            {right && (
+              <div
+                key={right}
+                className={cn(
+                  column,
+                  "absolute top-17 right-16 bottom-3 z-10 animate-in duration-200 fade-in slide-in-from-right-2",
+                )}
+              >
+                {right === "datasets" && <DatasetsPanel kind="datasets" onClose={closeRight} />}
+                {right === "downloads" && <DownloadsPanel onClose={closeRight} />}
+              </div>
+            )}
+            {drawing && <ConfirmBar />}
+            <MapControls />
+          </AreaStoreContext>
+        </ViewerChangesStoreContext>
       </WorkspaceStoreContext>
     </MapProvider>
   );
