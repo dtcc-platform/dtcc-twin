@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createWorkspaceStore } from "./workspace-store.ts";
+import { createWorkspaceStore, shownRight } from "./workspace-store.ts";
 
 describe("createWorkspaceStore", () => {
   it("starts with the right column empty", () => {
@@ -24,5 +24,18 @@ describe("createWorkspaceStore", () => {
     closeRight();
 
     expect(store.getState().right).toBeNull();
+  });
+});
+
+describe("shownRight", () => {
+  it("shows a user whatever is open on the right", () => {
+    expect(shownRight("datasets", true)).toBe("datasets");
+    expect(shownRight("downloads", true)).toBe("downloads");
+    expect(shownRight(null, true)).toBeNull();
+  });
+
+  it("shows nobody logged in the Datasets but never the downloads", () => {
+    expect(shownRight("datasets", false)).toBe("datasets");
+    expect(shownRight("downloads", false)).toBeNull();
   });
 });

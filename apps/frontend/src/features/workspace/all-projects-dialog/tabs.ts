@@ -1,6 +1,6 @@
 export type Tab = "mine" | "case-studies";
 
-/** The dialog's tabs and the one it opens on: the tab that holds what is open. Nobody logged in has no projects. */
+/** The dialog's tabs and the one it opens on, which holds what is open. Only a user has projects of their own. */
 export function tabsFor({ loggedIn, caseStudyOpen }: { loggedIn: boolean; caseStudyOpen: boolean }): {
   tabs: Tab[];
   first: Tab;

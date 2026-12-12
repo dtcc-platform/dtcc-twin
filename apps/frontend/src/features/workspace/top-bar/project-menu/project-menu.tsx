@@ -34,8 +34,8 @@ export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> 
   const { setBrowsing } = useWorkspaceStore((state) => state.actions);
   const others = projects.data?.items.filter((project) => open.status !== "open" || project.id !== open.project.id);
 
-  // The last user's projects can still be in the cache once nobody is logged in.
-  if (!me.data || open.status === "logged-out" || open.status === "unavailable") return null;
+  // Nobody logged in has the case studies box in its place; this is before it is known who is.
+  if (!me.data || open.status === "unavailable") return null;
 
   return (
     <>

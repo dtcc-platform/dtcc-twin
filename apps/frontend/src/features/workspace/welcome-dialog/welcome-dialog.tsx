@@ -1,24 +1,23 @@
-import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
-import { authQueries } from "@/api/auth";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { useOpenProject } from "@/features/workspace/use-open-project";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
-import { showsWelcome } from "./shows-welcome";
+import { showsWelcome } from "./shows-welcome.ts";
 
 const workspaceRoute = getRouteApi("/");
 
-/** What nobody logged in meets on the bare map, on every visit: a way into the case studies. */
+/** What nobody logged in meets on the map with nothing open, on every visit: a way into the case studies. */
 export function WelcomeDialog() {
-  const me = useQuery(authQueries.me());
-  const { project, auth } = workspaceRoute.useSearch();
+  const project = useOpenProject();
+  const { auth } = workspaceRoute.useSearch();
   const { setBrowsing } = useWorkspaceStore((state) => state.actions);
   const [dismissed, setDismissed] = useState(false);
 
   return (
     <Dialog
-      open={!dismissed && showsWelcome({ me: me.data, project, auth })}
+      open={!dismissed && showsWelcome({ open: project.status, auth })}
       onOpenChange={(open) => {
         if (!open) setDismissed(true);
       }}
@@ -37,7 +36,7 @@ export function WelcomeDialog() {
             <Button
               variant="outline"
               size="sm"
-              className="rounded-full px-3"
+              className="rounded-full px-3 text-[11px]"
               onClick={() => {
                 setDismissed(true);
                 setBrowsing(true);
@@ -45,12 +44,14 @@ export function WelcomeDialog() {
             >
               Explore Case Studies
             </Button>
-            {/* REVIEW: the guided tour is the second part of this work; until then the button does nothing. */}
-            <Button size="sm" className="rounded-full px-3" disabled>
+            {/* The tour isn't built yet. */}
+            <Button size="sm" className="rounded-full px-3 text-[11px]" disabled>
               Take a tour
             </Button>
           </div>
-          <DialogClose render={<Button variant="ghost" size="xs" className="mt-3 font-normal" />}>Skip</DialogClose>
+          <DialogClose render={<Button variant="ghost" size="xs" className="mt-3 text-[11px] font-normal" />}>
+            Skip
+          </DialogClose>
         </div>
       </DialogContent>
     </Dialog>

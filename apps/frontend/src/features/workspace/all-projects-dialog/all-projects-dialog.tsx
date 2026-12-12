@@ -7,7 +7,7 @@ import { useOpenProject } from "@/features/workspace/use-open-project";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { CaseStudies } from "./case-studies/case-studies";
 import { MyProjects } from "./my-projects/my-projects";
-import { tabsFor, type Tab } from "./tabs";
+import { tabsFor, type Tab } from "./tabs.ts";
 
 const titles: Record<Tab, string> = { mine: "My Projects", "case-studies": "Case Studies" };
 
@@ -17,12 +17,7 @@ export function AllProjectsDialog() {
   const { setBrowsing } = useWorkspaceStore((state) => state.actions);
 
   return (
-    <Dialog
-      open={browsing}
-      onOpenChange={(open) => {
-        setBrowsing(open);
-      }}
-    >
+    <Dialog open={browsing} onOpenChange={setBrowsing}>
       <DialogContent className="flex max-h-[85vh] flex-col gap-4 sm:max-w-[54rem]">
         {/* Inside the content, which unmounts on closing, so each opening starts on its tab without a search. */}
         <AllProjects

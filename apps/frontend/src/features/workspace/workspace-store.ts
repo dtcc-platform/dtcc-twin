@@ -6,7 +6,7 @@ export type RightContent = "datasets" | "downloads";
 
 type WorkspaceState = {
   right: RightContent | null;
-  /** Whether the dialog of projects and case studies is open: the project menu, a visitor's box and the welcome open it. */
+  /** Whether the dialog of projects and case studies is open. */
   browsing: boolean;
   actions: {
     setRight: (content: RightContent) => void;
@@ -14,6 +14,11 @@ type WorkspaceState = {
     setBrowsing: (open: boolean) => void;
   };
 };
+
+/** What the right column shows: downloads are a user's, so they stay hidden while nobody is logged in. */
+export function shownRight(right: RightContent | null, loggedIn: boolean): RightContent | null {
+  return right === "downloads" && !loggedIn ? null : right;
+}
 
 export type WorkspaceStore = ReturnType<typeof createWorkspaceStore>;
 

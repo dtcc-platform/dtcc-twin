@@ -14,16 +14,16 @@ import { ConfirmBar } from "@/features/area/confirm-bar/confirm-bar";
 import { DatasetsPanel } from "@/features/datasets/datasets-panel";
 import { DownloadsPanel } from "@/features/jobs/downloads-panel";
 import { ResultLayers } from "@/features/layers/map/result-layers";
+import { AllProjectsDialog } from "@/features/workspace/all-projects-dialog/all-projects-dialog";
 import { MapControls } from "@/features/workspace/map-controls/map-controls";
 import { MapView } from "@/features/workspace/map/map-view";
 import { PanelButtons } from "@/features/workspace/panel-buttons/panel-buttons";
 import { TopBar } from "@/features/workspace/top-bar/top-bar";
+import { WelcomeDialog } from "@/features/workspace/welcome-dialog/welcome-dialog";
 import { WorkspacePanel } from "@/features/workspace/workspace-panel/workspace-panel";
 import { cn } from "@/lib/utils";
-import { AllProjectsDialog } from "./all-projects-dialog/all-projects-dialog";
 import { ViewerChangesStoreContext, createViewerChangesStore } from "./viewer-changes-store";
-import { WelcomeDialog } from "./welcome-dialog/welcome-dialog";
-import { WorkspaceStoreContext, createWorkspaceStore } from "./workspace-store";
+import { WorkspaceStoreContext, createWorkspaceStore, shownRight } from "./workspace-store";
 
 const workspaceRoute = getRouteApi("/");
 const column = "pointer-events-none flex w-88 flex-col gap-2 *:pointer-events-auto";
@@ -34,8 +34,10 @@ export function Workspace() {
   const reader = useQuery(authQueries.me()).data?.id ?? null;
   const [viewerChangesOf, setViewerChangesOf] = useState(() => ({ reader, store: createViewerChangesStore() }));
   if (viewerChangesOf.reader !== reader) setViewerChangesOf({ reader, store: createViewerChangesStore() });
-  // Downloads are a user's: logging out with them open closes them.
-  const right = useStore(store, (state) => (state.right === "downloads" && reader === null ? null : state.right));
+  const right = shownRight(
+    useStore(store, (state) => state.right),
+    reader !== null,
+  );
   const { closeRight } = useStore(store, (state) => state.actions);
   const [panelOpen, setPanelOpen] = useState(true);
   // A new area's box belongs to the version it was started in: opening another drops it.
