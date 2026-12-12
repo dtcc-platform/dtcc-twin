@@ -6,8 +6,8 @@ import type { Database } from "../../infra/database/database.js";
 import { anyOwner, type JobReader } from "./job-reader.js";
 import { jobs } from "./jobs.table.js";
 
-/** A job with what never leaves the backend: the engine's id for it, and its owner. */
-export type StoredJob = Job & { engineJobId: string; userId: string | null };
+/** A job with what never leaves the backend: the engine's id for it. */
+export type StoredJob = Job & { engineJobId: string };
 
 export type JobChanges = Pick<Job, "state" | "progress" | "error">;
 
@@ -41,8 +41,7 @@ export class JobsRepository {
     return toStoredJob(row);
   }
 
-  // The two below are for a job already found for its reader, so by its id alone: it may have no owner.
-
+  // By its id alone, like `update`: for a job already found for its reader, and it may have no owner.
   async complete(id: string): Promise<StoredJob | undefined> {
     const [row] = await this.db
       .update(jobs)
@@ -70,7 +69,6 @@ export class JobsRepository {
 function toStoredJob(row: typeof jobs.$inferSelect): StoredJob {
   return {
     id: row.id,
-    userId: row.userId,
     dataset: row.dataset,
     parameters: row.parameters,
     artifactFormat: row.artifactFormat,

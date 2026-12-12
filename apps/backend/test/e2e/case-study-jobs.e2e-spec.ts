@@ -302,5 +302,21 @@ describe("A case study's job results (e2e)", () => {
       expect(jobSchema.parse(read.body).state).toBe("completed");
       expect(await statuses(visitor, routes("/api/case-studies", running.id))).toEqual([200, 200, 200]);
     });
+
+    it("still records that a kept job failed", async () => {
+      const running = jobSchema.parse(
+        (await admin.post("/api/jobs").send({ dataset: "smoke", parameters: { bounds } }).expect(201)).body,
+      );
+      const engineJobId = engine.submissions.at(-1)?.jobId;
+      if (!engineJobId) throw new Error("The stub engine created no job");
+      await addLayer(admin, await newCaseStudy(true), running.id);
+
+      await deleteRoot(await loggedIn("grace@example.com", "admin"));
+      engine.failJob(engineJobId, "RuntimeError");
+
+      const read = await visitor.get(`/api/case-studies/jobs/${running.id}`).expect(200);
+      expect(jobSchema.parse(read.body)).toMatchObject({ state: "failed", error: "The job failed (RuntimeError)" });
+      expect(await query("select state, user_id from jobs")).toEqual([{ state: "failed", user_id: null }]);
+    });
   });
 });
