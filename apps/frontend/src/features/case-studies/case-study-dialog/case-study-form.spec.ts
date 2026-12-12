@@ -81,6 +81,17 @@ describe("caseStudyFormSchema", () => {
     expect(failingFields({ ...filledIn, name: "   " })).toEqual(["name"]);
   });
 
+  it("takes a name up to the API's 100 characters", () => {
+    expect(failingFields({ ...filledIn, name: "a".repeat(100) })).toEqual([]);
+    expect(failingFields({ ...filledIn, name: "a".repeat(101) })).toEqual(["name"]);
+  });
+
+  it("takes only a day the API has a date for", () => {
+    expect(failingFields({ ...filledIn, studyDate: "not-a-date" })).toEqual(["studyDate"]);
+    expect(failingFields({ ...filledIn, studyDate: "2026-02-30" })).toEqual(["studyDate"]);
+    expect(failingFields({ ...filledIn, studyDate: "0000-01-01" })).toEqual(["studyDate"]);
+  });
+
   it("takes a tag up to the API's 30 characters", () => {
     expect(failingFields({ ...filledIn, tag: "a".repeat(30) })).toEqual([]);
     expect(failingFields({ ...filledIn, tag: "a".repeat(31) })).toEqual(["tag"]);

@@ -11,8 +11,11 @@ describe("showsWelcome", () => {
     expect(showsWelcome({ open: "unavailable", auth: undefined })).toBe(false);
   });
 
-  it("leaves a user alone, with or without a project", () => {
+  it("stays away from anyone with something open, a visitor on a case study included", () => {
     expect(showsWelcome({ open: "open", auth: undefined })).toBe(false);
+  });
+
+  it("leaves a user without projects alone", () => {
     expect(showsWelcome({ open: "none", auth: undefined })).toBe(false);
   });
 

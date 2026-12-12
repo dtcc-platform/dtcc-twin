@@ -44,12 +44,14 @@ export function CaseStudyActions({ caseStudy }: { caseStudy: CaseStudy }) {
         search={{ project: caseStudy.id }}
         // Through cn, as Button does: unmerged, the base's transparent border wins over the outline's.
         className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
+        aria-label={`Open ${caseStudy.name}`}
       >
         Open
       </Link>
       <Button
         variant="outline"
         size="sm"
+        aria-label={`Edit ${caseStudy.name}`}
         onClick={() => {
           setEditing(true);
         }}
@@ -57,7 +59,13 @@ export function CaseStudyActions({ caseStudy }: { caseStudy: CaseStudy }) {
         Edit
       </Button>
       <CaseStudyDialog caseStudy={caseStudy} open={editing} onOpenChange={setEditing} />
-      <Button variant="outline" size="sm" disabled={setPublished.isPending} onClick={togglePublished}>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={`${published ? "Unpublish" : "Publish"} ${caseStudy.name}`}
+        disabled={setPublished.isPending}
+        onClick={togglePublished}
+      >
         {published ? "Unpublish" : "Publish"}
       </Button>
       <ConfirmButton
