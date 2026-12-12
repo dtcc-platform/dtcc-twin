@@ -1,5 +1,6 @@
 import { defineRelations } from "drizzle-orm";
 import { sessions } from "../../modules/auth/sessions.table.js";
+import { caseStudies } from "../../modules/case-studies/case-studies.table.js";
 import { items } from "../../modules/items/items.table.js";
 import { jobs } from "../../modules/jobs/jobs.table.js";
 import { apiKeys } from "../../modules/keys/keys.table.js";
@@ -13,7 +14,7 @@ import { users } from "../../modules/users/users.table.js";
 
 // Add every new table here, even one without relations, or `db.query.<table>` won't exist.
 export const relations = defineRelations(
-  { users, settings, items, sessions, jobs, apiKeys, savedAreas, projects, versions, areas, layers },
+  { users, settings, items, sessions, jobs, apiKeys, savedAreas, projects, versions, areas, layers, caseStudies },
   (r) => ({
     users: {
       settings: r.one.settings({ from: r.users.id, to: r.settings.userId }),
@@ -44,8 +45,9 @@ export const relations = defineRelations(
       user: r.one.users({ from: r.savedAreas.userId, to: r.users.id, optional: false }),
     },
     projects: {
-      user: r.one.users({ from: r.projects.userId, to: r.users.id, optional: false }),
+      user: r.one.users({ from: r.projects.userId, to: r.users.id }),
       versions: r.many.versions(),
+      caseStudy: r.one.caseStudies({ from: r.projects.id, to: r.caseStudies.projectId }),
     },
     versions: {
       project: r.one.projects({ from: r.versions.projectId, to: r.projects.id, optional: false }),
@@ -54,6 +56,9 @@ export const relations = defineRelations(
     areas: {
       version: r.one.versions({ from: r.areas.versionId, to: r.versions.id, optional: false }),
       layers: r.many.layers(),
+    },
+    caseStudies: {
+      project: r.one.projects({ from: r.caseStudies.projectId, to: r.projects.id, optional: false }),
     },
     layers: {
       area: r.one.areas({ from: r.layers.areaId, to: r.areas.id, optional: false }),
