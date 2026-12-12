@@ -12,6 +12,12 @@ export class AreasService {
     return { ...page, limit, offset };
   }
 
+  async get(userId: string, id: string): Promise<Area> {
+    const area = await this.repository.findById(userId, id);
+    if (!area) throw new NotFoundException(`Area ${id} not found`);
+    return area;
+  }
+
   async create(userId: string, versionId: string, body: CreateAreaBody): Promise<Area> {
     const area = await this.repository.insert(userId, versionId, body);
     if (!area) throw new NotFoundException(`Version ${versionId} not found`);

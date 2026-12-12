@@ -7,12 +7,16 @@ import {
   HttpStatus,
   Param,
   Post,
+  Res,
   SerializeOptions,
   StreamableFile,
   type Type,
 } from "@nestjs/common";
 import { DiscoveryModule, DiscoveryService } from "@nestjs/core";
+import type { Response } from "express";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { EventStreamResponse } from "../../src/common/decorators/event-stream-response.decorator.js";
 import { FileResponse } from "../../src/common/decorators/file-response.decorator.js";
 import { createTestApp } from "../helpers/create-test-app.js";
 import { findContractViolations } from "../helpers/route-contract.js";
@@ -46,6 +50,13 @@ class BrokenController {
   @FileResponse("application/zip")
   file(): StreamableFile {
     return new StreamableFile(new Uint8Array());
+  }
+
+  // Not a violation: a stream's events have a schema, and @EventStreamResponse declares it.
+  @Get("stream")
+  @EventStreamResponse(z.object({ type: z.literal("tick") }))
+  stream(@Res() response: Response): void {
+    response.end();
   }
 }
 

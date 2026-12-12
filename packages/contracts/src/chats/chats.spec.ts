@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import {
+  chatMessageSchema,
+  chatSchema,
+  chatStreamEventSchema,
+  chatTurnSchema,
+  createChatBodySchema,
+  maxQuestionLength,
+  sendQuestionBodySchema,
+} from "./chats.js";
+
+const id = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b";
+const now = "2026-12-12T10:00:00.000Z";
+const nowhere = { projectId: null, versionId: null, areaId: null };
+
+describe("chatSchema", () => {
+  it("strips properties the API does not declare", () => {
+    const chat = { id, userId: id, projectId: null, projectName: null, title: null, createdAt: now, updatedAt: now };
+
+    expect(chatSchema.parse({ ...chat, internalNote: "secret" })).toEqual(chat);
+  });
+});
+
+describe("createChatBodySchema", () => {
+  it("names the project, or null for a chat without one", () => {
+    expect(createChatBodySchema.parse({ projectId: null })).toEqual({ projectId: null });
+    expect(createChatBodySchema.safeParse({}).success).toBe(false);
+  });
+
+  it("takes no owner and no title", () => {
+    expect(createChatBodySchema.safeParse({ projectId: null, userId: id }).success).toBe(false);
+    expect(createChatBodySchema.safeParse({ projectId: null, title: "Mine" }).success).toBe(false);
+  });
+});
+
+describe("sendQuestionBodySchema", () => {
+  it("trims the question", () => {
+    expect(sendQuestionBodySchema.parse({ text: "  How many buildings?  ", ...nowhere }).text).toBe(
+      "How many buildings?",
+    );
+  });
+
+  it("rejects a blank question and one above the limit", () => {
+    expect(sendQuestionBodySchema.safeParse({ text: "   ", ...nowhere }).success).toBe(false);
+    expect(sendQuestionBodySchema.safeParse({ text: "x".repeat(maxQuestionLength), ...nowhere }).success).toBe(true);
+    expect(sendQuestionBodySchema.safeParse({ text: "x".repeat(maxQuestionLength + 1), ...nowhere }).success).toBe(
+      false,
+    );
+  });
+
+  it("rejects unknown keys", () => {
+    expect(sendQuestionBodySchema.safeParse({ text: "Hi", ...nowhere, chatId: id }).success).toBe(false);
+  });
+});
+
+describe("chatMessageSchema", () => {
+  it("tells a question from an answer by its kind", () => {
+    const context = { ...nowhere, projectName: null, versionName: null, areaName: null };
+    const question = { kind: "question", id, chatId: id, turnId: id, text: "Hi", context, createdAt: now };
+    const answer = { kind: "answer", id, chatId: id, turnId: id, text: "Hello", ending: "finished", createdAt: now };
+
+    expect(chatMessageSchema.parse(question)).toEqual(question);
+    expect(chatMessageSchema.parse(answer)).toEqual(answer);
+    expect(chatMessageSchema.safeParse({ ...answer, ending: "stopped" }).success).toBe(false);
+  });
+});
+
+describe("chatTurnSchema", () => {
+  it("has no stopped state: an answer cannot be stopped", () => {
+    const turn = { id, chatId: id, state: "queued", createdAt: now, updatedAt: now };
+
+    expect(chatTurnSchema.parse(turn)).toEqual(turn);
+    expect(chatTurnSchema.safeParse({ ...turn, state: "stopped" }).success).toBe(false);
+  });
+});
+
+describe("chatStreamEventSchema", () => {
+  it("accepts each kind of event", () => {
+    const events = [
+      { type: "text", text: "There are " },
+      { type: "tool-started", label: "Running Buildings on Centrum" },
+      { type: "tool-finished" },
+      { type: "finished", outcome: "done" },
+      { type: "finished", outcome: "failed" },
+      { type: "start-over" },
+    ];
+
+    for (const event of events) expect(chatStreamEventSchema.parse(event)).toEqual(event);
+  });
+
+  it("rejects an unknown kind and a stopped ending", () => {
+    expect(chatStreamEventSchema.safeParse({ type: "heartbeat" }).success).toBe(false);
+    expect(chatStreamEventSchema.safeParse({ type: "finished", outcome: "stopped" }).success).toBe(false);
+  });
+});

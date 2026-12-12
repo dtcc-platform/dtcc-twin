@@ -39,6 +39,12 @@ export const envSchema = z.object({
     z.url({ protocol: /^https?$/, error: "must be an http(s) URL" }).optional(),
   ),
   APISIX_ADMIN_KEY: z.preprocess(emptyAsUnset, z.string().optional()),
+  // Plain strings, not enums: a wrong model setting leaves the agent unavailable instead of stopping the backend.
+  MODEL_PROVIDER: z.preprocess(emptyAsUnset, z.string().optional()),
+  MODEL_ID: z.preprocess(emptyAsUnset, z.string().optional()),
+  MODEL_THINKING_LEVEL: z.preprocess(emptyAsUnset, z.string().default("low")),
+  AWS_REGION: z.preprocess(emptyAsUnset, z.string().optional()),
+  AWS_BEARER_TOKEN_BEDROCK: z.preprocess(emptyAsUnset, z.string().optional()),
   ADMIN_EMAIL: z.preprocess(emptyAsUnset, z.email().optional()),
   ADMIN_PASSWORD: z.preprocess(emptyAsUnset, z.string().min(8).max(128).optional()),
 });

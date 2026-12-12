@@ -7,6 +7,7 @@ import {
   RouteParamtypes,
 } from "@nestjs/common/internal";
 import { MetadataScanner } from "@nestjs/core";
+import { EVENT_STREAM_RESPONSE_KEY } from "../../src/common/decorators/event-stream-response.decorator.js";
 import { FILE_RESPONSE_KEY } from "../../src/common/decorators/file-response.decorator.js";
 import { SERIALIZE_OPTIONS_KEY } from "../../src/common/decorators/serialize.decorator.js";
 
@@ -34,9 +35,10 @@ export function findContractViolations(controllers: Type[]): string[] {
       // Only method-level schemas count: `Serialize` is what ties the schema to the return type.
       const noBody = Reflect.getMetadata(HTTP_CODE_METADATA, handler) === HttpStatus.NO_CONTENT;
       const file = Reflect.hasMetadata(FILE_RESPONSE_KEY, handler);
+      const eventStream = Reflect.hasMetadata(EVENT_STREAM_RESPONSE_KEY, handler);
       const serializer = Reflect.getMetadata(SERIALIZE_OPTIONS_KEY, handler) as
         StandardSchemaSerializerContextOptions | undefined;
-      if (!noBody && !file && !serializer?.schema) {
+      if (!noBody && !file && !eventStream && !serializer?.schema) {
         violations.push(`${route} declares no response schema (@Serialize)`);
       }
 

@@ -17,6 +17,10 @@ describe("envSchema", () => {
       APISIX_ADMIN_KEY,
       ADMIN_EMAIL,
       ADMIN_PASSWORD,
+      MODEL_PROVIDER,
+      MODEL_ID,
+      AWS_REGION,
+      AWS_BEARER_TOKEN_BEDROCK,
       ...rest
     } = envSchema.parse(required);
 
@@ -29,7 +33,12 @@ describe("envSchema", () => {
       VALKEY_URL,
       PACKAGE_STORAGE_DIR: ".data/packages",
       JOB_LIMIT_PER_HOUR: 10,
+      MODEL_THINKING_LEVEL: "low",
     });
+    expect(MODEL_PROVIDER).toBeUndefined();
+    expect(MODEL_ID).toBeUndefined();
+    expect(AWS_REGION).toBeUndefined();
+    expect(AWS_BEARER_TOKEN_BEDROCK).toBeUndefined();
     expect(ENGINE_URL).toBeUndefined();
     expect(ENGINE_API_TOKEN).toBeUndefined();
     expect(ENGINE_GATEWAY_KEY).toBeUndefined();
@@ -113,6 +122,17 @@ describe("envSchema", () => {
 
   it("rejects a NODE_ENV outside the known environments", () => {
     expect(() => envSchema.parse({ NODE_ENV: "staging", ...required })).toThrow(/NODE_ENV/);
+  });
+
+  it("treats empty model variables as unset, and accepts a wrong one so the backend still starts", () => {
+    const empty = envSchema.parse({ MODEL_PROVIDER: "", MODEL_ID: "", MODEL_THINKING_LEVEL: "", ...required });
+    expect(empty.MODEL_PROVIDER).toBeUndefined();
+    expect(empty.MODEL_ID).toBeUndefined();
+    expect(empty.MODEL_THINKING_LEVEL).toBe("low");
+
+    const wrong = envSchema.parse({ MODEL_PROVIDER: "no-such-provider", MODEL_THINKING_LEVEL: "extreme", ...required });
+    expect(wrong.MODEL_PROVIDER).toBe("no-such-provider");
+    expect(wrong.MODEL_THINKING_LEVEL).toBe("extreme");
   });
 
   it("treats empty engine variables as unset, since .env.example leaves them empty", () => {

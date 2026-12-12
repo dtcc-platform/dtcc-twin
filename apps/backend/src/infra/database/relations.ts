@@ -1,5 +1,8 @@
 import { defineRelations } from "drizzle-orm";
 import { sessions } from "../../modules/auth/sessions.table.js";
+import { chatMessages } from "../../modules/chats/chat-messages.table.js";
+import { chatTurns } from "../../modules/chats/chat-turns.table.js";
+import { chats } from "../../modules/chats/chats.table.js";
 import { items } from "../../modules/items/items.table.js";
 import { jobs } from "../../modules/jobs/jobs.table.js";
 import { apiKeys } from "../../modules/keys/keys.table.js";
@@ -13,7 +16,22 @@ import { users } from "../../modules/users/users.table.js";
 
 // Add every new table here, even one without relations, or `db.query.<table>` won't exist.
 export const relations = defineRelations(
-  { users, settings, items, sessions, jobs, apiKeys, savedAreas, projects, versions, areas, layers },
+  {
+    users,
+    settings,
+    items,
+    sessions,
+    jobs,
+    apiKeys,
+    savedAreas,
+    projects,
+    versions,
+    areas,
+    layers,
+    chats,
+    chatTurns,
+    chatMessages,
+  },
   (r) => ({
     users: {
       settings: r.one.settings({ from: r.users.id, to: r.settings.userId }),
@@ -23,6 +41,7 @@ export const relations = defineRelations(
       apiKeys: r.many.apiKeys(),
       savedAreas: r.many.savedAreas(),
       projects: r.many.projects(),
+      chats: r.many.chats(),
     },
     settings: {
       user: r.one.users({ from: r.settings.userId, to: r.users.id, optional: false }),
@@ -58,6 +77,20 @@ export const relations = defineRelations(
     layers: {
       area: r.one.areas({ from: r.layers.areaId, to: r.areas.id, optional: false }),
       job: r.one.jobs({ from: r.layers.jobId, to: r.jobs.id, optional: false }),
+    },
+    chats: {
+      user: r.one.users({ from: r.chats.userId, to: r.users.id, optional: false }),
+      project: r.one.projects({ from: r.chats.projectId, to: r.projects.id }),
+      turns: r.many.chatTurns(),
+      messages: r.many.chatMessages(),
+    },
+    chatTurns: {
+      chat: r.one.chats({ from: r.chatTurns.chatId, to: r.chats.id, optional: false }),
+      messages: r.many.chatMessages(),
+    },
+    chatMessages: {
+      chat: r.one.chats({ from: r.chatMessages.chatId, to: r.chats.id, optional: false }),
+      turn: r.one.chatTurns({ from: r.chatMessages.turnId, to: r.chatTurns.id, optional: false }),
     },
   }),
 );

@@ -16,6 +16,7 @@ src/
   infra/database/         pool, shared columns, relations.ts
   infra/engine/           EngineClient: the only code that calls DTCC Engine
   infra/gateway/          GatewayClient: the only code that calls APISIX's Admin API
+  infra/model/            ModelClient: the only code that calls a language model
   infra/storage/          PackageStorage: the packages of completed jobs
   infra/valkey/           ValkeyModule: the Valkey client
   docs/                   OpenAPI document and Swagger UI
@@ -73,6 +74,16 @@ DTCC Engine runs Datasets as jobs. `/api/datasets` lists them without a login, a
 - **A job is `completed` once its package is stored.** The read that sees the engine finish downloads the package into `PACKAGE_STORAGE_DIR` first (`.data/packages` by default), so a completed job's download never depends on the engine. The engine deletes its copy after 30 days, so a job nobody reads for that long is lost. Will switch to object storage later.
 - **A job's artifact:** `GET /api/jobs/:id/artifact` serves the extra file in a completed job's package, the manifest's `derived` artifact, with its format's media type; a format the backend doesn't know goes out as `application/octet-stream`. `PackageStorage` reads it out of the stored ZIP with yauzl, without unpacking the rest; a package without one answers 404. `GET /api/jobs/:id/artifact/metadata` gives what the map needs from the manifest: an image's corners in longitude and latitude, and its legend.
 
+## The agent
+
+A chat where a user asks in plain language and a language model answers. `/api/chats` creates a chat and takes its questions; the answer is written in the background and watched on a stream.
+
+- **Configuration:** `MODEL_PROVIDER` (only `bedrock`), `MODEL_ID` and `MODEL_THINKING_LEVEL`, with `AWS_REGION` and `AWS_BEARER_TOKEN_BEDROCK` for Amazon Bedrock. At boot the backend sends the model one small request. Left empty, set wrong, or with the model not answering, the backend still boots and warns once, `GET /api/chats/availability` answers `false`, and a question answers 503.
+- **A turn** is one question and everything done to answer it: a row in `chat_turns` (`queued`, `running`, `done` or `failed`). `POST /api/chats/:id/questions` stores the question and its queued turn and answers with the turn; it never waits for the model. A chat has one unfinished turn at a time, which a partial unique index enforces, so a second question meanwhile answers 409.
+- **Turns run in this process**, driven by a BullMQ queue on Valkey with a connection of its own. Postgres is the source of truth: a task carries only the turn's id, and turns that have not ended are added again a second after boot and every minute, so a Valkey that lost everything loses no turn. A turn cut off by a restart starts again from the stored chat, three starts at most.
+- **The stream:** `GET /api/chats/turns/:id/stream` sends server-sent events as `chatStreamEventSchema` describes them. What a running turn has produced is kept in this process's memory (`TurnStreams`) until a minute after it ends, so every connect gets the answer from its start and then what follows. A comment line is sent after 20 seconds of silence, which keeps a proxy from closing the response. The stored answer in `chat_messages` is the only lasting copy.
+- **The model client** (`infra/model`) runs one request to the model and streams what it produces; the loop between requests is `TurnRunner`'s. Each request's token counts are stored on the turn with its provider and model.
+
 ## Tests
 
 - **Unit** (`src/**/*.spec.ts`): next to the code, no database.
@@ -82,6 +93,7 @@ DTCC Engine runs Datasets as jobs. `/api/datasets` lists them without a login, a
   - `authHeader("admin")` signs a token for a user that doesn't exist. The guard never looks users up, so access tests need no rows. When the row matters, create the user through `UsersService` and pass its id: `authHeader("user", { userId })`.
   - `.env` is ignored; `JWT_SECRET` is random per run.
   - DTCC Engine is a stub (`test/helpers/stub-engine.ts`): a local HTTP server answering with the engine's shapes, set by each test. Config is read when `app.module.ts` is imported, so a file starts the stub and sets `ENGINE_URL` before importing `createTestApp` (`jobs.e2e-spec.ts`). Other files run with no engine configured.
+  - The model is scripted (`test/helpers/scripted-model.ts`): `createTestApp({}, (builder) => builder.overrideProvider(MODEL_CLIENT).useValue(model.client))`, and each test queues what the next request answers (`chats.e2e-spec.ts`). No test calls a real model. `openStream()` in `test/helpers/event-stream.ts` reads a turn's stream while it is still open.
   - APISIX's Admin API is a stub too (`test/helpers/stub-gateway.ts`), set up the same way (`keys.e2e-spec.ts`). Without it, the backend runs with no gateway, as other files do.
   - Vitest clears every mock's calls before each test, so a spy set in `beforeAll` has no calls left by the time a test reads it.
 

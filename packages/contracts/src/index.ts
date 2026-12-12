@@ -31,6 +31,29 @@ export {
   type Session,
   type SessionList,
 } from "./auth/auth.js";
+export {
+  answerEndingSchema,
+  chatAvailabilitySchema,
+  chatMessageSchema,
+  chatSchema,
+  chatStreamEventSchema,
+  chatTurnSchema,
+  chatTurnStateSchema,
+  createChatBodySchema,
+  maxQuestionLength,
+  questionContextSchema,
+  sendQuestionBodySchema,
+  type AnswerEnding,
+  type Chat,
+  type ChatAvailability,
+  type ChatMessage,
+  type ChatStreamEvent,
+  type ChatTurn,
+  type ChatTurnState,
+  type CreateChatBody,
+  type QuestionContext,
+  type SendQuestionBody,
+} from "./chats/chats.js";
 export { errorCodeSchema, type ErrorCode } from "./common/error-code.js";
 export { offsetPage, offsetPaginationQuerySchema, type OffsetPaginationQuery } from "./common/pagination.js";
 export { idParamsSchema, type IdParams } from "./common/params.js";

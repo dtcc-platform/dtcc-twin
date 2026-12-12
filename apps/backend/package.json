@@ -21,6 +21,7 @@
     "db:seed": "tsx --env-file-if-exists=.env scripts/seed.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1185.0",
     "@nestjs/common": "^12.0.3",
     "@nestjs/config": "^12.0.0",
     "@nestjs/core": "^12.0.3",
@@ -28,6 +29,7 @@
     "@nestjs/platform-express": "^12.0.3",
     "@nestjs/swagger": "^12.0.1",
     "@repo/contracts": "workspace:*",
+    "bullmq": "^6.7.12",
     "cookie-parser": "^1.4.7",
     "drizzle-orm": "1.0.0-rc.4",
     "helmet": "^8.3.0",

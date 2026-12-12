@@ -34,3 +34,5 @@ allowBuilds:
   # Under drizzle-kit. The postinstall only verifies the native binary, which arrives anyway as an
   # optional platform package (@esbuild/<os>-<arch>).
   esbuild: false
+  # Optional native addon under bullmq's msgpackr; it falls back to JavaScript without it.
+  msgpackr-extract: false
