@@ -83,6 +83,11 @@ export class CaseStudiesService {
     return this.jobs.artifactMetadata(anyOwner, jobId);
   }
 
+  /** For when the user is about to be deleted: their jobs that case studies' layers use stay, with no owner. */
+  async keepJobsOf(userId: string): Promise<void> {
+    await this.jobs.release(userId, await this.layers.caseStudyJobs());
+  }
+
   async create({ name, ...details }: CreateCaseStudyBody): Promise<CaseStudy> {
     const project = await this.projects.createCaseStudyProject(name);
     const stored = Object.keys(details).length > 0 ? await this.repository.upsert(project.id, details) : undefined;

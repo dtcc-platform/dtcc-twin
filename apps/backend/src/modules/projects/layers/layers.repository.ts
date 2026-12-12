@@ -47,6 +47,14 @@ export class LayersRepository {
     return rows.map((row) => row.id);
   }
 
+  async findCaseStudyJobIds(): Promise<string[]> {
+    const rows = await this.db
+      .selectDistinct({ jobId: layers.jobId })
+      .from(layers)
+      .where(layerReachableBy(this.db, anyCaseStudy));
+    return rows.map((row) => row.jobId);
+  }
+
   async findById(caller: Caller, id: string): Promise<Layer | undefined> {
     const [row] = await this.db
       .select()

@@ -9,6 +9,7 @@ import type {
   UserPage,
 } from "@repo/contracts";
 import { AuthService } from "../auth/auth.service.js";
+import { CaseStudiesService } from "../case-studies/case-studies.service.js";
 import { KeysService } from "../keys/keys.service.js";
 import { UsersService } from "../users/users.service.js";
 
@@ -18,6 +19,7 @@ export class AccountsService {
     private readonly users: UsersService,
     private readonly auth: AuthService,
     private readonly keys: KeysService,
+    private readonly caseStudies: CaseStudiesService,
   ) {}
 
   list(query: UserListQuery): Promise<UserPage> {
@@ -64,6 +66,8 @@ export class AccountsService {
     if (id === callerId) throw new ConflictException("Admins cannot delete themselves");
     await this.users.ensureNotLastActiveAdmin(await this.users.get(id));
     await this.keys.revokeAll(id);
+    // Before the user goes: deleting them deletes their jobs, and a job's layers with it.
+    await this.caseStudies.keepJobsOf(id);
     await this.users.remove(id);
   }
 }

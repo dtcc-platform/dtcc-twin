@@ -35,7 +35,7 @@ export const relations = defineRelations(
       user: r.one.users({ from: r.sessions.userId, to: r.users.id, optional: false }),
     },
     jobs: {
-      user: r.one.users({ from: r.jobs.userId, to: r.users.id, optional: false }),
+      user: r.one.users({ from: r.jobs.userId, to: r.users.id }),
       layers: r.many.layers(),
     },
     apiKeys: {

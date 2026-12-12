@@ -1,13 +1,13 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
 import type { CreateJobBody, Job } from "@repo/contracts";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { Database } from "../../infra/database/database.js";
 import { anyOwner, type JobReader } from "./job-reader.js";
 import { jobs } from "./jobs.table.js";
 
 /** A job with what never leaves the backend: the engine's id for it, and its owner. */
-export type StoredJob = Job & { engineJobId: string; userId: string };
+export type StoredJob = Job & { engineJobId: string; userId: string | null };
 
 export type JobChanges = Pick<Job, "state" | "progress" | "error">;
 
@@ -41,22 +41,29 @@ export class JobsRepository {
     return toStoredJob(row);
   }
 
-  async complete(userId: string, id: string): Promise<StoredJob | undefined> {
+  // The two below are for a job already found for its reader, so by its id alone: it may have no owner.
+
+  async complete(id: string): Promise<StoredJob | undefined> {
     const [row] = await this.db
       .update(jobs)
       .set({ state: "completed", progress: null, error: null, completedAt: sql`now()` })
-      .where(and(eq(jobs.userId, userId), eq(jobs.id, id)))
+      .where(eq(jobs.id, id))
       .returning();
     return row && toStoredJob(row);
   }
 
-  async update(userId: string, id: string, changes: JobChanges): Promise<StoredJob | undefined> {
-    const [row] = await this.db
-      .update(jobs)
-      .set(changes)
-      .where(and(eq(jobs.userId, userId), eq(jobs.id, id)))
-      .returning();
+  async update(id: string, changes: JobChanges): Promise<StoredJob | undefined> {
+    const [row] = await this.db.update(jobs).set(changes).where(eq(jobs.id, id)).returning();
     return row && toStoredJob(row);
+  }
+
+  /** Leaves those of the user's jobs that are among `ids` with no owner. */
+  async release(userId: string, ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    await this.db
+      .update(jobs)
+      .set({ userId: null })
+      .where(and(eq(jobs.userId, userId), inArray(jobs.id, ids)));
   }
 }
 

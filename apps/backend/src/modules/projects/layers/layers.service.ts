@@ -22,6 +22,11 @@ export class LayersService {
     return this.repository.findCaseStudyIdsByJob(jobId);
   }
 
+  /** The ids of the jobs that case studies' layers use, drafts included. */
+  caseStudyJobs(): Promise<string[]> {
+    return this.repository.findCaseStudyJobIds();
+  }
+
   /** For a user only: the layer is of one of their own jobs. */
   async create(caller: UserCaller, areaId: string, body: CreateLayerBody): Promise<Layer> {
     if (!(await this.jobs.exists(caller.userId, body.jobId))) {

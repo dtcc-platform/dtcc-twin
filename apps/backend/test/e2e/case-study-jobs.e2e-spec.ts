@@ -26,7 +26,7 @@ vi.stubEnv("ENGINE_API_TOKEN", engine.token);
 vi.stubEnv("PACKAGE_STORAGE_DIR", packageDir);
 const { createTestApp } = await import("../helpers/create-test-app.js");
 const { authHeader } = await import("../helpers/auth.js");
-const { truncateAllTables } = await import("../helpers/database.js");
+const { query, truncateAllTables } = await import("../helpers/database.js");
 const { waitForValkey } = await import("../helpers/valkey.js");
 const { UsersService } = await import("../../src/modules/users/users.service.js");
 
@@ -253,6 +253,54 @@ describe("A case study's job results (e2e)", () => {
 
       expect(await statuses(visitor, paths)).toEqual([401, 401, 401]);
       expect(await statuses(user, paths)).toEqual([403, 403, 403]);
+    });
+  });
+
+  describe("when the admin who ran a case study's jobs is deleted", () => {
+    async function deleteRoot(as: Agent): Promise<void> {
+      const [root] = await query<{ id: string }>("select id from users where email = 'root@example.com'");
+      if (!root) throw new Error("No root@example.com");
+      await as.delete(`/api/admin/users/${root.id}`).expect(204);
+    }
+
+    it("keeps the jobs that case studies' layers use, with no owner, and goes on serving them", async () => {
+      const published = await caseStudyWithResult(true);
+      const draft = await caseStudyWithResult(false);
+      // Two more of the admin's jobs, which go with them: one no layer uses, one on a project of their own.
+      await completedJob(admin);
+      const personal = await completedJob(admin);
+      const mine = projectSchema.parse((await admin.post("/api/projects").send({}).expect(201)).body);
+      await addLayer(admin, mine.id, personal.id);
+      const other = await loggedIn("grace@example.com", "admin");
+
+      await deleteRoot(other);
+
+      expect(await query("select id, user_id from jobs order by created_at")).toEqual([
+        { id: published.job.id, user_id: null },
+        { id: draft.job.id, user_id: null },
+      ]);
+      expect(await query("select id from layers order by created_at")).toEqual([
+        { id: published.layerId },
+        { id: draft.layerId },
+      ]);
+      expect(await statuses(visitor, routes("/api/case-studies", published.job.id))).toEqual([200, 200, 200]);
+      expect(await statuses(other, routes("/api/admin/case-studies", draft.job.id))).toEqual([200, 200, 200]);
+    });
+
+    it("still follows a kept job that had not finished", async () => {
+      const running = jobSchema.parse(
+        (await admin.post("/api/jobs").send({ dataset: "smoke", parameters: { bounds } }).expect(201)).body,
+      );
+      const engineJobId = engine.submissions.at(-1)?.jobId;
+      if (!engineJobId) throw new Error("The stub engine created no job");
+      await addLayer(admin, await newCaseStudy(true), running.id);
+
+      await deleteRoot(await loggedIn("grace@example.com", "admin"));
+      engine.completeJob(engineJobId, withPng);
+
+      const read = await visitor.get(`/api/case-studies/jobs/${running.id}`).expect(200);
+      expect(jobSchema.parse(read.body).state).toBe("completed");
+      expect(await statuses(visitor, routes("/api/case-studies", running.id))).toEqual([200, 200, 200]);
     });
   });
 });

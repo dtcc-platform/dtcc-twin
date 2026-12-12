@@ -64,6 +64,11 @@ export class JobsService {
     return (await this.repository.findById(userId, id)) !== undefined;
   }
 
+  /** Leaves those of the user's jobs that are among `ids` with no owner, so that deleting the user keeps them. */
+  release(userId: string, ids: string[]): Promise<void> {
+    return this.repository.release(userId, ids);
+  }
+
   /** The completed job's package, from storage: the engine deletes its own copy after 30 days. */
   async package(userId: string, id: string): Promise<JobFile> {
     const job = await this.completed(userId, id);
@@ -116,7 +121,7 @@ export class JobsService {
 
     const changes = changesFrom(engineJob);
     if (isUnchanged(job, changes)) return job;
-    return (await this.repository.update(job.userId, job.id, changes)) ?? job;
+    return (await this.repository.update(job.id, changes)) ?? job;
   }
 
   /** Stores the job's package, then marks it completed, so a completed job's package can always be downloaded. */
@@ -127,7 +132,7 @@ export class JobsService {
       this.logger.warn(`Storing the package of job ${job.id} failed: ${String(error)}`);
       return job;
     }
-    const completed = await this.repository.complete(job.userId, job.id);
+    const completed = await this.repository.complete(job.id);
     return completed ?? job;
   }
 }

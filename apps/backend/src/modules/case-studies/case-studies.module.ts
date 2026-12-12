@@ -9,5 +9,6 @@ import { CaseStudiesService } from "./case-studies.service.js";
   imports: [ProjectsModule, JobsModule],
   controllers: [CaseStudiesController, CaseStudiesAdminController],
   providers: [CaseStudiesService, CaseStudiesRepository],
+  exports: [CaseStudiesService],
 })
 export class CaseStudiesModule {}
