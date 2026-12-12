@@ -3,10 +3,16 @@ import { useEffect, useState } from "react";
 import { chatQueries, chatStreams } from "@/api/chats";
 import { ApiError } from "@/api/client/api-error";
 
-/** An answer while it is being written: its text so far, and whether the connection is being made again. */
-export type TurnStream = { text: string; reconnecting: boolean };
+/** What a tool Lurkie is running says of itself: the line to show, what a run is of, and when it started. */
+export type RunningTool = { id: string; label: string; subject: string | null; startedAt: string };
 
-const idle: TurnStream = { text: "", reconnecting: false };
+/**
+ * An answer while it is being written: its text so far, the tools still running in the order they started, and
+ * whether the connection is being made again.
+ */
+export type TurnStream = { text: string; tools: RunningTool[]; reconnecting: boolean };
+
+const idle: TurnStream = { text: "", tools: [], reconnecting: false };
 const maxWaitMs = 10_000;
 
 /**
@@ -39,6 +45,18 @@ export function useTurnStream(chatId: string, turnId: string | null): TurnStream
             if (event.type === "text") {
               setStream((current) => current && { ...current, text: current.text + event.text });
             }
+            if (event.type === "tool-started") {
+              const { id: toolId, label, subject, startedAt } = event;
+              const tool = { id: toolId, label, subject, startedAt };
+              setStream((current) => current && { ...current, tools: [...current.tools, tool] });
+            }
+            // By id: several run at once, and end in any order.
+            if (event.type === "tool-finished") {
+              const ended = event.id;
+              setStream(
+                (current) => current && { ...current, tools: current.tools.filter((tool) => tool.id !== ended) },
+              );
+            }
           }
         } catch (error) {
           // A refusal is final: the turn is not there to follow, and the stored messages say what became of it.
@@ -47,7 +65,7 @@ export function useTurnStream(chatId: string, turnId: string | null): TurnStream
         if (left()) return;
         // The connection was lost, or closed before the turn finished: made again, a little later each time.
         failures += 1;
-        setStream((current) => ({ turnId: id, text: current?.text ?? "", reconnecting: true }));
+        setStream((current) => ({ turnId: id, ...idle, ...current, reconnecting: true }));
         await wait(Math.min(1000 * 2 ** (failures - 1), maxWaitMs), signal);
       }
     }

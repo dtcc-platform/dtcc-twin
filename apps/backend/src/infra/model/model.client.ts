@@ -20,17 +20,31 @@ export type ModelClient = {
 export type StepRequest = {
   system: string;
   messages: ModelMessage[];
+  /** What the model may call in this step; it chooses by itself. */
+  tools: ToolDefinition[];
   maxOutputTokens: number;
 };
 
-export type ModelMessage = { role: "user" | "assistant"; text: string };
+/**
+ * Plain data, so a conversation can be stored and sent again. An assistant message's tool calls must each have
+ * their result in the user message that follows: every provider refuses a call left unanswered.
+ */
+export type ModelMessage =
+  | { role: "user"; text: string; toolResults?: ToolResult[] }
+  | { role: "assistant"; text: string; toolCalls?: ToolCall[] };
+
+export type ToolDefinition = { name: string; description: string; inputSchema: Record<string, unknown> };
+export type ToolCall = { id: string; name: string; input: unknown };
+export type ToolResult = { toolCallId: string; output: string; isError: boolean };
 
 export type StepEvent =
   | { type: "text"; text: string }
+  /** One per call, complete: the adapter collects the fragments a provider streams. */
+  | { type: "tool-call"; call: ToolCall }
   | { type: "finish"; reason: FinishReason; usage: Usage }
   | { type: "error"; message: string };
 
-export type FinishReason = "end" | "max-tokens" | "refused" | "aborted";
+export type FinishReason = "end" | "tool-calls" | "max-tokens" | "refused" | "aborted";
 
 /** `inputTokens` leaves out what was read from the cache; thinking counts in `outputTokens`. */
 export type Usage = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };

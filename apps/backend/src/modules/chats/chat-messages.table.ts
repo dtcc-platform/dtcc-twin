@@ -2,8 +2,15 @@ import type { QuestionContext } from "@repo/contracts";
 import { sql } from "drizzle-orm";
 import { index, jsonb, snakeCase, text, uuid } from "drizzle-orm/pg-core";
 import { timestamps } from "../../infra/database/columns.js";
+import type { ToolCall, ToolResult } from "../../infra/model/model.client.js";
 import { chatTurns } from "./chat-turns.table.js";
 import { chats } from "./chats.table.js";
+
+/**
+ * One call the model made in a step, with what it got back. `job` is the job the call started or used, and what
+ * it holds in a few words, such as `buildings on "Centrum"`.
+ */
+export type StoredToolCall = ToolCall & Omit<ToolResult, "toolCallId"> & { job?: { id: string; about: string } };
 
 export const chatMessages = snakeCase.table(
   "chat_messages",
@@ -17,12 +24,15 @@ export const chatMessages = snakeCase.table(
     turnId: uuid()
       .notNull()
       .references(() => chatTurns.id, { onDelete: "cascade" }),
-    kind: text({ enum: ["question", "answer"] }).notNull(),
+    // "tools" is one step's tool calls with their results: stored for the model to read, never shown.
+    kind: text({ enum: ["question", "answer", "tools"] }).notNull(),
     text: text().notNull(),
     // An answer's only: how it ended, not the sentence shown for it.
     ending: text({ enum: ["finished", "unfinished"] }),
     // A question's only: where it was asked.
     context: jsonb().$type<QuestionContext>(),
+    // A "tools" row's only. Stored once every call has its result: a provider refuses a call left unanswered.
+    toolCalls: jsonb().$type<StoredToolCall[]>(),
     ...timestamps,
   },
   (table) => [

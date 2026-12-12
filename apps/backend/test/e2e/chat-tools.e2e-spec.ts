@@ -1,0 +1,521 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { INestApplication } from "@nestjs/common";
+import { chatMessageListSchema, chatSchema, chatTurnSchema, type Chat, type ChatTurn } from "@repo/contracts";
+import request, { type Agent } from "supertest";
+import type { App } from "supertest/types.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { scriptedModel } from "../helpers/scripted-model.js";
+import { descriptor, startStubEngine } from "../helpers/stub-engine.js";
+
+// ConfigModule reads the environment when app.module.ts is imported, so the stub must be listening before that.
+const engine = await startStubEngine();
+const packageDir = await mkdtemp(join(tmpdir(), "packages-"));
+vi.stubEnv("ENGINE_URL", engine.url);
+vi.stubEnv("ENGINE_API_TOKEN", engine.token);
+vi.stubEnv("PACKAGE_STORAGE_DIR", packageDir);
+vi.stubEnv("JOB_LIMIT_PER_HOUR", "3");
+const { createTestApp } = await import("../helpers/create-test-app.js");
+const { authHeader } = await import("../helpers/auth.js");
+const { query, truncateAllTables } = await import("../helpers/database.js");
+const { openStream } = await import("../helpers/event-stream.js");
+const { waitForValkey } = await import("../helpers/valkey.js");
+const { MODEL_CLIENT } = await import("../../src/infra/model/model.client.js");
+const { UsersService } = await import("../../src/modules/users/users.service.js");
+
+// About 200 m across, in central Gothenburg.
+const box = { west: 11.965, south: 57.7, east: 11.9684, north: 57.7018 };
+
+type Where = { projectId: string | null; versionId: string | null; areaId: string | null };
+type Workspace = Where & { projectId: string; versionId: string; areaId: string };
+type StoredCall = { id: string; name: string; input: unknown; output: string; isError: boolean; job?: { id: string } };
+type StoredMessage = { kind: string; text: string; ending: string | null; tool_calls: StoredCall[] | null };
+
+describe("Chat tools (e2e)", () => {
+  let app: INestApplication<App>;
+  const model = scriptedModel();
+  let geojsonPackage: Buffer;
+  // Two logged-in users, so a tool can show it never reaches the other one's workspace.
+  let ada: Agent;
+  let adaAuth: { Authorization: string };
+  let grace: Agent;
+
+  beforeAll(async () => {
+    geojsonPackage = await readFile(new URL("../fixtures/calibration-grid-geojson.dtccpkg", import.meta.url));
+    app = await createTestApp({}, (builder) => builder.overrideProvider(MODEL_CLIENT).useValue(model.client));
+    await waitForValkey(app);
+  });
+
+  afterAll(async () => {
+    await app.close();
+    await engine.close();
+    await rm(packageDir, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+  });
+
+  beforeEach(async () => {
+    await truncateAllTables();
+    engine.reset();
+    engine.setDatasets([
+      descriptor("buildings", {
+        title: "Buildings",
+        description: "Buildings with their heights.",
+        args_schema: {
+          type: "object",
+          properties: {
+            bounds: { type: "array" },
+            format: { type: "string" },
+            crs: { type: "string", default: "EPSG:3006" },
+            airquality_crs: { type: "string" },
+            smallest_building_size: { type: "number", default: 15, description: "In square metres." },
+          },
+          required: ["bounds"],
+        },
+        export: [{ product: null, web_formats: ["geojson"], constraints: {} }],
+      }),
+      descriptor("trees", {
+        title: "Trees",
+        description: "Tree heights.",
+        export: [{ product: null, web_formats: ["tif", "png"], constraints: {} }],
+      }),
+    ]);
+    model.requests.length = 0;
+    ({ agent: ada, auth: adaAuth } = await loggedIn("ada@example.com"));
+    ({ agent: grace } = await loggedIn("grace@example.com"));
+  });
+
+  async function loggedIn(email: string): Promise<{ agent: Agent; auth: { Authorization: string } }> {
+    const user = await app.get(UsersService).create({ email, name: "Owner", password: "correct horse" });
+    const auth = await authHeader("user", { userId: user.id });
+    return { agent: request.agent(app.getHttpServer()).set(auth), auth };
+  }
+
+  /** A project with its first version and one area, "Centrum", as the workspace has them open. */
+  async function workspace(agent: Agent, areaName = "Centrum"): Promise<Workspace> {
+    const project = (await agent.post("/api/projects").send({ name: "Gothenburg" }).expect(201)).body as { id: string };
+    const versions = (await agent.get(`/api/projects/${project.id}/versions`).expect(200)).body as {
+      items: { id: string }[];
+    };
+    const versionId = versions.items[0]?.id ?? "";
+    const areaId = await addArea(agent, versionId, areaName);
+    return { projectId: project.id, versionId, areaId };
+  }
+
+  async function addArea(agent: Agent, versionId: string, name: string): Promise<string> {
+    const area = (await agent.post(`/api/versions/${versionId}/areas`).send({ name, box }).expect(201)).body as {
+      id: string;
+    };
+    return area.id;
+  }
+
+  async function createChat(agent: Agent, projectId: string | null): Promise<Chat> {
+    return chatSchema.parse((await agent.post("/api/chats").send({ projectId }).expect(201)).body);
+  }
+
+  async function ask(agent: Agent, chatId: string, text: string, where: Where): Promise<ChatTurn> {
+    const response = await agent
+      .post(`/api/chats/${chatId}/questions`)
+      .send({ text, ...where })
+      .expect(201);
+    return chatTurnSchema.parse(response.body);
+  }
+
+  function follow(turn: ChatTurn) {
+    return openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
+  }
+
+  function stored(chatId: string): Promise<StoredMessage[]> {
+    return query<StoredMessage>(
+      "select kind, text, ending, tool_calls from chat_messages where chat_id = $1 order by created_at, id",
+      [chatId],
+    );
+  }
+
+  /** Waits until the stub engine has been sent `count` jobs, and returns the engine's id of the last one. */
+  async function submitted(count: number): Promise<string> {
+    await vi.waitFor(() => {
+      expect(engine.submissions).toHaveLength(count);
+    });
+    const id = engine.submissions.at(-1)?.jobId;
+    if (!id) throw new Error("The stub engine created no job");
+    return id;
+  }
+
+  /** The results of the tool calls the model was handed back in its request number `index`. */
+  function resultsIn(index: number) {
+    return model.requests[index]?.messages.at(-1)?.role === "user"
+      ? ((model.requests[index].messages.at(-1) as { toolResults?: { output: string; isError: boolean }[] })
+          .toolResults ?? [])
+      : [];
+  }
+
+  it("shows the model the tools and the catalogue, and answers a catalogue question in one step with no job", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script({ text: "Buildings and Trees." });
+
+    const stream = await follow(await ask(ada, chat.id, "Which Datasets do you have?", where));
+    await stream.ended;
+
+    expect(model.requests).toHaveLength(1);
+    const [step] = model.requests;
+    expect(step?.tools.map((tool) => tool.name)).toEqual(["get_dataset_parameters", "run_dataset"]);
+    expect(step?.system).toContain("You are Lurkie");
+    expect(step?.system).toContain("- buildings: Buildings. Buildings with their heights. Web formats: geojson.");
+    expect(step?.system).toContain("- trees: Trees. Tree heights. Web formats: tif, png.");
+    expect(engine.submissions).toEqual([]);
+    expect(stream.events).toEqual([
+      { type: "text", text: "Buildings and Trees." },
+      { type: "finished", outcome: "done" },
+    ]);
+  });
+
+  it("tells the model where the question was asked: the open area, the other areas, and the area's layers", async () => {
+    const where = await workspace(ada);
+    await addArea(ada, where.versionId, "Haga");
+    const job = (
+      await ada
+        .post("/api/jobs")
+        .send({ dataset: "buildings", parameters: { bounds: [1, 2, 3, 4], smallest_building_size: 0 } })
+        .expect(201)
+    ).body as { id: string };
+    engine.completeJob(await submitted(1), geojsonPackage);
+    await ada.get(`/api/jobs/${job.id}`).expect(200);
+    await ada.post(`/api/areas/${where.areaId}/layers`).send({ jobId: job.id, name: "Small buildings" }).expect(201);
+    const chat = await createChat(ada, where.projectId);
+
+    await (
+      await follow(await ask(ada, chat.id, "What is here?", where))
+    ).ended;
+
+    const question = model.requests[0]?.messages.at(-1)?.text ?? "";
+    expect(question).toMatch(/^What is here\?\n\nNow: \d{4}-\d{2}-\d{2} \d{2}:\d{2}, Europe\/Stockholm\.\n/);
+    expect(question).toContain('Project "Gothenburg", version "Version 1".');
+    expect(question).toMatch(/Open area: "Centrum", [\d.]+ (m²|km²), box \d+,\d+ to \d+,\d+ \(EPSG:3006\)\./);
+    expect(question).toMatch(/Other areas in this version: "Haga" \([\d.]+ (m²|km²), shown\)\./);
+    expect(question).toContain(
+      `- "Small buildings": Dataset buildings, parameters {"smallest_building_size":0}, produced `,
+    );
+    expect(question).toContain(`shown. [result ${job.id}]`);
+  });
+
+  it("says so in place of the catalogue when the Engine is not reachable", async () => {
+    const chat = await createChat(ada, null);
+    engine.setReachable(false);
+
+    await (
+      await follow(await ask(ada, chat.id, "Which Datasets?", { projectId: null, versionId: null, areaId: null }))
+    ).ended;
+
+    expect(model.requests[0]?.system).toContain("The DTCC Engine is not reachable");
+    expect(model.requests[0]?.system).not.toContain("CATALOGUE");
+  });
+
+  it("looks a Dataset's parameters up without bounds and format, and runs no job for it", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script({ call: "get_dataset_parameters", input: { dataset: "buildings" } });
+    model.script({ text: "It has one parameter." });
+
+    const stream = await follow(await ask(ada, chat.id, "What can I set on buildings?", where));
+    await stream.ended;
+
+    const [result] = resultsIn(1);
+    expect(result?.isError).toBe(false);
+    const output = JSON.parse(result?.output ?? "{}") as { name: string; parameters: Record<string, unknown> };
+    expect(output.name).toBe("buildings");
+    expect(output.parameters).toEqual({
+      type: "object",
+      properties: { smallest_building_size: { type: "number", default: 15, description: "In square metres." } },
+      required: [],
+    });
+    expect(engine.submissions).toEqual([]);
+    expect(stream.events.map((event) => event.type)).toEqual(["tool-started", "tool-finished", "text", "finished"]);
+    expect(stream.events[0]).toMatchObject({ label: "Looking up Buildings", subject: null });
+  });
+
+  it("runs a Dataset on the open area as an ordinary job, waits for it, and answers from its manifest", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script({ text: "Let me look." }, { call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ text: "There are 9." });
+
+    const stream = await follow(await ask(ada, chat.id, "How many buildings are here?", where));
+    const engineJobId = await submitted(1);
+    await stream.waitForEvents(2);
+    // The job is running and the turn waits: nothing more is asked of the model meanwhile.
+    expect(stream.events[1]).toMatchObject({
+      type: "tool-started",
+      label: "Running Buildings on Centrum",
+      subject: "Buildings",
+    });
+    expect(model.requests).toHaveLength(1);
+    engine.completeJob(engineJobId, geojsonPackage);
+    await stream.ended;
+
+    expect(engine.submissions[0]?.body).toMatchObject({ dataset: "buildings", artifact_format: "geojson" });
+    const { bounds } = (engine.submissions[0]?.body as { parameters: { bounds: number[] } }).parameters;
+    expect(bounds).toHaveLength(4);
+    expect(bounds.every(Number.isInteger)).toBe(true);
+
+    const jobs = (await ada.get("/api/jobs").expect(200)).body as { items: { id: string; state: string }[] };
+    expect(jobs.items).toHaveLength(1);
+    expect(jobs.items[0]?.state).toBe("completed");
+
+    const [result] = resultsIn(1);
+    expect(result?.isError).toBe(false);
+    const output = JSON.parse(result?.output ?? "{}") as { result: string; manifest: { artifacts: unknown[] } };
+    expect(output.result).toBe(jobs.items[0]?.id);
+    expect(output.manifest.artifacts.length).toBeGreaterThan(0);
+
+    expect(stream.events.map((event) => event.type)).toEqual([
+      "text",
+      "tool-started",
+      "tool-finished",
+      "text",
+      "finished",
+    ]);
+    // The second step's text starts a new paragraph after the first's.
+    expect(stream.events[3]).toEqual({ type: "text", text: "\n\nThere are 9." });
+
+    const messages = await stored(chat.id);
+    expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "answer"]);
+    expect(messages[1]?.tool_calls).toMatchObject([
+      { name: "run_dataset", input: { dataset: "buildings" }, isError: false, job: { id: jobs.items[0]?.id } },
+    ]);
+    expect(messages[2]).toMatchObject({ text: "Let me look.\n\nThere are 9.", ending: "finished" });
+    // The chat shows its questions and answers; a step's tool calls never leave the backend.
+    const shown = chatMessageListSchema.parse((await ada.get(`/api/chats/${chat.id}/messages`).expect(200)).body);
+    expect(shown.items.map((message) => message.kind)).toEqual(["question", "answer"]);
+  });
+
+  it("hands the earlier tool calls and their results back with the next question, and lists the chat's results", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ text: "There are 9." });
+    const first = await follow(await ask(ada, chat.id, "How many buildings?", where));
+    engine.completeJob(await submitted(1), geojsonPackage);
+    await first.ended;
+
+    await (
+      await follow(await ask(ada, chat.id, "And how tall?", where))
+    ).ended;
+
+    const messages = model.requests[2]?.messages ?? [];
+    expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+    const [call] = (messages[1] as { toolCalls?: { id: string; name: string }[] }).toolCalls ?? [];
+    expect(call?.name).toBe("run_dataset");
+    expect(messages[2]).toMatchObject({ toolResults: [{ toolCallId: call?.id, isError: false }] });
+    expect(messages[4]?.text).toMatch(/Results in this chat:\n- [0-9a-f-]{36}: buildings on "Centrum", produced /);
+  });
+
+  it("asks for an image of a raster Dataset, runs on a named area, and passes the parameters it was given", async () => {
+    const where = await workspace(ada);
+    await addArea(ada, where.versionId, "Haga");
+    const chat = await createChat(ada, where.projectId);
+    model.script(
+      { call: "run_dataset", input: { dataset: "trees", area: "haga" } },
+      { call: "run_dataset", input: { dataset: "buildings", parameters: { smallest_building_size: 0 } } },
+      { call: "run_dataset", input: { dataset: "trees", format: "tif" } },
+    );
+    model.script({ text: "Done." });
+
+    const stream = await follow(await ask(ada, chat.id, "Trees in Haga, and all buildings here.", where));
+    await submitted(3);
+    // Run one after another, in the order given, and waited on together.
+    expect(engine.submissions.map(({ body }) => body)).toMatchObject([
+      { dataset: "trees", artifact_format: "png" },
+      { dataset: "buildings", artifact_format: "geojson", parameters: { smallest_building_size: 0 } },
+      { dataset: "trees", artifact_format: "tif" },
+    ]);
+    expect(model.requests).toHaveLength(1);
+    await stream.waitForEvents(3);
+    const started = stream.events.map((event) => (event.type === "tool-started" ? event.id : ""));
+
+    // The second job ends first: it is shown as finished then, while the other two are still running.
+    engine.completeJob(engine.submissions[1]?.jobId ?? "", geojsonPackage);
+    await stream.waitForEvents(4);
+    expect(stream.events[3]).toEqual({ type: "tool-finished", id: started[1] });
+    expect(model.requests).toHaveLength(1);
+    engine.completeJob(engine.submissions[2]?.jobId ?? "", geojsonPackage);
+    engine.completeJob(engine.submissions[0]?.jobId ?? "", geojsonPackage);
+    await stream.ended;
+
+    expect(stream.events.map((event) => event.type)).toEqual([
+      "tool-started",
+      "tool-started",
+      "tool-started",
+      "tool-finished",
+      "tool-finished",
+      "tool-finished",
+      "text",
+      "finished",
+    ]);
+    const finished = stream.events.flatMap((event) => (event.type === "tool-finished" ? [event.id] : []));
+    expect(finished[0]).toBe(started[1]);
+    expect([...finished].sort()).toEqual([...started].sort());
+    expect(stream.events[0]).toMatchObject({ label: "Running Trees on haga" });
+    expect(resultsIn(1).map((result) => result.isError)).toEqual([false, false, false]);
+  });
+
+  it("gives the model a failed run, a refused parameter, an hourly limit and a wrong input as results, and goes on", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+
+    // A run that fails: the Engine passes on what kind of error it was and nothing more.
+    model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ call: "run_dataset", input: { dataset: "buildings", parameters: { output_dir: "/tmp" } } });
+    model.script(
+      { call: "run_dataset", input: { dataset: "buildings" } },
+      { call: "run_dataset", input: { dataset: "buildings" } },
+      { call: "run_dataset", input: { dataset: "buildings" } },
+    );
+    model.script(
+      { call: "run_dataset", input: { dataset: 7 } },
+      { call: "run_dataset", input: { dataset: "castles" } },
+      { call: "run_dataset", input: { dataset: "buildings", area: "Narnia" } },
+      { call: "run_dataset", input: { dataset: "buildings", format: "png" } },
+      { call: "run_dataset", input: { dataset: "buildings", parameters: { crs: "EPSG:32634" } } },
+      { call: "run_dataset", input: { dataset: "buildings", parameters: { bounds: [1, 2, 3, 4] } } },
+      { call: "fly_away" },
+    );
+    model.script({ text: "Sorry about all that." });
+
+    const stream = await follow(await ask(ada, chat.id, "How many buildings?", where));
+    const failing = await submitted(1);
+    engine.rejectNextSubmit(422, "Worker paths are set by the Engine; remove the 'output_dir' parameter");
+    engine.failJob(failing, "RuntimeError");
+    await vi.waitFor(() => {
+      expect(model.requests).toHaveLength(3);
+    });
+    // The limit is three an hour: the failed run and the two that start here use it up.
+    await submitted(4);
+    for (const { jobId } of engine.submissions.slice(2)) engine.completeJob(jobId ?? "", geojsonPackage);
+    await stream.ended;
+
+    expect(resultsIn(1)).toMatchObject([
+      { output: "The job failed (RuntimeError). The reason is not available.", isError: true },
+    ]);
+    expect(resultsIn(2)).toMatchObject([
+      { output: "Worker paths are set by the Engine; remove the 'output_dir' parameter", isError: true },
+    ]);
+    expect(resultsIn(3).map((result) => result.isError)).toEqual([false, false, true]);
+    expect(resultsIn(3)[2]?.output).toMatch(/^You can run up to 3 jobs an hour\. Try again in \d+ minutes?\.$/);
+    const wrong = resultsIn(4);
+    expect(wrong.map((result) => result.isError)).toEqual([true, true, true, true, true, true, true]);
+    expect(wrong[0]?.output).toContain("The input is not valid");
+    expect(wrong[1]?.output).toBe("Dataset castles not found");
+    expect(wrong[2]?.output).toBe('The open version has no area named "Narnia". Its areas: "Centrum"');
+    expect(wrong[3]?.output).toBe("buildings offers no png file with these parameters; it offers: geojson");
+    // Where a run happens is the area's alone: nothing the model sends can move it.
+    expect(wrong[4]?.output).toBe("crs cannot be set: a run is always on the area's own box");
+    expect(wrong[5]?.output).toBe("bounds cannot be set: a run is always on the area's own box");
+    expect(wrong[6]?.output).toBe('There is no tool named "fly_away"');
+
+    expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "Sorry about all that.", ending: "finished" });
+    // Every call the model made is stored with its result.
+    const calls = (await stored(chat.id)).flatMap((message) => message.tool_calls ?? []);
+    expect(calls).toHaveLength(12);
+    expect(calls.every((call) => typeof call.output === "string")).toBe(true);
+  });
+
+  it("reports a tool that breaks without its detail, and goes on", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ text: "That did not work." });
+
+    const stream = await follow(await ask(ada, chat.id, "How many buildings?", where));
+    // A package the backend cannot read: the job completes, and reading its manifest throws.
+    engine.completeJob(await submitted(1), Buffer.from("not a package"));
+    await stream.ended;
+
+    expect(resultsIn(1)).toMatchObject([{ output: "The tool failed. Why is not known.", isError: true }]);
+    expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "That did not work.", ending: "finished" });
+  });
+
+  it("runs nothing without an open area, and reaches no area of another version or another user", async () => {
+    const adas = await workspace(ada);
+    const graces = await workspace(grace, "Secret garden");
+    const other = (await ada.post(`/api/projects/${adas.projectId}/versions`).send({ name: "Version 2" }).expect(201))
+      .body as { id: string };
+    await addArea(ada, other.id, "Elsewhere");
+    const chat = await createChat(ada, adas.projectId);
+    model.script(
+      { call: "run_dataset", input: { dataset: "buildings" } },
+      { call: "run_dataset", input: { dataset: "buildings", area: "Secret garden" } },
+      { call: "run_dataset", input: { dataset: "buildings", area: "Elsewhere" } },
+    );
+    model.script({ text: "I cannot." });
+
+    // Asked with the version open and no area.
+    await (
+      await follow(await ask(ada, chat.id, "Buildings?", { ...adas, areaId: null }))
+    ).ended;
+
+    expect(resultsIn(1).map((result) => result.output)).toEqual([
+      "No area is open",
+      'The open version has no area named "Secret garden". Its areas: "Centrum"',
+      'The open version has no area named "Elsewhere". Its areas: "Centrum"',
+    ]);
+    expect(engine.submissions).toEqual([]);
+    expect(graces.areaId).not.toBe(adas.areaId);
+  });
+
+  it("starts no further job once its chat is deleted, and leaves the job already accepted running", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script(
+      { call: "run_dataset", input: { dataset: "buildings" } },
+      { call: "run_dataset", input: { dataset: "trees" } },
+    );
+    const held = engine.holdNextSubmit();
+    const stream = await follow(await ask(ada, chat.id, "Buildings and trees?", where));
+    await held.arrived;
+
+    // The first job is on its way to the Engine when the chat goes.
+    await ada.delete(`/api/chats/${chat.id}`).expect(204);
+    held.release();
+    await stream.ended;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(engine.submissions.map(({ body }) => (body as { dataset: string }).dataset)).toEqual(["buildings"]);
+    const jobs = (await ada.get("/api/jobs").expect(200)).body as { items: { dataset: string }[] };
+    expect(jobs.items.map((job) => job.dataset)).toEqual(["buildings"]);
+  });
+
+  it("ends the turn as unfinished when the model keeps calling tools, with every call answered", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    for (let step = 0; step < 10; step += 1) {
+      model.script(
+        { text: `Step ${String(step + 1)}.` },
+        { call: "get_dataset_parameters", input: { dataset: "trees" } },
+      );
+    }
+
+    await (
+      await follow(await ask(ada, chat.id, "Loop, please.", where))
+    ).ended;
+
+    expect(model.requests).toHaveLength(10);
+    const messages = await stored(chat.id);
+    expect(messages.filter((message) => message.kind === "tools")).toHaveLength(10);
+    expect(messages.at(-1)).toMatchObject({ kind: "answer", ending: "unfinished" });
+    expect(messages.at(-1)?.text).toContain("Step 10.");
+
+    // The chat stays usable: the next question is answered, with every earlier call followed by its result.
+    model.script({ text: "Here I am." });
+    await (
+      await follow(await ask(ada, chat.id, "Still there?", where))
+    ).ended;
+
+    expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "Here I am.", ending: "finished" });
+    const roles = model.requests.at(-1)?.messages.map((message) => message.role) ?? [];
+    // The question, ten steps of calls and results, the unfinished answer's text, and the new question.
+    expect(roles).toHaveLength(23);
+    expect(roles.every((role, index) => role === (index % 2 === 0 ? "user" : "assistant"))).toBe(true);
+  });
+});

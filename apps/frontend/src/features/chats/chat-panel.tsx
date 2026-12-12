@@ -11,10 +11,13 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { useOpenArea } from "@/features/workspace/use-open-area";
 import { useOpenProject } from "@/features/workspace/use-open-project";
+import { useOpenVersion, type OpenVersion } from "@/features/workspace/use-open-version";
+import { AreaChip } from "./area-chip/area-chip.tsx";
 import { Composer } from "./composer/composer.tsx";
 import { History } from "./history/history.tsx";
 import { MessageList } from "./messages/message-list.tsx";
 import { projectDeleted } from "./project-deleted.ts";
+import { Suggestions } from "./suggestions/suggestions.tsx";
 import { useTurnStream } from "./use-turn-stream.ts";
 
 const workspaceRoute = getRouteApi("/");
@@ -145,6 +148,9 @@ function Chat({ active, chat, loading }: ChatProps) {
   const project = useOpenProject();
   const { versionId, area } = useOpenArea();
   const projectId = project.status === "open" ? project.project.id : null;
+  const version = useOpenVersion(projectId);
+  // A chat that never had a project stays one about the catalogue, whatever is open now.
+  const inProject = projectId !== null && chat?.projectId !== null;
 
   const availability = useQuery(chatQueries.availability());
   const messages = useQuery({ ...chatQueries.messages(chat?.id ?? ""), enabled: chat !== undefined });
@@ -154,13 +160,14 @@ function Chat({ active, chat, loading }: ChatProps) {
   const answeringTurnId = unansweredTurnId(items);
   const stream = useTurnStream(chat?.id ?? "", answeringTurnId);
   const answering = answeringTurnId !== null || ask.isPending;
+  const unavailable = unavailableLine(active, availability.data?.available);
+  // Why a suggested question was not sent. One typed into the input says so there.
+  const [notSent, setNotSent] = useState<string>();
 
   async function send(text: string): Promise<void> {
-    // A chat that never had a project stays one about the catalogue, whatever is open now.
-    const where =
-      chat?.projectId === null
-        ? { projectId: null, versionId: null, areaId: null }
-        : { projectId, versionId, areaId: area?.id ?? null };
+    const where = inProject
+      ? { projectId, versionId, areaId: area?.id ?? null }
+      : { projectId: null, versionId: null, areaId: null };
     try {
       const { chatId } = await ask.mutateAsync({ chatId: chat?.id ?? null, question: { text, ...where } });
       if (chatId !== chat?.id) await navigate({ search: (search) => ({ ...search, chat: chatId }), replace: true });
@@ -183,13 +190,29 @@ function Chat({ active, chat, loading }: ChatProps) {
           {loading || (chat !== undefined && messages.isPending) ? (
             <Spinner className="mx-auto my-4" />
           ) : items.length === 0 && !ask.isPending ? (
-            <p className="text-sm text-muted-foreground">
-              Ask Lurkie about the open area, or about the Datasets you can run on it.
-            </p>
+            <div className="flex flex-col gap-3">
+              <p className="text-sm text-muted-foreground">
+                Ask Lurkie about the open area, or about the Datasets you can run on it.
+              </p>
+              <Suggestions
+                disabled={unavailable !== undefined}
+                onAsk={(question) => {
+                  setNotSent(undefined);
+                  send(question).catch((error: unknown) => {
+                    setNotSent(error instanceof Error ? error.message : "The question could not be sent.");
+                  });
+                }}
+              />
+              {notSent !== undefined && <p className="text-xs text-muted-foreground">{notSent}</p>}
+            </div>
           ) : (
             <MessageList
               messages={items}
-              sending={ask.isPending ? ask.variables.question.text : undefined}
+              sending={
+                ask.isPending
+                  ? { text: ask.variables.question.text, areaName: area?.name ?? null, inProject }
+                  : undefined
+              }
               stream={answeringTurnId === null ? undefined : stream}
             />
           )}
@@ -201,13 +224,20 @@ function Chat({ active, chat, loading }: ChatProps) {
         </p>
       ) : (
         <Composer
-          unavailable={unavailableLine(active, availability.data?.available)}
+          unavailable={unavailable}
           answering={answering}
           onSend={send}
+          area={inProject && <AreaChip name={areaLabel(area?.name, version)} className="ml-1" />}
         />
       )}
     </div>
   );
+}
+
+/** The open area with its version, as the input shows it: "Centrum · Version 2". Null when no area is open. */
+function areaLabel(areaName: string | undefined, version: OpenVersion): string | null {
+  if (areaName === undefined) return null;
+  return version.status === "open" ? `${areaName} · ${version.version.name}` : areaName;
 }
 
 /** The turn still being answered: a chat's last question has no answer until its turn has ended. */

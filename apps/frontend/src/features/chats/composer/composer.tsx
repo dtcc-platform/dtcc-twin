@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { maxQuestionLength, sendQuestionBodySchema } from "@repo/contracts";
 import { ArrowUpIcon } from "lucide-react";
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,10 +16,12 @@ type ComposerProps = {
   answering: boolean;
   /** Sends the question. Resolves when it is in the chat; rejects with why it is not. */
   onSend: (text: string) => Promise<void>;
+  /** What shows the area a question would be about, above the input. */
+  area?: ReactNode;
 };
 
 /** Where a question is typed and sent. */
-export function Composer({ unavailable, answering, onSend }: ComposerProps) {
+export function Composer({ unavailable, answering, onSend, area }: ComposerProps) {
   const form = useForm({ resolver: zodResolver(questionSchema), defaultValues: { text: "" } });
   const { errors } = form.formState;
   // An empty question is simply not sent; only one that is too long needs saying.
@@ -56,6 +58,7 @@ export function Composer({ unavailable, answering, onSend }: ComposerProps) {
       onSubmit={(event) => void form.handleSubmit(submit)(event)}
       noValidate
     >
+      {area}
       <div className="flex items-end gap-2 rounded-xl border border-input px-2.5 py-2 focus-within:border-ring">
         <Textarea
           {...form.register("text")}

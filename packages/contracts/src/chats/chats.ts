@@ -100,8 +100,16 @@ export type SendQuestionBody = z.infer<typeof sendQuestionBodySchema>;
 /** What a turn's stream sends. The heartbeat is a comment on the wire and not one of these. */
 export const chatStreamEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string() }),
-  z.object({ type: z.literal("tool-started"), label: z.string() }),
-  z.object({ type: z.literal("tool-finished") }),
+  // `id` pairs a tool's start with its finish: several can run at once and end in any order. `subject` names
+  // what a run the user may wait on is running.
+  z.object({
+    type: z.literal("tool-started"),
+    id: z.string(),
+    label: z.string(),
+    subject: z.string().nullable(),
+    startedAt: z.iso.datetime(),
+  }),
+  z.object({ type: z.literal("tool-finished"), id: z.string() }),
   z.object({ type: z.literal("finished"), outcome: z.enum(["done", "failed"]) }),
   // The answer is being written again from its beginning: drop the text received so far.
   z.object({ type: z.literal("start-over") }),

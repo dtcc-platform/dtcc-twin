@@ -26,6 +26,6 @@ import { VersionsService } from "./versions/versions.service.js";
     LayersService,
     LayersRepository,
   ],
-  exports: [ProjectsService, VersionsService, AreasService],
+  exports: [ProjectsService, VersionsService, AreasService, LayersService],
 })
 export class ProjectsModule {}

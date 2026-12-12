@@ -12,15 +12,18 @@ import type {
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../../infra/database/database.js";
 import { projects } from "../projects/projects.table.js";
-import { chatMessages } from "./chat-messages.table.js";
+import { chatMessages, type StoredToolCall } from "./chat-messages.table.js";
 import { chatTurns, type ModelRequest } from "./chat-turns.table.js";
 import { chats } from "./chats.table.js";
 
 /** A turn the worker has taken: `attempts` counts this start. */
 export type ClaimedTurn = { id: string; chatId: string; attempts: number };
 
-/** A stored question or answer, as the loop reads the chat so far. */
-export type StoredMessage = { kind: "question" | "answer"; text: string };
+/** What the loop reads of the chat so far: its questions and answers, and each step's tool calls in between. */
+export type StoredMessage =
+  | { kind: "question"; turnId: string; text: string; context: QuestionContext }
+  | { kind: "answer"; text: string }
+  | { kind: "tools"; toolCalls: StoredToolCall[] };
 
 export type TurnEnding = {
   state: "done" | "failed";
@@ -29,6 +32,8 @@ export type TurnEnding = {
 };
 
 const unfinished = inArray(chatTurns.state, ["queued", "running"]);
+// What a chat shows. A step's tool calls are stored beside them for the model, and never leave the backend.
+const shown = inArray(chatMessages.kind, ["question", "answer"]);
 const maxListedMessages = 100;
 const nowhere: QuestionContext = {
   projectId: null,
@@ -119,7 +124,7 @@ export class ChatsRepository {
     const rows = await this.db
       .select()
       .from(chatMessages)
-      .where(eq(chatMessages.chatId, chatId))
+      .where(and(eq(chatMessages.chatId, chatId), shown))
       .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
       .limit(maxListedMessages);
     return rows.reverse().map(toMessage);
@@ -179,13 +184,31 @@ export class ChatsRepository {
     return row;
   }
 
-  /** The chat's questions and answers, oldest first. */
+  /** The user whose chat it is; undefined once the chat is gone. */
+  async findOwnerId(chatId: string): Promise<string | undefined> {
+    const [row] = await this.db.select({ userId: chats.userId }).from(chats).where(eq(chats.id, chatId));
+    return row?.userId;
+  }
+
+  /** Everything stored in the chat, oldest first, as the loop sends it to the model. */
   async findMessages(chatId: string): Promise<StoredMessage[]> {
-    return this.db
-      .select({ kind: chatMessages.kind, text: chatMessages.text })
+    const rows = await this.db
+      .select()
       .from(chatMessages)
       .where(eq(chatMessages.chatId, chatId))
       .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
+    return rows.map((row): StoredMessage => {
+      if (row.kind === "tools") return { kind: "tools", toolCalls: row.toolCalls ?? [] };
+      if (row.kind === "answer") return { kind: "answer", text: row.text };
+      return { kind: "question", turnId: row.turnId, text: row.text, context: row.context ?? nowhere };
+    });
+  }
+
+  /** Stores one step's tool calls, each with its result, for the steps and questions that follow to read. */
+  async insertToolCalls(turn: ClaimedTurn, toolCalls: StoredToolCall[]): Promise<void> {
+    await this.db
+      .insert(chatMessages)
+      .values({ chatId: turn.chatId, turnId: turn.id, kind: "tools", text: "", toolCalls });
   }
 
   /**

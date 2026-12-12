@@ -1,0 +1,182 @@
+import { HttpException, Injectable, Logger } from "@nestjs/common";
+import type { ChatStreamEvent, Job } from "@repo/contracts";
+import { z } from "zod";
+import { ValidationException } from "../../../common/errors/validation.exception.js";
+import type { ToolCall, ToolDefinition } from "../../../infra/model/model.client.js";
+import { JobsService } from "../../jobs/jobs.service.js";
+import type { StoredToolCall } from "../chat-messages.table.js";
+import type { StartedJob, Tool, ToolContext } from "./tool.js";
+import { InjectTools } from "./tools.js";
+
+// A job is asked about soon after it starts and then less often, never more than this far apart.
+const firstJobCheckMs = 250;
+const maxJobCheckMs = 3000;
+
+type Waiting = { index: number; call: ToolCall; tool: Tool; started: StartedJob };
+
+/** Runs the tool calls of one model step and gives each its result, whatever happens to it. */
+@Injectable()
+export class ToolRunner {
+  private readonly logger = new Logger(ToolRunner.name);
+  private readonly byName: Map<string, Tool>;
+  /** The tools as the model is shown them. */
+  readonly definitions: ToolDefinition[];
+
+  constructor(
+    @InjectTools() tools: Tool[],
+    private readonly jobs: JobsService,
+  ) {
+    this.byName = new Map(tools.map((tool) => [tool.name, tool]));
+    this.definitions = tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      inputSchema: z.toJSONSchema(tool.input),
+    }));
+  }
+
+  /**
+   * Runs the calls one after another, in the order given, then waits for the jobs they started together. Every
+   * call gets a result: a wrong input, a refusal and a failure are results the model reads. Only a stop throws.
+   */
+  async run(
+    calls: ToolCall[],
+    context: ToolContext,
+    emit: (event: ChatStreamEvent) => void,
+  ): Promise<StoredToolCall[]> {
+    const results: StoredToolCall[] = [];
+    const waiting: Waiting[] = [];
+
+    for (const [index, call] of calls.entries()) {
+      // A turn stopped while an earlier call ran starts nothing more.
+      context.signal.throwIfAborted();
+      const tool = this.byName.get(call.name);
+      if (!tool) {
+        results[index] = failed(call, `There is no tool named "${call.name}"`);
+        continue;
+      }
+      const input = tool.input.safeParse(call.input);
+      if (!input.success) {
+        results[index] = failed(call, `The input is not valid:\n${z.prettifyError(input.error)}`);
+        continue;
+      }
+
+      const label = tool.label(input.data, context);
+      emit({
+        type: "tool-started",
+        id: call.id,
+        label: label.text,
+        subject: label.subject ?? null,
+        startedAt: new Date().toISOString(),
+      });
+      try {
+        const outcome = await tool.execute(input.data, context);
+        if ("job" in outcome) {
+          waiting.push({ index, call, tool, started: outcome });
+          continue;
+        }
+        results[index] = succeeded(call, outcome.output);
+      } catch (error) {
+        if (context.signal.aborted) throw error;
+        results[index] = failed(call, this.reasonOf(error, call));
+      }
+      emit({ type: "tool-finished", id: call.id });
+    }
+
+    const jobs = await this.wait(
+      context,
+      waiting.map(({ started }) => started.job),
+      // Shown as finished when its own job ends, so what is still shown as running is running.
+      (position) => {
+        const ended = waiting[position];
+        if (ended) emit({ type: "tool-finished", id: ended.call.id });
+      },
+    );
+    for (const [position, { index, call, tool, started }] of waiting.entries()) {
+      const job = jobs[position] ?? started.job;
+      const about = { job: { id: job.id, about: started.about } };
+      results[index] = { ...(await this.ended(job, call, tool, context)), ...about };
+    }
+    return results;
+  }
+
+  private async ended(job: Job, call: ToolCall, tool: Tool, context: ToolContext): Promise<StoredToolCall> {
+    if (job.state === "cancelled") return failed(call, "The run was cancelled.");
+    // The Engine passes on what kind of error it was and nothing more.
+    if (job.state !== "completed")
+      return failed(call, `${job.error ?? "The run failed"}. The reason is not available.`);
+    if (!tool.completed) return succeeded(call, "Completed.");
+    try {
+      return succeeded(call, (await tool.completed(job, context)).output);
+    } catch (error) {
+      if (context.signal.aborted) throw error;
+      return failed(call, this.reasonOf(error, call));
+    }
+  }
+
+  /**
+   * The jobs once each has ended, read through the jobs service: reading a job is what moves it on. `onEnded`
+   * is told each job's place in the list as soon as that job has ended.
+   */
+  private async wait(context: ToolContext, started: Job[], onEnded: (position: number) => void): Promise<Job[]> {
+    let jobs = started;
+    for (const [position, job] of jobs.entries()) if (!running(job)) onEnded(position);
+    for (let pause = firstJobCheckMs; jobs.some(running); pause = Math.min(pause * 2, maxJobCheckMs)) {
+      await sleep(pause, context.signal);
+      jobs = await Promise.all(
+        jobs.map(async (job, position) => {
+          if (!running(job)) return job;
+          try {
+            const now = await this.jobs.get(context.userId, job.id);
+            if (!running(now)) onEnded(position);
+            return now;
+          } catch (error) {
+            // Asked again at the next check: the Engine answering badly once is not the job's end.
+            this.logger.warn(`Reading job ${job.id} failed: ${String(error)}`);
+            return job;
+          }
+        }),
+      );
+    }
+    return jobs;
+  }
+
+  private reasonOf(error: unknown, call: ToolCall): string {
+    if (error instanceof ValidationException) {
+      const issues = error.errors.map(({ path, message }) => `${path}: ${message}`).join("; ");
+      return `${error.message}: ${issues}`;
+    }
+    if (error instanceof HttpException) return error.message;
+    this.logger.error(
+      `Tool ${call.name} failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+    );
+    return "The tool failed. Why is not known.";
+  }
+}
+
+function running(job: Job): boolean {
+  return job.state === "queued" || job.state === "running";
+}
+
+function succeeded(call: ToolCall, output: unknown): StoredToolCall {
+  return { ...call, output: typeof output === "string" ? output : JSON.stringify(output), isError: false };
+}
+
+function failed(call: ToolCall, reason: string): StoredToolCall {
+  return { ...call, output: reason, isError: true };
+}
+
+/** Rejects when the signal is raised, so a stopped turn does not sit out its wait. */
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(new Error("The turn was stopped"));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", stop);
+      resolve();
+    }, ms);
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+}

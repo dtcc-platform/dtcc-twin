@@ -116,8 +116,21 @@ describe("chatStreamEventSchema", () => {
   it("accepts each kind of event", () => {
     const events = [
       { type: "text", text: "There are " },
-      { type: "tool-started", label: "Running Buildings on Centrum" },
-      { type: "tool-finished" },
+      {
+        type: "tool-started",
+        id: "call-1",
+        label: "Running Buildings on Centrum",
+        subject: "Buildings",
+        startedAt: "2026-12-12T10:00:00.000Z",
+      },
+      {
+        type: "tool-started",
+        id: "call-2",
+        label: "Looking up Buildings",
+        subject: null,
+        startedAt: "2026-12-12T10:00:00.000Z",
+      },
+      { type: "tool-finished", id: "call-1" },
       { type: "finished", outcome: "done" },
       { type: "finished", outcome: "failed" },
       { type: "start-over" },

@@ -1,10 +1,16 @@
 import type { ModelClient, StepEvent, StepRequest, Usage } from "../../src/infra/model/model.client.js";
 
 /**
- * What one scripted step does, in order: say text, wait for the test, fail as a provider does (`error`), or throw
- * as a bug or a lost database would (`crash`). It finishes by itself.
+ * What one scripted step does, in order: say text, call a tool, wait for the test, fail as a provider does
+ * (`error`), or throw as a bug or a lost database would (`crash`). It finishes by itself, with `tool-calls`
+ * when it called one.
  */
-export type ScriptedPart = { text: string } | { wait: Promise<void> } | { error: string } | { crash: string };
+export type ScriptedPart =
+  | { text: string }
+  | { call: string; input?: unknown }
+  | { wait: Promise<void> }
+  | { error: string }
+  | { crash: string };
 
 export type ScriptedModel = {
   client: ModelClient;
@@ -20,11 +26,19 @@ export const scriptedUsage: Usage = { inputTokens: 11, outputTokens: 7, cacheRea
 export function scriptedModel(): ScriptedModel {
   const steps: ScriptedPart[][] = [];
   const requests: StepRequest[] = [];
+  let calls = 0;
 
   async function* step(request: StepRequest, signal?: AbortSignal): AsyncIterable<StepEvent> {
-    requests.push(request);
+    // A copy: the loop goes on adding to the messages it sent.
+    requests.push(structuredClone(request));
+    let called = false;
     for (const part of steps.shift() ?? [{ text: "ok" }]) {
       if ("text" in part) yield { type: "text", text: part.text };
+      else if ("call" in part) {
+        called = true;
+        calls += 1;
+        yield { type: "tool-call", call: { id: `call-${String(calls)}`, name: part.call, input: part.input ?? {} } };
+      }
       // An aborted request throws while it waits, as a provider's does.
       else if ("wait" in part) await Promise.race([part.wait, aborted(signal)]);
       else if ("crash" in part) throw new Error(part.crash);
@@ -33,7 +47,7 @@ export function scriptedModel(): ScriptedModel {
         return;
       }
     }
-    yield { type: "finish", reason: "end", usage: scriptedUsage };
+    yield { type: "finish", reason: called ? "tool-calls" : "end", usage: scriptedUsage };
   }
 
   return {

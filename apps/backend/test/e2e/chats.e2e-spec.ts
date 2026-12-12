@@ -365,9 +365,9 @@ describe("Chats (e2e)", () => {
       model.script({ text: "Thinking" }, { wait: hold.wait }, { text: " done." });
       const turn = await ask(ada, chat.id, "Hello");
       const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
-      await vi.waitFor(() => {
-        expect(app.get(TurnRunner).isRunning(turn.id)).toBe(true);
-      });
+      // Its first text has arrived, so the model has been asked and is now held.
+      await stream.waitForEvents(1);
+      expect(app.get(TurnRunner).isRunning(turn.id)).toBe(true);
 
       await ada.delete(`/api/chats/${chat.id}`).expect(204);
 
@@ -533,10 +533,14 @@ describe("Chats (e2e)", () => {
       await answered(await ask(ada, chat.id, "And how tall are the trees?"));
 
       expect(model.requests).toHaveLength(2);
+      // Each question says where it was asked; only the new one carries the workspace as it is now.
       expect(model.requests[1]?.messages).toEqual([
-        { role: "user", text: "What can I ask about?" },
+        { role: "user", text: "What can I ask about?\n\n(Asked with no project open.)" },
         { role: "assistant", text: "Buildings and trees." },
-        { role: "user", text: "And how tall are the trees?" },
+        {
+          role: "user",
+          text: expect.stringMatching(/^And how tall are the trees\?\n\nNow: .*\nNo project is open\.$/) as string,
+        },
       ]);
       expect(model.requests[1]?.system).not.toBe("");
     });

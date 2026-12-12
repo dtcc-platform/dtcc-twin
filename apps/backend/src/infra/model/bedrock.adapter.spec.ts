@@ -33,6 +33,7 @@ describe("toConverseInput", () => {
           { role: "assistant", text: "Nine." },
           { role: "user", text: "And trees?" },
         ],
+        tools: [],
         maxOutputTokens: 8192,
       },
       settings,
@@ -50,8 +51,72 @@ describe("toConverseInput", () => {
     });
   });
 
-  it("asks a Claude model for the thinking level, and sends no thinking fields to another family", () => {
+  it("leaves the tools out when there are none, and sends each one's schema when there are", () => {
     const request = { system: "", messages: [], maxOutputTokens: 1 };
+    expect(toConverseInput({ ...request, tools: [] }, settings)).not.toHaveProperty("toolConfig");
+
+    const inputSchema = { type: "object", properties: { dataset: { type: "string" } }, required: ["dataset"] };
+    const input = toConverseInput(
+      { ...request, tools: [{ name: "run_dataset", description: "Runs a Dataset.", inputSchema }] },
+      settings,
+    );
+    expect(input.toolConfig).toEqual({
+      tools: [
+        { toolSpec: { name: "run_dataset", description: "Runs a Dataset.", inputSchema: { json: inputSchema } } },
+      ],
+    });
+  });
+
+  it("sends an assistant's tool calls after its text, and their results ahead of the user's text", () => {
+    const input = toConverseInput(
+      {
+        system: "",
+        messages: [
+          { role: "user", text: "How many buildings?" },
+          {
+            role: "assistant",
+            text: "Let me look.",
+            toolCalls: [{ id: "call-1", name: "run_dataset", input: { dataset: "buildings" } }],
+          },
+          {
+            role: "user",
+            text: "And trees?",
+            toolResults: [
+              { toolCallId: "call-1", output: "9 features", isError: false },
+              { toolCallId: "call-2", output: "The run failed", isError: true },
+            ],
+          },
+          { role: "assistant", text: "", toolCalls: [{ id: "call-3", name: "run_dataset", input: {} }] },
+        ],
+        tools: [],
+        maxOutputTokens: 1,
+      },
+      settings,
+    );
+
+    expect(input.messages).toEqual([
+      { role: "user", content: [{ text: "How many buildings?" }] },
+      {
+        role: "assistant",
+        content: [
+          { text: "Let me look." },
+          { toolUse: { toolUseId: "call-1", name: "run_dataset", input: { dataset: "buildings" } } },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { toolResult: { toolUseId: "call-1", content: [{ text: "9 features" }], status: "success" } },
+          { toolResult: { toolUseId: "call-2", content: [{ text: "The run failed" }], status: "error" } },
+          { text: "And trees?" },
+        ],
+      },
+      { role: "assistant", content: [{ toolUse: { toolUseId: "call-3", name: "run_dataset", input: {} } }] },
+    ]);
+  });
+
+  it("asks a Claude model for the thinking level, and sends no thinking fields to another family", () => {
+    const request = { system: "", messages: [], tools: [], maxOutputTokens: 1 };
 
     expect(toConverseInput(request, { ...settings, thinking: "high" }).additionalModelRequestFields).toEqual({
       thinking: { type: "adaptive" },
@@ -84,6 +149,48 @@ describe("toStepEvents", () => {
         usage: { inputTokens: 87, outputTokens: 46, cacheReadTokens: 0, cacheWriteTokens: 0 },
       },
     ]);
+  });
+
+  it("emits each tool call once, complete, and finishes with tool-calls", async () => {
+    const events = await stepEvents([
+      { messageStart: { role: "assistant" } },
+      { contentBlockDelta: { delta: { text: "Let me look." }, contentBlockIndex: 0 } },
+      { contentBlockStop: { contentBlockIndex: 0 } },
+      { contentBlockStart: { start: { toolUse: { toolUseId: "call-1", name: "run_dataset" } }, contentBlockIndex: 1 } },
+      { contentBlockDelta: { delta: { toolUse: { input: '{"dataset": "buil' } }, contentBlockIndex: 1 } },
+      { contentBlockDelta: { delta: { toolUse: { input: 'dings"}' } }, contentBlockIndex: 1 } },
+      { contentBlockStop: { contentBlockIndex: 1 } },
+      { contentBlockStart: { start: { toolUse: { toolUseId: "call-2", name: "list_things" } }, contentBlockIndex: 2 } },
+      { contentBlockStop: { contentBlockIndex: 2 } },
+      { messageStop: { stopReason: "tool_use" } },
+      { metadata: { usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 }, metrics: { latencyMs: 1 } } },
+    ]);
+
+    expect(events).toEqual([
+      { type: "text", text: "Let me look." },
+      { type: "tool-call", call: { id: "call-1", name: "run_dataset", input: { dataset: "buildings" } } },
+      // A call with no arguments streams no input at all.
+      { type: "tool-call", call: { id: "call-2", name: "list_things", input: {} } },
+      {
+        type: "finish",
+        reason: "tool-calls",
+        usage: { inputTokens: 10, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      },
+    ]);
+  });
+
+  it("passes input that is not JSON on as it came, for the loop to refuse", async () => {
+    const events = await stepEvents([
+      { contentBlockStart: { start: { toolUse: { toolUseId: "call-1", name: "run_dataset" } }, contentBlockIndex: 0 } },
+      { contentBlockDelta: { delta: { toolUse: { input: '{"dataset": ' } }, contentBlockIndex: 0 } },
+      { contentBlockStop: { contentBlockIndex: 0 } },
+      { messageStop: { stopReason: "tool_use" } },
+    ]);
+
+    expect(events[0]).toEqual({
+      type: "tool-call",
+      call: { id: "call-1", name: "run_dataset", input: '{"dataset": ' },
+    });
   });
 
   it("reports what was read from and written to the cache", async () => {
@@ -163,7 +270,7 @@ describe("toStepEvents", () => {
     ] as ConverseStreamOutput[]);
     expect(throttled.at(-1)).toEqual({ type: "error", message: "Too many requests" });
 
-    const unknown = await stepEvents([{ messageStop: { stopReason: "tool_use" } }]);
-    expect(unknown).toEqual([{ type: "error", message: 'The model stopped with "tool_use"' }]);
+    const unknown = await stepEvents([{ messageStop: { stopReason: "malformed_tool_use" } }]);
+    expect(unknown).toEqual([{ type: "error", message: 'The model stopped with "malformed_tool_use"' }]);
   });
 });

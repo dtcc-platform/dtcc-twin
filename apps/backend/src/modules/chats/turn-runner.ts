@@ -1,12 +1,28 @@
 import { Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
-import type { AnswerEnding } from "@repo/contracts";
-import { InjectModelClient, type ModelClient, type ModelMessage } from "../../infra/model/model.client.js";
+import type { AnswerEnding, QuestionContext } from "@repo/contracts";
+import {
+  InjectModelClient,
+  type FinishReason,
+  type ModelClient,
+  type ModelMessage,
+  type ToolCall,
+  type ToolResult,
+} from "../../infra/model/model.client.js";
+import type { StoredToolCall } from "./chat-messages.table.js";
 import type { ModelRequest } from "./chat-turns.table.js";
-import { fixedText, maxAttemptsPerTurn, maxOutputTokensPerStep } from "./chats.constants.js";
+import { maxAttemptsPerTurn, maxOutputTokensPerStep, maxStepsPerTurn } from "./chats.constants.js";
 import { ChatsRepository, type ClaimedTurn, type StoredMessage } from "./chats.repository.js";
+import { fixedText } from "./fixed-text.js";
+import { ToolContexts } from "./tools/tool-contexts.js";
+import { ToolRunner } from "./tools/tool-runner.js";
+import type { ToolContext } from "./tools/tool.js";
 import { TurnStreams } from "./turn-streams.js";
+import { WorkspaceDescriptions, type ChatResult } from "./workspace-description.js";
 
-/** Runs one turn: asks the model, passes what it says to the turn's streams, and stores the answer. */
+/**
+ * Runs one turn: asks the model step by step, runs the tools it calls in between, passes what it says to the
+ * turn's streams, and stores the answer.
+ */
 @Injectable()
 export class TurnRunner implements OnApplicationShutdown {
   private readonly logger = new Logger(TurnRunner.name);
@@ -15,6 +31,9 @@ export class TurnRunner implements OnApplicationShutdown {
   constructor(
     private readonly repository: ChatsRepository,
     private readonly streams: TurnStreams,
+    private readonly tools: ToolRunner,
+    private readonly contexts: ToolContexts,
+    private readonly workspace: WorkspaceDescriptions,
     @InjectModelClient() private readonly model: ModelClient | undefined,
   ) {}
 
@@ -56,20 +75,46 @@ export class TurnRunner implements OnApplicationShutdown {
     let ending: AnswerEnding = "unfinished";
     const modelRequests: ModelRequest[] = [];
     try {
-      const messages = toModelMessages(await this.repository.findMessages(turn.chatId));
-      const request = { system: fixedText, messages, maxOutputTokens: maxOutputTokensPerStep };
-      for await (const event of this.model.step(request, signal)) {
-        if (signal.aborted) break;
-        if (event.type === "text") {
-          text += event.text;
-          this.streams.add(turn.id, { type: "text", text: event.text });
-        } else if (event.type === "finish") {
-          modelRequests.push({ provider: this.model.provider, modelId: this.model.modelId, ...event.usage });
-          if (event.reason === "end" && text !== "") ending = "finished";
-          else this.logger.warn(`Turn ${turn.id} ended unfinished: the model stopped with "${event.reason}"`);
-        } else {
-          this.logger.error(`Turn ${turn.id} ended unfinished: ${event.message}`);
+      const { system, messages, context } = await this.prepare(turn, signal);
+      for (let step = 1; step <= maxStepsPerTurn; step += 1) {
+        const request = { system, messages, tools: this.tools.definitions, maxOutputTokens: maxOutputTokensPerStep };
+        const calls: ToolCall[] = [];
+        let stepText = "";
+        let reason: FinishReason | undefined;
+        for await (const event of this.model.step(request, signal)) {
+          if (signal.aborted) break;
+          if (event.type === "text") {
+            // A later step's text starts a new paragraph after what an earlier one said.
+            const piece = stepText === "" && text !== "" ? `\n\n${event.text}` : event.text;
+            stepText += event.text;
+            text += piece;
+            this.streams.add(turn.id, { type: "text", text: piece });
+          } else if (event.type === "tool-call") {
+            calls.push(event.call);
+          } else if (event.type === "finish") {
+            modelRequests.push({ provider: this.model.provider, modelId: this.model.modelId, ...event.usage });
+            reason = event.reason;
+          } else {
+            this.logger.error(`Turn ${turn.id} ended unfinished: ${event.message}`);
+          }
         }
+        if (signal.aborted) break;
+
+        if (reason !== "tool-calls" || calls.length === 0) {
+          if (reason === "end" && text !== "") ending = "finished";
+          else if (reason) this.logger.warn(`Turn ${turn.id} ended unfinished: the model stopped with "${reason}"`);
+          break;
+        }
+        const results = await this.tools.run(calls, context, (event) => {
+          this.streams.add(turn.id, event);
+        });
+        // Stored only now, calls and results together: a call is never in the chat without its result.
+        await this.repository.insertToolCalls(turn, results);
+        messages.push(
+          { role: "assistant", text: stepText, toolCalls: calls },
+          { role: "user", text: "", toolResults: results.map(toToolResult) },
+        );
+        if (step === maxStepsPerTurn) this.logger.warn(`Turn ${turn.id} ended unfinished: it took too many steps`);
       }
     } catch (error) {
       // An aborted request throws too; that is the stop that was asked for, not a failure.
@@ -87,6 +132,38 @@ export class TurnRunner implements OnApplicationShutdown {
     await this.end(turn, text, ending, modelRequests);
   }
 
+  /** What every step of the turn is sent: the fixed part, the chat so far, and where its question was asked. */
+  private async prepare(
+    turn: ClaimedTurn,
+    signal: AbortSignal,
+  ): Promise<{ system: string; messages: ModelMessage[]; context: ToolContext }> {
+    const [stored, userId, catalogue] = await Promise.all([
+      this.repository.findMessages(turn.chatId),
+      this.repository.findOwnerId(turn.chatId),
+      this.workspace.catalogue(),
+    ]);
+    const question = stored.findLast((message) => message.kind === "question" && message.turnId === turn.id);
+    if (userId === undefined || question?.kind !== "question") throw new Error(`Turn ${turn.id} has no question`);
+
+    const where = question.context;
+    const description = await this.workspace.describe(userId, where, resultsOf(stored));
+    const context = this.contexts.create({
+      userId,
+      chatId: turn.chatId,
+      turnId: turn.id,
+      projectId: where.projectId,
+      versionId: where.versionId,
+      areaId: where.areaId,
+      areaName: where.areaName,
+      signal,
+    });
+    return {
+      system: `${fixedText}\n\n${catalogue}`,
+      messages: toModelMessages(stored, { turnId: turn.id, description }),
+      context,
+    };
+  }
+
   private async end(
     turn: ClaimedTurn,
     text: string,
@@ -101,15 +178,62 @@ export class TurnRunner implements OnApplicationShutdown {
   }
 }
 
-/** Providers want turns to alternate and no empty message, so an answer with no text is left out and neighbours join. */
-function toModelMessages(stored: StoredMessage[]): ModelMessage[] {
+/**
+ * The chat as the model reads it. Providers want turns to alternate and no empty message, so neighbours of one
+ * role join, and an answer with no text is left out. The turn's own question carries the workspace description;
+ * an earlier one says only where it was asked.
+ */
+export function toModelMessages(
+  stored: StoredMessage[],
+  current: { turnId: string; description: string },
+): ModelMessage[] {
   const messages: ModelMessage[] = [];
-  for (const { kind, text } of stored) {
-    if (text === "") continue;
-    const role = kind === "question" ? "user" : "assistant";
+  const add = (message: ModelMessage): void => {
     const last = messages.at(-1);
-    if (last?.role === role) last.text += `\n\n${text}`;
-    else messages.push({ role, text });
+    if (last?.role !== message.role) {
+      messages.push(message);
+      return;
+    }
+    last.text = [last.text, message.text].filter((text) => text !== "").join("\n\n");
+    if (last.role === "user" && message.role === "user" && message.toolResults) {
+      last.toolResults = [...(last.toolResults ?? []), ...message.toolResults];
+    }
+  };
+
+  for (const message of stored) {
+    if (message.kind === "tools") {
+      messages.push({ role: "assistant", text: "", toolCalls: message.toolCalls.map(toToolCall) });
+      add({ role: "user", text: "", toolResults: message.toolCalls.map(toToolResult) });
+    } else if (message.kind === "question") {
+      const note = message.turnId === current.turnId ? current.description : askedIn(message.context);
+      add({ role: "user", text: `${message.text}\n\n${note}` });
+    } else if (message.text !== "") {
+      add({ role: "assistant", text: message.text });
+    }
   }
   return messages;
+}
+
+function askedIn({ projectName, versionName, areaName }: QuestionContext): string {
+  if (projectName === null) return "(Asked with no project open.)";
+  const area = areaName === null ? "no area open" : `area "${areaName}" open`;
+  return `(Asked in project "${projectName}", version "${versionName ?? ""}", with ${area}.)`;
+}
+
+function toToolCall({ id, name, input }: StoredToolCall): ToolCall {
+  return { id, name, input };
+}
+
+function toToolResult({ id, output, isError }: StoredToolCall): ToolResult {
+  return { toolCallId: id, output, isError };
+}
+
+/** The jobs the chat's tool calls started or used, each once, oldest first. */
+function resultsOf(stored: StoredMessage[]): ChatResult[] {
+  const results = new Map<string, ChatResult>();
+  for (const message of stored) {
+    if (message.kind !== "tools") continue;
+    for (const { job } of message.toolCalls) if (job) results.set(job.id, job);
+  }
+  return [...results.values()];
 }

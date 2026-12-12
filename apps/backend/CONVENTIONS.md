@@ -57,6 +57,14 @@
 5. Add `<name>.module.ts` and import it in `app.module.ts`.
 6. Repeat 2 and 4 route by route. Seed a few rows in `scripts/seed-data.ts` if they help development.
 
+### Add a tool for the agent
+
+A tool is an ability the model can call that is not a Dataset; a new Dataset reaches the agent through the catalogue with no change here.
+
+1. Write `src/modules/chats/tools/<name>.tool.spec.ts` first: success, a refused call, invalid input.
+2. Add `<name>.tool.ts`: an injectable class implementing `Tool`, with a name, a description that says when to use it, a zod input, a label and `execute`. It calls the service of the module that owns the data and gets the user and the open version from its context, never from its input. It throws Nest's HTTP exceptions to refuse; the message goes back to the model.
+3. Add the class to `toolClasses` in `tools.ts`, and to the list in `tools.spec.ts`.
+
 ### Add a column
 
 1. Add it to the table and run `pnpm db:push`. Before review, run `pnpm db:generate` for its migration.
