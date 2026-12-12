@@ -11,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { authQueries } from "@/api/auth";
 import { Skeleton } from "@/components/ui/skeleton";
 import { recentProjects, useOpenProject } from "@/features/workspace/use-open-project";
 import { AllProjectsDialog } from "./all-projects-dialog/all-projects-dialog";
@@ -22,13 +23,18 @@ import { NewProjectDialog } from "./new-project-dialog/new-project-dialog";
  */
 export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> }) {
   const open = useOpenProject();
-  const projects = useQuery({ ...recentProjects, enabled: open.status === "open" || open.status === "none" });
+  const me = useQuery(authQueries.me());
+  const projects = useQuery({
+    ...recentProjects,
+    enabled: Boolean(me.data) && (open.status === "open" || open.status === "none"),
+  });
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const others = projects.data?.items.filter((project) => open.status !== "open" || project.id !== open.project.id);
 
-  if (open.status === "logged-out" || open.status === "unavailable") return null;
+  // Nobody logged in can still have a case study open, and the last user's projects can still be in the cache.
+  if (!me.data || open.status === "logged-out" || open.status === "unavailable") return null;
 
   return (
     <>

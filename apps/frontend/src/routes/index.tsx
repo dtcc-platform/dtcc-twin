@@ -14,12 +14,11 @@ export const Route = createFileRoute("/")({
   beforeLoad: async ({ context, search, preload }) => {
     const selection = await resolveSelection(context.queryClient, search);
     if (!selection) return;
-    const { project, version, area, personal } = selection;
+    const { project, version, area, remember } = selection;
     if (project !== search.project || version !== search.version || area !== search.area) {
       throw redirect({ to: "/", search: { ...search, project, version, area }, replace: true });
     }
-    // Not a case study: opening one doesn't change where the user comes back to.
-    if (!preload && personal) rememberSelection(context.queryClient, selection);
+    if (!preload && remember) rememberSelection(context.queryClient, selection);
   },
   component: WorkspacePage,
 });

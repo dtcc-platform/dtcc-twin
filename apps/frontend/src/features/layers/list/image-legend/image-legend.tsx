@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import type { Scope } from "@/api/client/scope";
 import { jobQueries } from "@/api/jobs";
-import { useAccess } from "@/features/workspace/use-open-project";
 import { legendTitle, legendValue } from "./legend-text.ts";
 
 // Core's colormaps as CSS gradients, from the lowest value to the highest.
@@ -10,8 +10,7 @@ const gradients: Record<string, string> = {
 };
 
 /** What an image result's colors stand for, from its lowest value to its highest. */
-export function ImageLegend({ jobId }: { jobId: string }) {
-  const { scope } = useAccess();
+export function ImageLegend({ jobId, scope }: { jobId: string; scope: Scope }) {
   const metadata = useQuery(jobQueries.artifactMetadata(jobId, scope));
   if (metadata.isError) return <p className="text-xs text-destructive">{metadata.error.message}</p>;
   const legend = metadata.data?.legend;

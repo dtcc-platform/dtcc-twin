@@ -8,12 +8,12 @@ import { useShownLayers } from "../use-open-layers.ts";
 
 /** The open version's shown layers, on the map. */
 export function ResultLayers() {
-  return useShownLayers().map((layer) => <JobResult key={layer.id} layer={layer} />);
+  const { scope } = useAccess();
+  return useShownLayers().map((layer) => <JobResult key={layer.id} layer={layer} scope={scope} />);
 }
 
 /** One layer's result, once its job has completed with a file the map draws. */
-function JobResult({ layer }: { layer: AreaLayer }) {
-  const { scope } = useAccess();
+function JobResult({ layer, scope }: { layer: AreaLayer; scope: Scope }) {
   const job = useQuery(jobQueries.detail(layer.jobId, scope));
   if (job.data?.state !== "completed") return null;
   if (job.data.artifactFormat === "geojson") return <GeoJsonResult layer={layer} scope={scope} />;

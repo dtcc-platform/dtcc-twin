@@ -13,7 +13,7 @@ export function VersionsSection() {
   const project = useOpenProject();
   const opened = project.status === "open" ? project : null;
   const projectId = opened?.project.id ?? null;
-  const canEdit = opened?.canEdit ?? true;
+  const { canEdit } = project;
   const versions = useQuery({ ...projectVersions(projectId ?? "", opened?.scope), enabled: projectId !== null });
   const open = useOpenVersion();
   const openId = open.status === "open" ? open.version.id : null;

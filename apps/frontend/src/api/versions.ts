@@ -6,17 +6,18 @@ import { projectQueries } from "./projects.ts";
 
 const all = ["versions"] as const;
 
+/** A user's own project lists its versions under `/projects`; a case study, straight under its own routes. */
+export function versionsPath(projectId: string, scope: Scope): string {
+  return scope === "personal" ? `/projects/${projectId}/versions` : scopedPath(scope, `/${projectId}/versions`);
+}
+
 export const versionQueries = {
   all,
-  /** A user's own project lists its versions under `/projects`; a case study, straight under its scope. */
   list: (projectId: string, query: Partial<OffsetPaginationQuery> = {}, scope: Scope = "personal") =>
     queryOptions({
       queryKey: [...all, "list", projectId, query, scope],
-      queryFn: async ({ signal }) => {
-        const path =
-          scope === "personal" ? `/projects/${projectId}/versions` : scopedPath(scope, `/${projectId}/versions`);
-        return (await api.get<VersionPage>(path, { params: query, signal })).data;
-      },
+      queryFn: async ({ signal }) =>
+        (await api.get<VersionPage>(versionsPath(projectId, scope), { params: query, signal })).data,
     }),
 };
 

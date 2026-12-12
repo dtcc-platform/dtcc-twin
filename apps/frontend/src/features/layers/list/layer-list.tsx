@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
+import type { Access } from "@/features/workspace/access";
 import { useAccess } from "@/features/workspace/use-open-project";
 import { ColorPicker } from "./color-picker/color-picker.tsx";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
@@ -22,12 +23,15 @@ import { layerProblem } from "./layer-status.ts";
 
 /** An area's layers, in the order they were added, each spinning until its job is done. */
 export function LayerList({ layers }: { layers: Layer[] }) {
+  const access = useAccess();
+
   return (
     <ul className="flex flex-col gap-1">
       {layers.map((layer) => (
         <LayerItem
           key={layer.id}
           layer={layer}
+          access={access}
           // The color the backend gives a new layer beside the area's others.
           resetColor={nextLayerColor(layers.filter((other) => other.id !== layer.id).map((other) => other.color))}
         />
@@ -36,9 +40,10 @@ export function LayerList({ layers }: { layers: Layer[] }) {
   );
 }
 
-function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) {
+type LayerItemProps = { layer: Layer; access: Access; resetColor: string };
+
+function LayerItem({ layer, access: { scope, canEdit }, resetColor }: LayerItemProps) {
   const [expanded, setExpanded] = useState(false);
-  const { scope, canEdit } = useAccess();
   const job = useQuery(jobQueries.detail(layer.jobId, scope));
   const update = useMutation(layerMutations.update());
   const remove = useMutation(layerMutations.delete());
@@ -111,7 +116,9 @@ function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) 
               <OpacitySlider layer={layer} />
             </div>
           )}
-          {job.data?.state === "completed" && job.data.artifactFormat === "png" && <ImageLegend jobId={layer.jobId} />}
+          {job.data?.state === "completed" && job.data.artifactFormat === "png" && (
+            <ImageLegend jobId={layer.jobId} scope={scope} />
+          )}
         </div>
       )}
     </li>

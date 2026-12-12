@@ -9,13 +9,13 @@ import { projectVersions } from "./use-open-version.ts";
 
 type Selection = { project: string | undefined; version: string | undefined; area: string | undefined };
 
-/** What the map opens, and whether it is the user's own project, which is then remembered as their last. */
-type Resolved = Selection & { personal: boolean };
+/** What the map opens, and whether to remember it as the user's last: their own project, never a case study. */
+type Resolved = Selection & { remember: boolean };
 
 /**
  * What the map opens for the address: for the route's `beforeLoad`, which redirects to it, so the address always
- * names what is open. Undefined when it can't be worked out, or for nobody logged in unless the address names a case
- * study: either leaves the address alone, for the login to come back to.
+ * names what is open. Undefined leaves the address alone: when it can't be worked out, and for nobody logged in
+ * unless the address names a case study, so that the login comes back to it.
  */
 export async function resolveSelection(
   queryClient: QueryClient,
@@ -26,7 +26,8 @@ export async function resolveSelection(
   try {
     const me = await queryClient.query({ ...authQueries.me(), ...cached });
     const [caseStudies, settings, projects] = await Promise.all([
-      queryClient.query({ ...caseStudiesFor(me), ...cached }),
+      // Without them, a user's own projects still open; the panel's own request for them does the retrying.
+      queryClient.query({ ...caseStudiesFor(me), ...cached, retry: false }).catch(() => ({ items: [] })),
       me ? queryClient.query({ ...settingsQueries.detail(), ...cached }) : null,
       me ? queryClient.query({ ...recentProjects, ...cached }) : null,
     ]);
@@ -36,15 +37,15 @@ export async function resolveSelection(
       linked.project,
       settings?.lastProjectId ?? null,
     );
-    if (!picked) return me ? { project: undefined, version: undefined, area: undefined, personal: true } : undefined;
-    const personal = picked.kind === "personal";
+    if (!picked) return me ? { project: undefined, version: undefined, area: undefined, remember: false } : undefined;
+    const remember = picked.kind === "personal";
     const { scope } = accessTo(picked.kind, me?.role);
     const project = picked.project.id;
     const versions = await queryClient.query({ ...projectVersions(project, scope), ...cached });
     const version = pickVersion(versions.items, linked.version, settings?.lastVersionId ?? null);
-    if (!version) return { project, version: undefined, area: undefined, personal };
+    if (!version) return { project, version: undefined, area: undefined, remember };
     const areas = await queryClient.query({ ...versionAreas(version.id, scope), ...cached });
-    return { project, version: version.id, area: pickArea(areas.items, linked.area)?.id, personal };
+    return { project, version: version.id, area: pickArea(areas.items, linked.area)?.id, remember };
   } catch {
     return undefined;
   }

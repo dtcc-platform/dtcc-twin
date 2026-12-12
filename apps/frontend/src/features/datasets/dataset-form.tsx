@@ -73,7 +73,7 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
   }
 
   function submit(values: DatasetFormValues, action: "add-to-area" | "download") {
-    if (!openArea || !area) return;
+    if (!canEdit || !openArea || !area) return;
     const areaId = openArea.id;
     const body: CreateJobBody = {
       dataset: dataset.name,
@@ -115,7 +115,7 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
         {omitted.length > 0 && <p className="text-xs text-muted-foreground">Uses the default: {omitted.join(", ")}</p>}
         <DatasetFormatField choices={choices} value={format} onChange={setChosenFormat} />
         <FieldError errors={[form.formState.errors.root]} className="whitespace-pre-line" />
-        {!area && <p className="text-sm text-muted-foreground">Draw an area on the map first</p>}
+        {canEdit && !area && <p className="text-sm text-muted-foreground">Draw an area on the map first</p>}
         {me.data?.status === "pending" && (
           <p className="text-sm text-muted-foreground">You can run Datasets once an admin approves your account</p>
         )}
