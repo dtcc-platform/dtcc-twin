@@ -4,6 +4,7 @@ import { AddLayerTool } from "./add-layer.tool.js";
 import { CreateAreaTool } from "./create-area.tool.js";
 import { FindPlaceTool } from "./find-place.tool.js";
 import { GetDatasetParametersTool } from "./get-dataset-parameters.tool.js";
+import { OfferResultTool } from "./offer-result.tool.js";
 import { RunCodeTool } from "./run-code.tool.js";
 import { RunDatasetTool } from "./run-dataset.tool.js";
 import { toolClasses } from "./tools.js";
@@ -17,6 +18,7 @@ const tools = [
   new RunCodeTool(undefined as never, undefined as never, undefined as never, { get: () => "." } as never),
   new AddLayerTool(undefined as never, undefined as never, undefined as never, undefined as never, undefined as never),
   new UpdateLayerTool(undefined as never),
+  new OfferResultTool(undefined as never, undefined as never, undefined as never, undefined as never),
   new FindPlaceTool(undefined as never),
   new CreateAreaTool(undefined as never, undefined as never),
   new UpdateAreaTool(undefined as never),

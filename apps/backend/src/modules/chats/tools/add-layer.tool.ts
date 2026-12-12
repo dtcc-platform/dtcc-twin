@@ -19,9 +19,10 @@ type Input = z.infer<typeof input>;
 export class AddLayerTool implements Tool<Input> {
   readonly name = "add_layer";
   readonly description =
-    "Adds a result as a layer of the area it was run on, which shows it on the map. Use it when the user asked " +
-    "to see the result. A result that is a layer already is not added again. A file you made goes on the map " +
-    "only when it is a geojson.";
+    "Adds a result as a layer of the area it was run on, which shows it on the map. Use it only when the user " +
+    'asked to see something on the map ("show", "draw", "put on the map"). A request to run a Dataset is not a ' +
+    'request to see it: the answer already carries a "Show on map" button for the result. A result that is a ' +
+    "layer already is not added again. A file you made goes on the map only when it is a geojson.";
   readonly input = input;
 
   constructor(

@@ -33,7 +33,10 @@ export class TurnStreams implements BeforeApplicationShutdown {
     }
   }
 
-  /** For a turn that is being run again: forgets what its earlier run produced and tells open streams to. */
+  /**
+   * Forgets what the turn's streams were sent so far and tells the open ones to drop it: for a turn that is being
+   * run again, and for a step whose text turned out not to be the answer because it went on to call tools.
+   */
   startOver(turnId: string): void {
     const entry = this.entries.get(turnId);
     if (!entry || entry.events.length === 0) return;

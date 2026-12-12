@@ -151,6 +151,37 @@ describe("toStepEvents", () => {
     ]);
   });
 
+  it("never passes thinking on as text, wherever it comes: before text, between text and a call, or redacted", async () => {
+    const events = await stepEvents([
+      { messageStart: { role: "assistant" } },
+      { contentBlockDelta: { delta: { reasoningContent: { text: "The user asked for " } }, contentBlockIndex: 0 } },
+      { contentBlockDelta: { delta: { reasoningContent: { text: "every Dataset." } }, contentBlockIndex: 0 } },
+      { contentBlockDelta: { delta: { reasoningContent: { signature: "sig" } }, contentBlockIndex: 0 } },
+      { contentBlockStop: { contentBlockIndex: 0 } },
+      { contentBlockDelta: { delta: { text: "Here they are." }, contentBlockIndex: 1 } },
+      { contentBlockStop: { contentBlockIndex: 1 } },
+      {
+        contentBlockDelta: {
+          delta: { reasoningContent: { redactedContent: new Uint8Array([1, 2, 3]) } },
+          contentBlockIndex: 2,
+        },
+      },
+      { contentBlockDelta: { delta: { reasoningContent: { text: "Now the parameters." } }, contentBlockIndex: 2 } },
+      { contentBlockStop: { contentBlockIndex: 2 } },
+      { contentBlockStart: { start: { toolUse: { toolUseId: "call-1", name: "run_dataset" } }, contentBlockIndex: 3 } },
+      { contentBlockDelta: { delta: { toolUse: { input: "{}" } }, contentBlockIndex: 3 } },
+      { contentBlockStop: { contentBlockIndex: 3 } },
+      { messageStop: { stopReason: "tool_use" } },
+      { metadata: { usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 }, metrics: { latencyMs: 1 } } },
+    ]);
+
+    expect(events.filter((event) => event.type === "text")).toEqual([{ type: "text", text: "Here they are." }]);
+    expect(events.filter((event) => event.type === "tool-call")).toEqual([
+      { type: "tool-call", call: { id: "call-1", name: "run_dataset", input: {} } },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("The user asked");
+  });
+
   it("emits each tool call once, complete, and finishes with tool-calls", async () => {
     const events = await stepEvents([
       { messageStart: { role: "assistant" } },

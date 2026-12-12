@@ -192,6 +192,69 @@ describe("Chat results on the map and as downloads (e2e)", () => {
     expect((await answers(chat.id))[0]?.offers).toEqual([]);
   });
 
+  it("offers a result again on a later answer when asked for its file, and leaves the map off once it is a layer", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ text: "There are 9." });
+    await answered(chat.id, "How many buildings are here?", where, [geojsonPackage]);
+    const jobId = await onlyJobId();
+    const title = 'Buildings on "Centrum"';
+
+    model.script({ call: "offer_result", input: { result: jobId } });
+    model.script({ text: "Here it is." });
+    await answered(chat.id, "Give me the file.", where);
+
+    expect(resultsIn(3)[0]?.isError).toBe(false);
+    expect((await answers(chat.id))[1]?.offers).toEqual([
+      { kind: "show-on-map", jobId, areaId: where.areaId, layerName: "Buildings", title },
+      { kind: "download-package", jobId, title },
+      { kind: "download-artifact", jobId, format: "geojson", title },
+    ]);
+    // Nothing was run for it.
+    expect(engine.submissions).toHaveLength(1);
+
+    await ada.post(`/api/areas/${where.areaId}/layers`).send({ jobId, name: "Buildings" }).expect(201);
+    model.script({ call: "offer_result", input: { result: jobId } });
+    model.script({ text: "Here it is again." });
+    await answered(chat.id, "Download that.", where);
+
+    expect((await answers(chat.id))[2]?.offers).toEqual([
+      { kind: "download-package", jobId, title },
+      { kind: "download-artifact", jobId, format: "geojson", title },
+    ]);
+  });
+
+  it("offers no result the chat does not have, and none of another user", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    // A run of Ada's own that this chat never made or used, and is no layer of the open area.
+    const other = await createChat(ada, where.projectId);
+    model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ text: "Done." });
+    await answered(other.id, "Run buildings.", where, [geojsonPackage]);
+    const jobId = await onlyJobId();
+    const theirs = await workspace(grace);
+    const graceJob = (
+      await grace
+        .post("/api/jobs")
+        .send({ dataset: "buildings", parameters: { bounds: [1, 2, 3, 4] } })
+        .expect(201)
+    ).body as { id: string };
+    expect(theirs.areaId).not.toBe(where.areaId);
+
+    model.script(
+      { call: "offer_result", input: { result: jobId } },
+      { call: "offer_result", input: { result: graceJob.id } },
+    );
+    model.script({ text: "I cannot." });
+    await answered(chat.id, "Give me those files.", where);
+
+    const results = resultsIn(model.requests.length - 1);
+    expect(results.map((result) => result.isError)).toEqual([true, true]);
+    expect((await answers(chat.id))[0]?.offers).toEqual([]);
+  });
+
   it("adds the layer itself when asked to, and then leaves the map button off that answer", async () => {
     const where = await workspace(ada);
     const chat = await createChat(ada, where.projectId);

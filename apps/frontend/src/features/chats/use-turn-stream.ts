@@ -49,6 +49,7 @@ export function useTurnStream(chatId: string, turnId: string | null): TurnStream
           failures = 0;
           for await (const event of events) {
             if (event.type === "finished") return;
+            // The answer starts again, or what a step said before calling a tool was not the answer.
             if (event.type === "start-over") setStream({ turnId: id, ...idle });
             if (event.type === "text") {
               setStream((current) => current && { ...current, text: current.text + event.text });

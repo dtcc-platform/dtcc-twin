@@ -212,6 +212,36 @@ describe("Files the agent makes (e2e)", () => {
     ]);
   });
 
+  it("offers a file the agent made again on a later answer", async () => {
+    const { where, chat, jobId } = await chatWithBuildings();
+    const result = await made(chat, where, jobId, "heights.csv", "Building heights");
+
+    model.script({ call: "offer_result", input: { result: result.id } });
+    model.script({ text: "Here it is." });
+    await answered(chat.id, "Download that.", where);
+
+    expect((await lastAnswer(chat.id)).offers).toEqual([
+      { kind: "download-agent-result", agentResultId: result.id, format: "csv", title: "Building heights" },
+    ]);
+  });
+
+  it("offers a file made in another version for download only: its area is not on the open version's map", async () => {
+    const { where, chat, jobId } = await chatWithBuildings();
+    const result = await made(chat, where, jobId, "tall.geojson", "Buildings above 20 m");
+    const second = (await ada.post(`/api/projects/${where.projectId}/versions`).send({ name: "Version 2" }).expect(201))
+      .body as { id: string };
+    const elsewhere = (await ada.post(`/api/versions/${second.id}/areas`).send({ name: "Haga", box }).expect(201))
+      .body as { id: string };
+
+    model.script({ call: "offer_result", input: { result: result.id } });
+    model.script({ text: "Here it is." });
+    await answered(chat.id, "Download that.", { ...where, versionId: second.id, areaId: elsewhere.id });
+
+    expect((await lastAnswer(chat.id)).offers).toEqual([
+      { kind: "download-agent-result", agentResultId: result.id, format: "geojson", title: "Buildings above 20 m" },
+    ]);
+  });
+
   it("lets its owner download the file, and nobody else", async () => {
     const { where, chat, jobId } = await chatWithBuildings();
     const result = await made(chat, where, jobId, "tall.geojson", "Buildings above 20 m");

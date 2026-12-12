@@ -17,6 +17,12 @@ export type StoredToolCall = ToolCall &
     offers?: Offer[];
     /** The id of a result the call put on the map: a job's, or an agent result's. */
     drawn?: string;
+    /**
+     * The model's step the call belongs to, named by that step's first call, and the call's place in it. A
+     * step's calls can be kept in two rows, and go back to the model as the one step they were.
+     */
+    step?: string;
+    position?: number;
   };
 
 export const chatMessages = snakeCase.table(
@@ -33,6 +39,7 @@ export const chatMessages = snakeCase.table(
       .references(() => chatTurns.id, { onDelete: "cascade" }),
     // "tools" is one step's tool calls with their results: stored for the model to read, never shown.
     kind: text({ enum: ["question", "answer", "tools"] }).notNull(),
+    // A "tools" row's text is what the model said in that step before its calls.
     text: text().notNull(),
     // An answer's only: how it ended, not the sentence shown for it.
     ending: text({ enum: ["finished", "unfinished"] }),

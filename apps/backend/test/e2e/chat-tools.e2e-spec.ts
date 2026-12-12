@@ -167,6 +167,7 @@ describe("Chat tools (e2e)", () => {
       "run_code",
       "add_layer",
       "update_layer",
+      "offer_result",
       "find_place",
       "create_area",
       "update_area",
@@ -251,11 +252,12 @@ describe("Chat tools (e2e)", () => {
     model.script({ text: "Let me look." }, { call: "run_dataset", input: { dataset: "buildings" } });
     model.script({ text: "There are 9." });
 
-    const stream = await follow(await ask(ada, chat.id, "How many buildings are here?", where));
+    const turn = await ask(ada, chat.id, "How many buildings are here?", where);
+    const stream = await follow(turn);
     const engineJobId = await submitted(1);
-    await stream.waitForEvents(2);
+    await stream.waitForEvents(3);
     // The job is running and the turn waits: nothing more is asked of the model meanwhile.
-    expect(stream.events[1]).toMatchObject({
+    expect(stream.events[2]).toMatchObject({
       type: "tool-started",
       label: "Running Buildings on Centrum",
       subject: "Buildings",
@@ -279,22 +281,29 @@ describe("Chat tools (e2e)", () => {
     expect(output.result).toBe(jobs.items[0]?.id);
     expect(output.manifest.artifacts.length).toBeGreaterThan(0);
 
+    // What a step said before it called a tool is not the answer: the streams are told to drop it.
     expect(stream.events.map((event) => event.type)).toEqual([
       "text",
+      "start-over",
       "tool-started",
       "tool-finished",
       "text",
       "finished",
     ]);
-    // The second step's text starts a new paragraph after the first's.
-    expect(stream.events[3]).toEqual({ type: "text", text: "\n\nThere are 9." });
+    expect(stream.events[4]).toEqual({ type: "text", text: "There are 9." });
+    // A stream that connects now gets the answer without it.
+    const late = await follow(turn);
+    await late.ended;
+    expect(late.events.filter((event) => event.type === "text")).toEqual([{ type: "text", text: "There are 9." }]);
 
     const messages = await stored(chat.id);
     expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "answer"]);
     expect(messages[1]?.tool_calls).toMatchObject([
       { name: "run_dataset", input: { dataset: "buildings" }, isError: false, job: { id: jobs.items[0]?.id } },
     ]);
-    expect(messages[2]).toMatchObject({ text: "Let me look.\n\nThere are 9.", ending: "finished" });
+    // The answer is what the last step said. What an earlier step said is kept with its calls, for the model.
+    expect(messages[1]?.text).toBe("Let me look.");
+    expect(messages[2]).toMatchObject({ text: "There are 9.", ending: "finished" });
     // The chat shows its questions and answers; a step's tool calls never leave the backend.
     const shown = chatMessageListSchema.parse((await ada.get(`/api/chats/${chat.id}/messages`).expect(200)).body);
     expect(shown.items.map((message) => message.kind)).toEqual(["question", "answer"]);
@@ -303,7 +312,7 @@ describe("Chat tools (e2e)", () => {
   it("hands the earlier tool calls and their results back with the next question, and lists the chat's results", async () => {
     const where = await workspace(ada);
     const chat = await createChat(ada, where.projectId);
-    model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ text: "Let me look." }, { call: "run_dataset", input: { dataset: "buildings" } });
     model.script({ text: "There are 9." });
     const first = await follow(await ask(ada, chat.id, "How many buildings?", where));
     engine.completeJob(await submitted(1), geojsonPackage);
@@ -317,7 +326,10 @@ describe("Chat tools (e2e)", () => {
     expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
     const [call] = (messages[1] as { toolCalls?: { id: string; name: string }[] }).toolCalls ?? [];
     expect(call?.name).toBe("run_dataset");
+    // What the step said before its call is the model's own, and goes back to it with the call.
+    expect(messages[1]?.text).toBe("Let me look.");
     expect(messages[2]).toMatchObject({ toolResults: [{ toolCallId: call?.id, isError: false }] });
+    expect(messages[3]?.text).toBe("There are 9.");
     expect(messages[4]?.text).toMatch(/Results in this chat:\n- [0-9a-f-]{36}: buildings on "Centrum", produced /);
   });
 
@@ -519,7 +531,9 @@ describe("Chat tools (e2e)", () => {
     const messages = await stored(chat.id);
     expect(messages.filter((message) => message.kind === "tools")).toHaveLength(10);
     expect(messages.at(-1)).toMatchObject({ kind: "answer", ending: "unfinished" });
-    expect(messages.at(-1)?.text).toContain("Step 10.");
+    // What each step said before its call is kept with that call, and is no part of the answer.
+    expect(messages.at(-1)?.text).toBe("");
+    expect(messages.at(-2)).toMatchObject({ kind: "tools", text: "Step 10." });
 
     // The chat stays usable: the next question is answered, with every earlier call followed by its result.
     model.script({ text: "Here I am." });
@@ -529,8 +543,9 @@ describe("Chat tools (e2e)", () => {
 
     expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "Here I am.", ending: "finished" });
     const roles = model.requests.at(-1)?.messages.map((message) => message.role) ?? [];
-    // The question, ten steps of calls and results, the unfinished answer's text, and the new question.
-    expect(roles).toHaveLength(23);
+    // The question, then ten steps of calls and results; the unfinished answer said nothing, so the new
+    // question follows the last results in one message.
+    expect(roles).toHaveLength(21);
     expect(roles.every((role, index) => role === (index % 2 === 0 ? "user" : "assistant"))).toBe(true);
   });
 
@@ -688,13 +703,15 @@ describe("Chat tools (e2e)", () => {
   it("stores a call's result as soon as it is done, while another call of the same step still waits for its run", async () => {
     const where = await workspace(ada);
     const chat = await createChat(ada, where.projectId);
+    // The run is called first and ends last, so its result is kept after the other call's.
     model.script(
-      { call: "get_dataset_parameters", input: { dataset: "trees" } },
+      { text: "Both at once." },
       { call: "run_dataset", input: { dataset: "buildings" } },
+      { call: "get_dataset_parameters", input: { dataset: "trees" } },
     );
     model.script({ text: "Done." });
 
-    const stream = await follow(await ask(ada, chat.id, "Parameters of trees, and run buildings.", where));
+    const stream = await follow(await ask(ada, chat.id, "Run buildings, and the parameters of trees.", where));
     const engineJobId = await submitted(1);
 
     // The run is still going; what the other call found is already kept, so a restart would not repeat it.
@@ -715,16 +732,46 @@ describe("Chat tools (e2e)", () => {
     await (
       await follow(await ask(ada, chat.id, "Still there?", where))
     ).ended;
+    // Kept in two parts, the step is still one step to the model: its text and both calls in the order it made
+    // them, then both results in that order.
     const sent = model.requests.at(-1)?.messages ?? [];
-    expect(sent.map((message) => message.role)).toEqual([
-      "user",
-      "assistant",
-      "user",
-      "assistant",
-      "user",
-      "assistant",
-      "user",
-    ]);
+    expect(sent.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+    const step = sent[1] as { text: string; toolCalls?: { id: string; name: string }[] };
+    expect(step.text).toBe("Both at once.");
+    expect(step.toolCalls?.map((call) => call.name)).toEqual(["run_dataset", "get_dataset_parameters"]);
+    const results = (sent[2] as { toolResults?: { toolCallId: string }[] }).toolResults ?? [];
+    expect(results.map((result) => result.toolCallId)).toEqual(step.toolCalls?.map((call) => call.id));
+  });
+
+  it("hands a step that was cut off with only some of its calls kept back as those calls and their results", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    const turn = await ask(ada, chat.id, "Hold on.", where);
+    await (
+      await follow(turn)
+    ).ended;
+    // As a restart during the wait leaves it: one call of a step of two kept, the other never answered.
+    await query(
+      "insert into chat_messages (chat_id, turn_id, kind, text, tool_calls) values ($1, $2, 'tools', 'Both.', $3)",
+      [
+        chat.id,
+        turn.id,
+        JSON.stringify([
+          { id: "b", name: "get_dataset_parameters", input: {}, output: "{}", isError: false, step: "a", position: 1 },
+        ]),
+      ],
+    );
+
+    await (
+      await follow(await ask(ada, chat.id, "Still there?", where))
+    ).ended;
+
+    const sent = model.requests.at(-1)?.messages ?? [];
+    const withCalls = sent.find((message) => "toolCalls" in message) as
+      { text: string; toolCalls: { id: string }[] } | undefined;
+    expect(withCalls?.toolCalls.map((call) => call.id)).toEqual(["b"]);
+    const after = sent[sent.indexOf(withCalls as never) + 1] as { toolResults?: { toolCallId: string }[] };
+    expect(after.toolResults?.map((result) => result.toolCallId)).toEqual(["b"]);
   });
 
   describe("a run that does not end", () => {
@@ -773,7 +820,8 @@ describe("Chat tools (e2e)", () => {
         const messages = await stored(chat.id);
         expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "answer"]);
         expect(messages[1]?.tool_calls).toMatchObject([{ name: "run_dataset", isError: true }]);
-        expect(messages[2]).toMatchObject({ text: "Let me look.", ending: "unfinished" });
+        expect(messages[1]?.text).toBe("Let me look.");
+        expect(messages[2]).toMatchObject({ text: "", ending: "unfinished" });
         // Nothing cancelled it: the job is still the user's, and has not ended.
         const jobs = (await ada.get("/api/jobs").expect(200)).body as { items: { state: string }[] };
         expect(jobs.items.map((job) => job.state)).toEqual(["queued"]);
@@ -784,8 +832,11 @@ describe("Chat tools (e2e)", () => {
         ).ended;
         expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "Here I am.", ending: "finished" });
         const sent = model.requests.at(-1)?.messages ?? [];
-        expect(sent.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+        // The unfinished answer said nothing, so the new question follows the call's result in one message.
+        expect(sent.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+        expect(sent[1]?.text).toBe("Let me look.");
         expect(sent[2]).toMatchObject({ toolResults: [{ isError: true }] });
+        expect(sent[2]?.text).toContain("Still there?");
       } finally {
         turnTimings.jobWaitLimitMs = usual;
       }

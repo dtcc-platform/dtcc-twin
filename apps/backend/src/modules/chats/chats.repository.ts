@@ -24,7 +24,7 @@ export type ClaimedTurn = { id: string; chatId: string; attempts: number };
 export type StoredMessage =
   | { kind: "question"; turnId: string; text: string; context: QuestionContext }
   | { kind: "answer"; text: string }
-  | { kind: "tools"; toolCalls: StoredToolCall[] };
+  | { kind: "tools"; text: string; toolCalls: StoredToolCall[] };
 
 export type TurnEnding = {
   state: "done" | "failed";
@@ -199,13 +199,12 @@ export class ChatsRepository {
       .where(eq(chatMessages.chatId, chatId))
       .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
     return rows.map((row): StoredMessage => {
-      if (row.kind === "tools") return { kind: "tools", toolCalls: row.toolCalls ?? [] };
+      if (row.kind === "tools") return { kind: "tools", text: row.text, toolCalls: row.toolCalls ?? [] };
       if (row.kind === "answer") return { kind: "answer", text: row.text };
       return { kind: "question", turnId: row.turnId, text: row.text, context: row.context ?? nowhere };
     });
   }
 
-  /** Stores one step's tool calls, each with its result, for the steps and questions that follow to read. */
   /** The jobs the turn has started so far; none once its chat is gone. */
   async findStartedJobs(turnId: string): Promise<StartedByTurn[]> {
     const [row] = await this.db
@@ -245,10 +244,12 @@ export class ChatsRepository {
     return rows.flatMap((row) => row.toolCalls ?? []);
   }
 
-  async insertToolCalls(turn: ClaimedTurn, toolCalls: StoredToolCall[]): Promise<void> {
-    await this.db
-      .insert(chatMessages)
-      .values({ chatId: turn.chatId, turnId: turn.id, kind: "tools", text: "", toolCalls });
+  /**
+   * Stores tool calls of one step, each with its result, for the steps and questions that follow to read.
+   * `text` is what the model said in that step before it called them: its own to read again, never shown.
+   */
+  async insertToolCalls(turn: ClaimedTurn, toolCalls: StoredToolCall[], text = ""): Promise<void> {
+    await this.db.insert(chatMessages).values({ chatId: turn.chatId, turnId: turn.id, kind: "tools", text, toolCalls });
   }
 
   /**

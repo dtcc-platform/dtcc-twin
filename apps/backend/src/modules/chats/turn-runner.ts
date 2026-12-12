@@ -98,6 +98,8 @@ export class TurnRunner implements OnApplicationShutdown {
       return;
     }
 
+    // The answer is what the last step says. What a step says before it calls a tool is the model's note to
+    // itself: kept with the step's calls for the model to read again, and never part of the answer.
     let text = "";
     let ending: AnswerEnding = "unfinished";
     const modelRequests: ModelRequest[] = [];
@@ -108,14 +110,14 @@ export class TurnRunner implements OnApplicationShutdown {
         const request = { system, messages, tools: this.tools.definitions, maxOutputTokens: maxOutputTokensPerStep };
         // One limit for the step, a second try included.
         const limit = AbortSignal.timeout(turnTimings.stepLimitMs);
-        let asked = await this.ask(turn.id, request, signal, limit, text !== "", modelRequests);
+        let asked = await this.ask(turn.id, request, signal, limit, modelRequests);
         // One more try, and only while nothing of this step has been shown: text already sent cannot be taken back.
         if (asked.failure !== undefined && asked.said === "" && !signal.aborted && !limit.aborted) {
           this.logger.warn(`Turn ${turn.id} asks the model again: ${asked.failure}`);
-          asked = await this.ask(turn.id, request, signal, limit, text !== "", modelRequests);
+          asked = await this.ask(turn.id, request, signal, limit, modelRequests);
         }
         if (signal.aborted) break;
-        text += asked.said;
+        text = asked.said;
         const { calls, reason } = asked;
 
         if (asked.failure !== undefined) {
@@ -127,6 +129,11 @@ export class TurnRunner implements OnApplicationShutdown {
           else this.logger.warn(`Turn ${turn.id} ended unfinished: the model stopped with "${reason ?? "nothing"}"`);
           break;
         }
+        // The step called tools, so what it said was not the answer: the streams drop it.
+        text = "";
+        if (asked.said !== "") this.streams.startOver(turn.id);
+        // Stored with the first of the step's calls to be kept: a step's calls can be kept in two parts.
+        let said = asked.said;
         const { results, waitedOut } = await this.tools.run(
           calls,
           context,
@@ -135,14 +142,18 @@ export class TurnRunner implements OnApplicationShutdown {
           },
           waitBudget,
           // Always calls and results together: a call is never in the chat without its result.
-          (done) => this.repository.insertToolCalls(turn, done),
+          (done) => {
+            const withCalls = said;
+            said = "";
+            return this.repository.insertToolCalls(turn, inStep(done, calls), withCalls);
+          },
         );
         if (waitedOut) {
           this.logger.warn(`Turn ${turn.id} ended unfinished: a run it waited for had not ended in time`);
           break;
         }
         messages.push(
-          { role: "assistant", text: asked.stepText, toolCalls: calls },
+          { role: "assistant", text: asked.said, toolCalls: calls },
           { role: "user", text: "", toolResults: results.map(toToolResult) },
         );
         if (step === maxStepsPerTurn) this.logger.warn(`Turn ${turn.id} ended unfinished: it took too many steps`);
@@ -164,33 +175,28 @@ export class TurnRunner implements OnApplicationShutdown {
   }
 
   /**
-   * One request to the model, cut off when its step's `limit` is reached. `said` is what it added to the
-   * answer, already sent to the streams; `failure` says why it gave no usable end, and is absent when it did.
+   * One request to the model, cut off when its step's `limit` is reached. `said` is the text it wrote, already
+   * sent to the streams; `failure` says why it gave no usable end, and is absent when it did.
    */
   private async ask(
     turnId: string,
     request: StepRequest,
     signal: AbortSignal,
     limit: AbortSignal,
-    answerHasText: boolean,
     modelRequests: ModelRequest[],
-  ): Promise<{ said: string; stepText: string; calls: ToolCall[]; reason?: FinishReason; failure?: string }> {
-    if (!this.model) return { said: "", stepText: "", calls: [], failure: "no model is configured" };
+  ): Promise<{ said: string; calls: ToolCall[]; reason?: FinishReason; failure?: string }> {
+    if (!this.model) return { said: "", calls: [], failure: "no model is configured" };
     const stepSignal = AbortSignal.any([signal, limit]);
     const calls: ToolCall[] = [];
     let said = "";
-    let stepText = "";
     let reason: FinishReason | undefined;
     let failure: string | undefined;
     try {
       for await (const event of this.model.step(request, stepSignal)) {
         if (stepSignal.aborted) break;
         if (event.type === "text") {
-          // A later step's text starts a new paragraph after what an earlier one said.
-          const piece = stepText === "" && answerHasText ? `\n\n${event.text}` : event.text;
-          stepText += event.text;
-          said += piece;
-          this.streams.add(turnId, { type: "text", text: piece });
+          said += event.text;
+          this.streams.add(turnId, { type: "text", text: event.text });
         } else if (event.type === "tool-call") {
           calls.push(event.call);
         } else if (event.type === "finish") {
@@ -205,9 +211,9 @@ export class TurnRunner implements OnApplicationShutdown {
       if (!limit.aborted || signal.aborted) throw error;
     }
     if (limit.aborted && !signal.aborted && (reason === undefined || reason === "aborted")) {
-      return { said, stepText, calls: [], failure: "the model took longer than a step may" };
+      return { said, calls: [], failure: "the model took longer than a step may" };
     }
-    return { said, stepText, calls, ...(reason && { reason }), ...(failure !== undefined && { failure }) };
+    return { said, calls, ...(reason && { reason }), ...(failure !== undefined && { failure }) };
   }
 
   /** What every step of the turn is sent: the fixed part, the chat so far, and where its question was asked. */
@@ -284,9 +290,9 @@ export function toModelMessages(
     }
   };
 
-  for (const message of stored) {
+  for (const message of stepsWhole(stored)) {
     if (message.kind === "tools") {
-      messages.push({ role: "assistant", text: "", toolCalls: message.toolCalls.map(toToolCall) });
+      messages.push({ role: "assistant", text: message.text, toolCalls: message.toolCalls.map(toToolCall) });
       add({ role: "user", text: "", toolResults: message.toolCalls.map(toToolResult) });
     } else if (message.kind === "question") {
       const note = message.turnId === current.turnId ? current.description : askedIn(message.context);
@@ -296,6 +302,32 @@ export function toModelMessages(
     }
   }
   return messages;
+}
+
+/** Marks each call with the step it belongs to and its place among that step's calls. */
+function inStep(done: StoredToolCall[], calls: ToolCall[]): StoredToolCall[] {
+  const step = calls[0]?.id ?? "";
+  return done.map((call) => ({ ...call, step, position: calls.findIndex(({ id }) => id === call.id) }));
+}
+
+/**
+ * A step's calls can be kept in two rows, those done before the wait for the others' jobs and then the rest.
+ * Here they are one step again: its text, and its calls in the order the model made them. A step cut off with
+ * only some of its calls kept stays those calls, each with its result, which is all a provider asks for.
+ */
+function stepsWhole(stored: StoredMessage[]): StoredMessage[] {
+  const whole: StoredMessage[] = [];
+  for (const message of stored) {
+    const last = whole.at(-1);
+    const step = message.kind === "tools" ? message.toolCalls[0]?.step : undefined;
+    if (message.kind === "tools" && last?.kind === "tools" && step !== undefined && last.toolCalls[0]?.step === step) {
+      const toolCalls = [...last.toolCalls, ...message.toolCalls].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
+      whole[whole.length - 1] = { kind: "tools", text: last.text || message.text, toolCalls };
+    } else {
+      whole.push(message);
+    }
+  }
+  return whole;
 }
 
 function askedIn({ projectName, versionName, areaName }: QuestionContext): string {

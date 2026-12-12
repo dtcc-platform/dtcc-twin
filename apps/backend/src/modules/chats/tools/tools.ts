@@ -3,6 +3,7 @@ import { AddLayerTool } from "./add-layer.tool.js";
 import { CreateAreaTool } from "./create-area.tool.js";
 import { FindPlaceTool } from "./find-place.tool.js";
 import { GetDatasetParametersTool } from "./get-dataset-parameters.tool.js";
+import { OfferResultTool } from "./offer-result.tool.js";
 import { RunCodeTool } from "./run-code.tool.js";
 import { RunDatasetTool } from "./run-dataset.tool.js";
 import type { Tool } from "./tool.js";
@@ -16,6 +17,7 @@ export const toolClasses = [
   RunCodeTool,
   AddLayerTool,
   UpdateLayerTool,
+  OfferResultTool,
   FindPlaceTool,
   CreateAreaTool,
   UpdateAreaTool,

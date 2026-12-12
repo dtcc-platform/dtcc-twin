@@ -6,7 +6,7 @@ import { ConfigService } from "@nestjs/config";
 import { z } from "zod";
 import type { Env } from "../../../config/env.schema.js";
 import { FileTooLargeError, SandboxClient } from "../../../infra/sandbox/sandbox.client.js";
-import { agentResultFormatSchema, type AgentResult, type AgentResultFormat, type Offer } from "@repo/contracts";
+import { agentResultFormatSchema, type AgentResult, type AgentResultFormat } from "@repo/contracts";
 import { AgentResultsService } from "../../agent-results/agent-results.service.js";
 import {
   maxKeptFileBytes,
@@ -15,6 +15,7 @@ import {
   maxSandboxFileBytes,
 } from "../chats.constants.js";
 import { ChatResults, type ReadableResult } from "./chat-results.js";
+import { agentResultOffers } from "./result-offers.js";
 import type { Tool, ToolContext, ToolLabel, ToolResult } from "./tool.js";
 
 // The libraries the sandbox lacks and can be given. Each has a directory of package files under SANDBOX_PACKAGES_DIR.
@@ -156,7 +157,7 @@ export class RunCodeTool implements Tool<Input> {
             kept: made.map(({ file, result }) => ({ result: result.id, file, title: result.title })),
           }),
         },
-        ...(made.length > 0 && { offers: made.flatMap(({ result }) => offersOf(result)) }),
+        ...(made.length > 0 && { offers: made.flatMap(({ result }) => agentResultOffers(result)) }),
       };
     } catch (error) {
       // A script that failed leaves the session as it was. Anything else may have lost it: the next call starts one.
@@ -311,16 +312,6 @@ function limitOf(file: string): number {
 function tooLarge(file: string): BadRequestException {
   const megabytes = String(limitOf(file) / (1024 * 1024));
   return new BadRequestException(`${file} is larger than ${megabytes} MB and cannot be kept. Write a smaller file`);
-}
-
-/** What an answer lets the user do with a file the agent made: download it, and show it when the map can draw it. */
-function offersOf({ id, title, format, areaId }: AgentResult): Offer[] {
-  return [
-    ...(format === "geojson" && areaId !== null
-      ? [{ kind: "show-agent-result-on-map" as const, agentResultId: id, areaId, layerName: title, title }]
-      : []),
-    { kind: "download-agent-result", agentResultId: id, format, title },
-  ];
 }
 
 /** The file whole, given up on once it is longer than what is `left` of what one call may send. */
