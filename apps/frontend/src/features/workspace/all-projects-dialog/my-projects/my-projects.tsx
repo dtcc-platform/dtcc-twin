@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { NewProjectDialog } from "@/features/workspace/top-bar/project-menu/new-project-dialog/new-project-dialog";
+import { NewProjectDialog } from "@/features/workspace/new-project-dialog/new-project-dialog";
 import { recentProjects } from "@/features/workspace/use-open-project";
 import { ProjectCard } from "./project-card/project-card";
 import { shownProjects, type ProjectSort } from "./shown-projects.ts";

@@ -13,10 +13,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { authQueries } from "@/api/auth";
 import { Skeleton } from "@/components/ui/skeleton";
+import { NewProjectDialog } from "@/features/workspace/new-project-dialog/new-project-dialog";
 import { projectButton } from "@/features/workspace/top-bar/project-button";
 import { recentProjects, useOpenProject } from "@/features/workspace/use-open-project";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
-import { NewProjectDialog } from "./new-project-dialog/new-project-dialog";
 
 /**
  * The open project's name, which opens a menu of the user's other recent projects to switch to, all of them, or a new
