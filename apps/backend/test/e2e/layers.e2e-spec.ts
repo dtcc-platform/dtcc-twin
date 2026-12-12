@@ -8,6 +8,7 @@ import {
   versionPageSchema,
   type Area,
   type Layer,
+  type Role,
   type Version,
 } from "@repo/contracts";
 import request, { type Agent } from "supertest";
@@ -15,6 +16,7 @@ import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { UsersService } from "../../src/modules/users/users.service.js";
 import { authHeader } from "../helpers/auth.js";
+import { insertCaseStudy } from "../helpers/case-studies.js";
 import { createTestApp } from "../helpers/create-test-app.js";
 import { query, truncateAllTables } from "../helpers/database.js";
 
@@ -43,9 +45,9 @@ describe("Layers (e2e)", () => {
     grace = await loggedIn("grace@example.com");
   });
 
-  async function loggedIn(email: string): Promise<Agent> {
+  async function loggedIn(email: string, role: Role = "user"): Promise<Agent> {
     const user = await app.get(UsersService).create({ email, name: "Owner", password: "correct horse" });
-    return request.agent(app.getHttpServer()).set(await authHeader("user", { userId: user.id }));
+    return request.agent(app.getHttpServer()).set(await authHeader(role, { userId: user.id }));
   }
 
   // Jobs come from DTCC Engine, which these tests don't run, so a queued row stands in for one.
@@ -339,6 +341,49 @@ describe("Layers (e2e)", () => {
       expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
       expect(await layers(grace, area.id)).toEqual([layer]);
       expect(await editedAt(grace, version)).toEqual(before);
+    });
+  });
+
+  describe("in a case study", () => {
+    // A user row of their own, unlike a bare admin token: the layers they add are of their own jobs.
+    let admin: Agent;
+
+    beforeEach(async () => {
+      admin = await loggedIn("admin@example.com", "admin");
+    });
+
+    async function newCaseStudyArea(): Promise<Area> {
+      const caseStudy = await insertCaseStudy();
+      const response = await admin.post(`/api/versions/${caseStudy.versionId}/areas`).send({ box }).expect(201);
+      return areaSchema.parse(response.body);
+    }
+
+    it("lets an admin list, add, fade and remove layers of their own jobs", async () => {
+      const area = await newCaseStudyArea();
+
+      const layer = await createLayer(admin, area.id, await createJob("admin@example.com"));
+      expect(await layers(admin, area.id)).toEqual([layer]);
+      const faded = await admin.patch(`/api/layers/${layer.id}`).send({ opacity: 0.5 }).expect(200);
+      expect(layerSchema.parse(faded.body).opacity).toBe(0.5);
+      const unchanged = await admin.patch(`/api/layers/${layer.id}`).send({}).expect(200);
+      expect(layerSchema.parse(unchanged.body).opacity).toBe(0.5);
+
+      await admin.delete(`/api/layers/${layer.id}`).expect(204);
+      expect(await layers(admin, area.id)).toEqual([]);
+    });
+
+    it("answers NOT_FOUND to a user for each, and changes nothing", async () => {
+      const area = await newCaseStudyArea();
+      const layer = await createLayer(admin, area.id, await createJob("admin@example.com"));
+      const jobId = await createJob("ada@example.com");
+
+      const listed = await ada.get(`/api/areas/${area.id}/layers`).expect(404);
+      await ada.post(`/api/areas/${area.id}/layers`).send({ jobId, name: "Urban heat" }).expect(404);
+      await ada.patch(`/api/layers/${layer.id}`).send({ visible: false }).expect(404);
+      await ada.delete(`/api/layers/${layer.id}`).expect(404);
+
+      expect(errorResponseSchema.parse(listed.body).error.code).toBe("NOT_FOUND");
+      expect(await layers(admin, area.id)).toEqual([layer]);
     });
   });
 });

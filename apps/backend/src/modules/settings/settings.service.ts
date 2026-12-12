@@ -22,8 +22,9 @@ export class SettingsService {
   // A user deleted since their token was issued fails the foreign key: 409.
   async update(userId: string, changes: UpdateSettingsBody): Promise<Settings> {
     // The foreign keys would take anyone's project or version: these answer 404 unless they're the user's own.
-    if (changes.lastProjectId) await this.projects.get(userId, changes.lastProjectId);
-    if (changes.lastVersionId) await this.versions.get(userId, changes.lastVersionId);
+    // Without the role, so not a case study either, even for an admin.
+    if (changes.lastProjectId) await this.projects.get({ userId }, changes.lastProjectId);
+    if (changes.lastVersionId) await this.versions.get({ userId }, changes.lastVersionId);
     return this.repository.upsert(userId, changes);
   }
 }

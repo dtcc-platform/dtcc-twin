@@ -4,7 +4,7 @@ import type { UpdateVersionBody, Version } from "@repo/contracts";
 import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { Database, Transaction } from "../../../infra/database/database.js";
 import { defaultName } from "../default-name.js";
-import { touchProject } from "../projects.repository.js";
+import { projectReachableBy, touchProject, type Caller } from "../projects.repository.js";
 import { projects } from "../projects.table.js";
 import { versions } from "./versions.table.js";
 
@@ -12,14 +12,14 @@ import { versions } from "./versions.table.js";
 export class VersionsRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  /** Undefined when the project isn't the user's. */
+  /** Undefined when the caller doesn't reach the project. */
   async findPage(
-    userId: string,
+    caller: Caller,
     projectId: string,
     limit: number,
     offset: number,
   ): Promise<{ items: Version[]; total: number } | undefined> {
-    const project = await this.db.$count(projects, and(eq(projects.userId, userId), eq(projects.id, projectId)));
+    const project = await this.db.$count(projects, and(eq(projects.id, projectId), projectReachableBy(caller)));
     if (project === 0) return undefined;
     const inProject = eq(versions.projectId, projectId);
     const [rows, total] = await Promise.all([
@@ -35,18 +35,18 @@ export class VersionsRepository {
     return { items: rows.map(toVersion), total };
   }
 
-  async findById(userId: string, id: string): Promise<Version | undefined> {
+  async findById(caller: Caller, id: string): Promise<Version | undefined> {
     const [row] = await this.db
       .select()
       .from(versions)
-      .where(and(eq(versions.id, id), versionOwnedBy(this.db, userId)));
+      .where(and(eq(versions.id, id), versionReachableBy(this.db, caller)));
     return row && toVersion(row);
   }
 
-  /** Undefined when the project isn't the user's. Without a name, the version gets the project's next default one. */
-  async insert(userId: string, projectId: string, name: string | undefined): Promise<Version | undefined> {
+  /** Undefined when the caller doesn't reach the project. Without a name, the version gets the project's next default one. */
+  async insert(caller: Caller, projectId: string, name: string | undefined): Promise<Version | undefined> {
     return this.db.transaction(async (tx) => {
-      if (!(await touchProject(tx, userId, projectId))) return undefined;
+      if (!(await touchProject(tx, caller, projectId))) return undefined;
       const versionName = name ?? defaultName("Version", await namesIn(tx, projectId));
       const [row] = await tx.insert(versions).values({ projectId, name: versionName }).returning();
       if (!row) throw new Error("INSERT … RETURNING returned no row");
@@ -54,47 +54,47 @@ export class VersionsRepository {
     });
   }
 
-  async update(userId: string, id: string, changes: UpdateVersionBody): Promise<Version | undefined> {
-    if (Object.keys(changes).length === 0) return this.findById(userId, id);
+  async update(caller: Caller, id: string, changes: UpdateVersionBody): Promise<Version | undefined> {
+    if (Object.keys(changes).length === 0) return this.findById(caller, id);
     return this.db.transaction(async (tx) => {
       const [row] = await tx
         .update(versions)
         .set(changes)
-        .where(and(eq(versions.id, id), versionOwnedBy(tx, userId)))
+        .where(and(eq(versions.id, id), versionReachableBy(tx, caller)))
         .returning();
       if (!row) return undefined;
-      await touchProject(tx, userId, row.projectId);
+      await touchProject(tx, caller, row.projectId);
       return toVersion(row);
     });
   }
 
-  async delete(userId: string, id: string): Promise<boolean> {
+  async delete(caller: Caller, id: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       const [row] = await tx
         .delete(versions)
-        .where(and(eq(versions.id, id), versionOwnedBy(tx, userId)))
+        .where(and(eq(versions.id, id), versionReachableBy(tx, caller)))
         .returning({ projectId: versions.projectId });
       if (!row) return false;
-      await touchProject(tx, userId, row.projectId);
+      await touchProject(tx, caller, row.projectId);
       return true;
     });
   }
 }
 
-/** Versions in the user's projects. */
-export function versionOwnedBy(db: Database | Transaction, userId: string): SQL {
-  return inArray(versions.projectId, db.select({ id: projects.id }).from(projects).where(eq(projects.userId, userId)));
+/** Versions in the projects the caller reaches. */
+export function versionReachableBy(db: Database | Transaction, caller: Caller): SQL {
+  return inArray(versions.projectId, db.select({ id: projects.id }).from(projects).where(projectReachableBy(caller)));
 }
 
-/** Marks the version and its project as edited now, for a change to anything in it. False when it isn't the user's. */
-export async function touchVersion(tx: Transaction, userId: string, id: string): Promise<boolean> {
+/** Marks the version and its project as edited now, for a change to anything in it. False when the caller doesn't reach it. */
+export async function touchVersion(tx: Transaction, caller: Caller, id: string): Promise<boolean> {
   const [row] = await tx
     .update(versions)
     .set({ updatedAt: sql`now()` })
-    .where(and(eq(versions.id, id), versionOwnedBy(tx, userId)))
+    .where(and(eq(versions.id, id), versionReachableBy(tx, caller)))
     .returning({ projectId: versions.projectId });
   if (!row) return false;
-  return touchProject(tx, userId, row.projectId);
+  return touchProject(tx, caller, row.projectId);
 }
 
 async function namesIn(tx: Transaction, projectId: string): Promise<string[]> {

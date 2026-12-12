@@ -7,7 +7,7 @@ import type {
   UpdateProjectBody,
 } from "@repo/contracts";
 import { defaultName } from "./default-name.js";
-import { ProjectsRepository } from "./projects.repository.js";
+import { ProjectsRepository, type Caller } from "./projects.repository.js";
 
 @Injectable()
 export class ProjectsService {
@@ -18,8 +18,8 @@ export class ProjectsService {
     return { items, limit, offset, total };
   }
 
-  async get(userId: string, id: string): Promise<Project> {
-    const project = await this.repository.findById(userId, id);
+  async get(caller: Caller, id: string): Promise<Project> {
+    const project = await this.repository.findById(caller, id);
     if (!project) throw new NotFoundException(`Project ${id} not found`);
     return project;
   }
@@ -29,14 +29,14 @@ export class ProjectsService {
     return this.repository.insert(userId, name, "Version 1");
   }
 
-  async update(userId: string, id: string, changes: UpdateProjectBody): Promise<Project> {
-    const project = await this.repository.update(userId, id, changes);
+  async update(caller: Caller, id: string, changes: UpdateProjectBody): Promise<Project> {
+    const project = await this.repository.update(caller, id, changes);
     if (!project) throw new NotFoundException(`Project ${id} not found`);
     return project;
   }
 
-  async remove(userId: string, id: string): Promise<void> {
-    const deleted = await this.repository.delete(userId, id);
+  async remove(caller: Caller, id: string): Promise<void> {
+    const deleted = await this.repository.delete(caller, id);
     if (!deleted) throw new NotFoundException(`Project ${id} not found`);
   }
 }

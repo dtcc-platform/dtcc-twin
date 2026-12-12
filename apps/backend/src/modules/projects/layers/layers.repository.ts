@@ -3,8 +3,9 @@ import { InjectDrizzle } from "@nestjs/drizzle";
 import { nextLayerColor, type CreateLayerBody, type Layer, type UpdateLayerBody } from "@repo/contracts";
 import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
 import type { Database, Transaction } from "../../../infra/database/database.js";
-import { areaOwnedBy } from "../areas/areas.repository.js";
+import { areaReachableBy } from "../areas/areas.repository.js";
 import { areas } from "../areas/areas.table.js";
+import type { Caller } from "../projects.repository.js";
 import { touchVersion } from "../versions/versions.repository.js";
 import { layers } from "./layers.table.js";
 
@@ -12,14 +13,14 @@ import { layers } from "./layers.table.js";
 export class LayersRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  /** Undefined when the area isn't the user's. */
+  /** Undefined when the caller doesn't reach the area. */
   async findPage(
-    userId: string,
+    caller: Caller,
     areaId: string,
     limit: number,
     offset: number,
   ): Promise<{ items: Layer[]; total: number } | undefined> {
-    const area = await this.db.$count(areas, and(eq(areas.id, areaId), areaOwnedBy(this.db, userId)));
+    const area = await this.db.$count(areas, and(eq(areas.id, areaId), areaReachableBy(this.db, caller)));
     if (area === 0) return undefined;
     const inArea = eq(layers.areaId, areaId);
     const [rows, total] = await Promise.all([
@@ -35,18 +36,18 @@ export class LayersRepository {
     return { items: rows.map(toLayer), total };
   }
 
-  async findById(userId: string, id: string): Promise<Layer | undefined> {
+  async findById(caller: Caller, id: string): Promise<Layer | undefined> {
     const [row] = await this.db
       .select()
       .from(layers)
-      .where(and(eq(layers.id, id), layerOwnedBy(this.db, userId)));
+      .where(and(eq(layers.id, id), layerReachableBy(this.db, caller)));
     return row && toLayer(row);
   }
 
-  /** Undefined when the area isn't the user's. Without a color, the layer gets the palette's next for the area. */
-  async insert(userId: string, areaId: string, values: CreateLayerBody): Promise<Layer | undefined> {
+  /** Undefined when the caller doesn't reach the area. Without a color, the layer gets the palette's next for the area. */
+  async insert(caller: Caller, areaId: string, values: CreateLayerBody): Promise<Layer | undefined> {
     return this.db.transaction(async (tx) => {
-      if (!(await touchAreaVersion(tx, userId, areaId))) return undefined;
+      if (!(await touchAreaVersion(tx, caller, areaId))) return undefined;
       const color = values.color ?? nextLayerColor(await colorsIn(tx, areaId));
       const [row] = await tx
         .insert(layers)
@@ -57,35 +58,35 @@ export class LayersRepository {
     });
   }
 
-  async update(userId: string, id: string, changes: UpdateLayerBody): Promise<Layer | undefined> {
-    if (Object.keys(changes).length === 0) return this.findById(userId, id);
+  async update(caller: Caller, id: string, changes: UpdateLayerBody): Promise<Layer | undefined> {
+    if (Object.keys(changes).length === 0) return this.findById(caller, id);
     return this.db.transaction(async (tx) => {
       const [row] = await tx
         .update(layers)
         .set(changes)
-        .where(and(eq(layers.id, id), layerOwnedBy(tx, userId)))
+        .where(and(eq(layers.id, id), layerReachableBy(tx, caller)))
         .returning();
       if (!row) return undefined;
-      await touchAreaVersion(tx, userId, row.areaId);
+      await touchAreaVersion(tx, caller, row.areaId);
       return toLayer(row);
     });
   }
 
-  async delete(userId: string, id: string): Promise<boolean> {
+  async delete(caller: Caller, id: string): Promise<boolean> {
     return this.db.transaction(async (tx) => {
       const [row] = await tx
         .delete(layers)
-        .where(and(eq(layers.id, id), layerOwnedBy(tx, userId)))
+        .where(and(eq(layers.id, id), layerReachableBy(tx, caller)))
         .returning({ areaId: layers.areaId });
       if (!row) return false;
-      await touchAreaVersion(tx, userId, row.areaId);
+      await touchAreaVersion(tx, caller, row.areaId);
       return true;
     });
   }
 }
 
-function layerOwnedBy(db: Database | Transaction, userId: string): SQL {
-  return inArray(layers.areaId, db.select({ id: areas.id }).from(areas).where(areaOwnedBy(db, userId)));
+function layerReachableBy(db: Database | Transaction, caller: Caller): SQL {
+  return inArray(layers.areaId, db.select({ id: areas.id }).from(areas).where(areaReachableBy(db, caller)));
 }
 
 async function colorsIn(tx: Transaction, areaId: string): Promise<string[]> {
@@ -93,9 +94,9 @@ async function colorsIn(tx: Transaction, areaId: string): Promise<string[]> {
   return rows.map((row) => row.color);
 }
 
-async function touchAreaVersion(tx: Transaction, userId: string, areaId: string): Promise<boolean> {
+async function touchAreaVersion(tx: Transaction, caller: Caller, areaId: string): Promise<boolean> {
   const [area] = await tx.select({ versionId: areas.versionId }).from(areas).where(eq(areas.id, areaId));
-  return area ? touchVersion(tx, userId, area.versionId) : false;
+  return area ? touchVersion(tx, caller, area.versionId) : false;
 }
 
 function toLayer(row: typeof layers.$inferSelect): Layer {

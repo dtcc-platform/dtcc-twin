@@ -12,6 +12,7 @@ import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { UsersService } from "../../src/modules/users/users.service.js";
 import { authHeader } from "../helpers/auth.js";
+import { insertCaseStudy } from "../helpers/case-studies.js";
 import { createTestApp } from "../helpers/create-test-app.js";
 import { query, truncateAllTables } from "../helpers/database.js";
 
@@ -246,6 +247,40 @@ describe("Versions (e2e)", () => {
       expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
       expect(await versions(grace, graces.id)).toEqual([first]);
       expect(await project(grace, graces.id)).toEqual(graces);
+    });
+  });
+
+  describe("in a case study", () => {
+    let admin: Agent;
+
+    beforeEach(async () => {
+      admin = request.agent(app.getHttpServer()).set(await authHeader("admin"));
+    });
+
+    it("lets an admin list, add, rename and delete versions", async () => {
+      const caseStudy = await insertCaseStudy();
+
+      const added = await createVersion(admin, caseStudy.id);
+      expect((await versions(admin, caseStudy.id)).map((version) => version.name)).toEqual(["Version 1", "Version 2"]);
+      const renamed = await admin.patch(`/api/versions/${added.id}`).send({ name: "With trams" }).expect(200);
+      expect(versionSchema.parse(renamed.body).name).toBe("With trams");
+      const unchanged = await admin.patch(`/api/versions/${added.id}`).send({}).expect(200);
+      expect(versionSchema.parse(unchanged.body).name).toBe("With trams");
+
+      await admin.delete(`/api/versions/${added.id}`).expect(204);
+      expect((await versions(admin, caseStudy.id)).map((version) => version.id)).toEqual([caseStudy.versionId]);
+    });
+
+    it("answers NOT_FOUND to a user for each, and changes nothing", async () => {
+      const caseStudy = await insertCaseStudy();
+
+      const listed = await ada.get(`/api/projects/${caseStudy.id}/versions`).expect(404);
+      await ada.post(`/api/projects/${caseStudy.id}/versions`).send({}).expect(404);
+      await ada.patch(`/api/versions/${caseStudy.versionId}`).send({ name: "Mine now" }).expect(404);
+      await ada.delete(`/api/versions/${caseStudy.versionId}`).expect(404);
+
+      expect(errorResponseSchema.parse(listed.body).error.code).toBe("NOT_FOUND");
+      expect(await query("select name from versions")).toEqual([{ name: "Version 1" }]);
     });
   });
 });
