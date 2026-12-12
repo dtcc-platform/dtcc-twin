@@ -22,6 +22,7 @@ describe("formatDay", () => {
 describe("formatDay, for a day without a time", () => {
   // A study's date: the same day wherever the browser is, also west of UTC, where midnight UTC is the day before.
   it("gives that day in a time zone behind UTC", async () => {
+    const zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
     vi.stubEnv("TZ", "America/Los_Angeles");
     // Loaded again, since the module makes its formatters, with their time zone, when it loads.
     vi.resetModules();
@@ -34,6 +35,8 @@ describe("formatDay, for a day without a time", () => {
       expect(there.formatDay("2025-05-20", nowThere)).toBe("20 May 2025");
       expect(there.formatDay("2026-12-06", nowThere)).toBe("Today");
     } finally {
+      // Set back before it is unset: on Windows, Node keeps the last zone it was given.
+      vi.stubEnv("TZ", zone);
       vi.unstubAllEnvs();
       vi.resetModules();
     }

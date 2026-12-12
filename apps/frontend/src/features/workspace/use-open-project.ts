@@ -17,12 +17,18 @@ export function caseStudiesFor(user: User | null) {
   return caseStudyQueries.list({ drafts: user?.role === "admin" });
 }
 
+/** Those case studies, asked for once it is known who is logged in. */
+export function useCaseStudies() {
+  const me = useQuery(authQueries.me());
+  return useQuery({ ...caseStudiesFor(me.data ?? null), enabled: me.data !== undefined });
+}
+
 /** The user's own project or the case study the address names, which the route keeps to one the user may open. */
 export function useOpenProject(): OpenProject {
   const me = useQuery(authQueries.me());
   const { project: linkedId } = workspaceRoute.useSearch();
   const projects = useQuery({ ...recentProjects, enabled: Boolean(me.data) });
-  const caseStudies = useQuery({ ...caseStudiesFor(me.data ?? null), enabled: me.data !== undefined });
+  const caseStudies = useCaseStudies();
 
   return openProjectFrom({
     me: me.data,
