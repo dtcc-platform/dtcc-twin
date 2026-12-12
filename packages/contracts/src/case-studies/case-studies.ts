@@ -20,7 +20,11 @@ export type CaseStudyList = z.infer<typeof caseStudyListSchema>;
 // Null empties one of these.
 const tagSchema = z.string().trim().min(1).max(30).nullable();
 const descriptionSchema = z.string().trim().min(1).max(500).nullable();
-const studyDateSchema = z.iso.date().nullable();
+// Not year 0000, which the format allows and Postgres has no date for.
+const studyDateSchema = z.iso
+  .date()
+  .refine((day) => day >= "0001-01-01")
+  .nullable();
 
 /** Comes with an empty "Version 1", as a draft. */
 export const createCaseStudyBodySchema = z.strictObject({

@@ -100,6 +100,7 @@ describe.each([
     expect(schema.safeParse({ name, studyDate: "2026-05-20T10:00:00.000Z" }).success).toBe(false);
     expect(schema.safeParse({ name, studyDate: "2026-02-30" }).success).toBe(false);
     expect(schema.safeParse({ name, studyDate: "20 May 2026" }).success).toBe(false);
+    expect(schema.safeParse({ name, studyDate: "0000-01-01" }).success).toBe(false);
   });
 });
 
