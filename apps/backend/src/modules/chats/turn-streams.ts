@@ -57,6 +57,12 @@ export class TurnStreams implements BeforeApplicationShutdown {
     }
   }
 
+  /** For a turn that will produce nothing more without having finished: ends its open streams and forgets it. */
+  close(turnId: string): void {
+    for (const follower of this.entries.get(turnId)?.followers ?? []) follower.end();
+    this.drop(turnId);
+  }
+
   drop(turnId: string): void {
     this.entries.delete(turnId);
   }

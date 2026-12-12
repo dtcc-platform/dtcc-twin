@@ -11,11 +11,14 @@ import {
 import type {
   Chat,
   ChatAvailability,
+  ChatListQuery,
   ChatMessageList,
+  ChatPage,
   ChatTurn,
   CreateChatBody,
   QuestionContext,
   SendQuestionBody,
+  UpdateChatBody,
 } from "@repo/contracts";
 import { InjectModelClient, type ModelClient } from "../../infra/model/model.client.js";
 import { AreasService } from "../projects/areas/areas.service.js";
@@ -25,6 +28,8 @@ import { UsersService } from "../users/users.service.js";
 import { chatTitleLength } from "./chats.constants.js";
 import { ChatsRepository } from "./chats.repository.js";
 import { TurnQueue } from "./turn-queue.js";
+import { TurnRunner } from "./turn-runner.js";
+import { TurnStreams } from "./turn-streams.js";
 
 @Injectable()
 export class ChatsService implements OnApplicationBootstrap {
@@ -34,6 +39,8 @@ export class ChatsService implements OnApplicationBootstrap {
   constructor(
     private readonly repository: ChatsRepository,
     private readonly queue: TurnQueue,
+    private readonly runner: TurnRunner,
+    private readonly streams: TurnStreams,
     private readonly users: UsersService,
     private readonly projects: ProjectsService,
     private readonly versions: VersionsService,
@@ -69,6 +76,27 @@ export class ChatsService implements OnApplicationBootstrap {
     return chat;
   }
 
+  async list(userId: string, query: ChatListQuery): Promise<ChatPage> {
+    const { items, total } = await this.repository.findPage(userId, query);
+    return { items, limit: query.limit, offset: query.offset, total };
+  }
+
+  async update(userId: string, id: string, changes: UpdateChatBody): Promise<Chat> {
+    const chat = await this.repository.update(userId, id, changes);
+    if (!chat) throw new NotFoundException(`Chat ${id} not found`);
+    return chat;
+  }
+
+  async remove(userId: string, id: string): Promise<void> {
+    const unfinishedTurnIds = await this.repository.delete(userId, id);
+    if (!unfinishedTurnIds) throw new NotFoundException(`Chat ${id} not found`);
+    // An answer still being written has nowhere to go: stop it, and end the streams that show it.
+    for (const turnId of unfinishedTurnIds) {
+      this.runner.abort(turnId);
+      this.streams.close(turnId);
+    }
+  }
+
   async messages(userId: string, chatId: string): Promise<ChatMessageList> {
     const chat = await this.get(userId, chatId);
     return { items: await this.repository.listMessages(chat.id) };
@@ -78,6 +106,10 @@ export class ChatsService implements OnApplicationBootstrap {
     const user = await this.users.get(userId);
     if (user.status !== "active") throw new ForbiddenException("Only active accounts can chat");
     const chat = await this.get(userId, chatId);
+    // The link empties when a project is deleted and its name stays: such a chat is only read from then on.
+    if (chat.projectId === null && chat.projectName !== null) {
+      throw new ForbiddenException("This chat's project was deleted");
+    }
     if (!this.available) throw new ServiceUnavailableException("The agent is unavailable");
     if (body.projectId !== chat.projectId) throw new BadRequestException("This chat belongs to another project");
     const context = await this.contextOf(userId, chat, body);
@@ -86,6 +118,11 @@ export class ChatsService implements OnApplicationBootstrap {
     }
 
     const turn = await this.repository.startTurn(chat.id, { text: body.text, context, title: titleOf(body.text) });
+    if (!turn) {
+      // Deleted since it was read a moment ago: the chat itself, which is then not found, or its project.
+      await this.get(userId, chatId);
+      throw new ForbiddenException("This chat's project was deleted");
+    }
     this.queue.add(turn.id);
     return turn;
   }

@@ -63,6 +63,8 @@ export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> 
                               project: project.id,
                               version: undefined,
                               area: undefined,
+                              // A chat belongs to its project, so the open one is left behind with it.
+                              chat: undefined,
                             }),
                           });
                         }}

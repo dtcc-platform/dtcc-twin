@@ -21,7 +21,14 @@ export function ProjectCard({ project, active, onOpened }: ProjectCardProps) {
         onClick={() => {
           void navigate({
             to: "/",
-            search: (search) => ({ ...search, project: project.id, version: undefined, area: undefined }),
+            // A chat belongs to its project, so the one that was open is left behind with it.
+            search: (search) => ({
+              ...search,
+              project: project.id,
+              version: undefined,
+              area: undefined,
+              chat: undefined,
+            }),
           });
           onOpened();
         }}

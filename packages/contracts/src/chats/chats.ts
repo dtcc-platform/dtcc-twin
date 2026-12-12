@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { offsetPage, offsetPaginationQuerySchema } from "../common/pagination.js";
 
 export const chatSchema = z.object({
   id: z.uuid(),
@@ -13,6 +14,19 @@ export const chatSchema = z.object({
   updatedAt: z.iso.datetime(),
 });
 export type Chat = z.infer<typeof chatSchema>;
+
+export const chatPageSchema = offsetPage(chatSchema);
+export type ChatPage = z.infer<typeof chatPageSchema>;
+
+// With a project, that project's chats; without one, all of the caller's. Latest asked in first.
+export const chatListQuerySchema = offsetPaginationQuerySchema.extend({ projectId: z.uuid().optional() });
+export type ChatListQuery = z.infer<typeof chatListQuerySchema>;
+
+export const maxChatTitleLength = 100;
+
+// Only the title changes: a chat stays in its project.
+export const updateChatBodySchema = z.strictObject({ title: z.string().trim().min(1).max(maxChatTitleLength) });
+export type UpdateChatBody = z.infer<typeof updateChatBodySchema>;
 
 // A chat belongs to the project open when it starts; a user with no project chats about the catalogue.
 export const createChatBodySchema = z.strictObject({ projectId: z.uuid().nullable() });

@@ -3,8 +3,10 @@ import {
   type Chat,
   type ChatAvailability,
   type ChatMessageList,
+  type ChatPage,
   type ChatTurn,
   type SendQuestionBody,
+  type UpdateChatBody,
 } from "@repo/contracts";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api } from "./client/api-client.ts";
@@ -19,6 +21,12 @@ export const chatQueries = {
     queryOptions({
       queryKey: [...all, "availability"],
       queryFn: async ({ signal }) => (await api.get<ChatAvailability>("/chats/availability", { signal })).data,
+    }),
+  /** The user's latest chats, the one asked in last first; with a project, only that project's. */
+  list: (query: { projectId?: string } = {}) =>
+    queryOptions({
+      queryKey: [...all, "list", query],
+      queryFn: async ({ signal }) => (await api.get<ChatPage>("/chats", { params: query, signal })).data,
     }),
   detail: (id: string) =>
     queryOptions({
@@ -50,6 +58,19 @@ export const chatMutations = {
           client.query({ ...chatQueries.messages(chatId), staleTime: "static" }),
         ]);
       },
+    }),
+  rename: () =>
+    mutationOptions({
+      mutationFn: async ({ id, ...body }: UpdateChatBody & { id: string }) =>
+        (await api.patch<Chat>(`/chats/${id}`, body)).data,
+      onSuccess: (_chat, _body, _onMutateResult, { client }) => client.invalidateQueries({ queryKey: all }),
+    }),
+  delete: () =>
+    mutationOptions({
+      mutationFn: async (id: string) => {
+        await api.delete(`/chats/${id}`);
+      },
+      onSuccess: (_result, _id, _onMutateResult, { client }) => client.invalidateQueries({ queryKey: all }),
     }),
 };
 

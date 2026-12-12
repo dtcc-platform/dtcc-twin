@@ -1,8 +1,17 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
-import type { AnswerEnding, Chat, ChatMessage, ChatTurn, QuestionContext } from "@repo/contracts";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type {
+  AnswerEnding,
+  Chat,
+  ChatListQuery,
+  ChatMessage,
+  ChatTurn,
+  QuestionContext,
+  UpdateChatBody,
+} from "@repo/contracts";
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../../infra/database/database.js";
+import { projects } from "../projects/projects.table.js";
 import { chatMessages } from "./chat-messages.table.js";
 import { chatTurns, type ModelRequest } from "./chat-turns.table.js";
 import { chats } from "./chats.table.js";
@@ -46,10 +55,63 @@ export class ChatsRepository {
 
   async findById(userId: string, id: string): Promise<Chat | undefined> {
     const [row] = await this.db
-      .select()
+      .select(withProjectName)
       .from(chats)
+      .leftJoin(projects, eq(projects.id, chats.projectId))
       .where(and(eq(chats.userId, userId), eq(chats.id, id)));
-    return row && toChat(row);
+    return row && toChat(row.chat, row.projectName);
+  }
+
+  /** The chats that have a question, the one asked in or renamed last first; one project's, or all of the user's. */
+  async findPage(
+    userId: string,
+    { limit, offset, projectId }: ChatListQuery,
+  ): Promise<{ items: Chat[]; total: number }> {
+    const listed = and(
+      eq(chats.userId, userId),
+      isNotNull(chats.title),
+      projectId === undefined ? undefined : eq(chats.projectId, projectId),
+    );
+    const [rows, total] = await Promise.all([
+      this.db
+        .select(withProjectName)
+        .from(chats)
+        .leftJoin(projects, eq(projects.id, chats.projectId))
+        .where(listed)
+        .orderBy(desc(chats.updatedAt), desc(chats.id))
+        .limit(limit)
+        .offset(offset),
+      this.db.$count(chats, listed),
+    ]);
+    return { items: rows.map((row) => toChat(row.chat, row.projectName)), total };
+  }
+
+  async update(userId: string, id: string, changes: UpdateChatBody): Promise<Chat | undefined> {
+    const [row] = await this.db
+      .update(chats)
+      .set(changes)
+      .where(and(eq(chats.userId, userId), eq(chats.id, id)))
+      .returning({ id: chats.id });
+    return row && this.findById(userId, row.id);
+  }
+
+  /**
+   * The chat's messages and turns go with it; jobs and layers are not the chat's, and stay. Returns the turns
+   * that had not ended, for whoever runs or shows them to stop; undefined when the chat is not the user's.
+   */
+  async delete(userId: string, id: string): Promise<string[] | undefined> {
+    return this.db.transaction(async (tx) => {
+      const turns = await tx
+        .select({ id: chatTurns.id })
+        .from(chatTurns)
+        .innerJoin(chats, eq(chats.id, chatTurns.chatId))
+        .where(and(eq(chats.userId, userId), eq(chats.id, id), unfinished));
+      const deleted = await tx
+        .delete(chats)
+        .where(and(eq(chats.userId, userId), eq(chats.id, id)))
+        .returning({ id: chats.id });
+      return deleted.length > 0 ? turns.map((turn) => turn.id) : undefined;
+    });
   }
 
   /** The chat's latest questions and answers, oldest first: what its panel shows. */
@@ -67,21 +129,33 @@ export class ChatsRepository {
     return (await this.db.$count(chatTurns, and(eq(chatTurns.chatId, chatId), unfinished))) > 0;
   }
 
-  /** Stores the question and its queued turn together; a chat that already has an unfinished turn conflicts. */
+  /**
+   * Stores the question and its queued turn together; a chat that already has an unfinished turn conflicts.
+   * Undefined, with nothing stored, when the chat is no longer in the project the question was accepted for:
+   * the chat or its project was deleted since the chat was read. The lock makes such a deletion wait its turn.
+   */
   async startTurn(
     chatId: string,
     question: { text: string; context: QuestionContext; title: string },
-  ): Promise<ChatTurn> {
+  ): Promise<ChatTurn | undefined> {
     return this.db.transaction(async (tx) => {
+      const [chat] = await tx
+        .select({ projectId: chats.projectId })
+        .from(chats)
+        .where(eq(chats.id, chatId))
+        .for("update");
+      if (chat?.projectId !== question.context.projectId) return undefined;
       const [turn] = await tx.insert(chatTurns).values({ chatId }).returning();
       if (!turn) throw new Error("INSERT … RETURNING returned no row");
       await tx
         .insert(chatMessages)
         .values({ chatId, turnId: turn.id, kind: "question", text: question.text, context: question.context });
+      // The first question titles the chat. Every question puts the chat first in the list and renews the
+      // project's name, which is what remains of the project once it is deleted.
       await tx
         .update(chats)
-        .set({ title: question.title })
-        .where(and(eq(chats.id, chatId), isNull(chats.title)));
+        .set({ title: sql`coalesce(${chats.title}, ${question.title})`, projectName: question.context.projectName })
+        .where(eq(chats.id, chatId));
       return toTurn(turn);
     });
   }
@@ -150,12 +224,15 @@ export class ChatsRepository {
   }
 }
 
-function toChat(row: typeof chats.$inferSelect): Chat {
+/** A chat with its project's name as it is now; the name stored on the chat is for when the project is gone. */
+const withProjectName = { chat: chats, projectName: projects.name };
+
+function toChat(row: typeof chats.$inferSelect, projectName: string | null = null): Chat {
   return {
     id: row.id,
     userId: row.userId,
     projectId: row.projectId,
-    projectName: row.projectName,
+    projectName: projectName ?? row.projectName,
     title: row.title,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

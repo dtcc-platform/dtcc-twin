@@ -39,7 +39,13 @@ export function ProjectCardMenu({ project, className }: { project: Project; clas
         if (router.state.location.search.project === project.id) {
           void navigate({
             to: "/",
-            search: (search) => ({ ...search, project: undefined, version: undefined, area: undefined }),
+            search: (search) => ({
+              ...search,
+              project: undefined,
+              version: undefined,
+              area: undefined,
+              chat: undefined,
+            }),
           });
         }
       },

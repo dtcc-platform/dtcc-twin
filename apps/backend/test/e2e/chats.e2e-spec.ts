@@ -2,6 +2,7 @@ import type { INestApplication } from "@nestjs/common";
 import {
   chatAvailabilitySchema,
   chatMessageListSchema,
+  chatPageSchema,
   chatSchema,
   chatTurnSchema,
   errorResponseSchema,
@@ -14,7 +15,9 @@ import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { streamTimings } from "../../src/common/streams/event-stream.js";
 import { MODEL_CLIENT } from "../../src/infra/model/model.client.js";
+import { ChatsRepository } from "../../src/modules/chats/chats.repository.js";
 import { TurnQueue } from "../../src/modules/chats/turn-queue.js";
+import { TurnRunner } from "../../src/modules/chats/turn-runner.js";
 import { TurnStreams } from "../../src/modules/chats/turn-streams.js";
 import { ProjectsService } from "../../src/modules/projects/projects.service.js";
 import { UsersService } from "../../src/modules/users/users.service.js";
@@ -40,6 +43,7 @@ describe("Chats (e2e)", () => {
   let adaId: string;
   let adaAuth: { Authorization: string };
   let grace: Agent;
+  let graceAuth: { Authorization: string };
 
   beforeAll(async () => {
     app = await createTestApp({}, (builder) => builder.overrideProvider(MODEL_CLIENT).useValue(model.client));
@@ -54,7 +58,7 @@ describe("Chats (e2e)", () => {
     await truncateAllTables();
     model.requests.length = 0;
     ({ agent: ada, userId: adaId, auth: adaAuth } = await loggedIn("ada@example.com"));
-    ({ agent: grace } = await loggedIn("grace@example.com"));
+    ({ agent: grace, auth: graceAuth } = await loggedIn("grace@example.com"));
   });
 
   async function loggedIn(email: string): Promise<{ agent: Agent; userId: string; auth: { Authorization: string } }> {
@@ -122,6 +126,15 @@ describe("Chats (e2e)", () => {
     await request(app.getHttpServer()).get(`/api/chats/${chat.id}/messages`).expect(401);
   });
 
+  it("needs a logged-in user to list, rename and delete chats", async () => {
+    const chat = await createChat(ada);
+
+    await request(app.getHttpServer()).get("/api/chats").expect(401);
+    await request(app.getHttpServer()).patch(`/api/chats/${chat.id}`).send({ title: "Theirs" }).expect(401);
+    await request(app.getHttpServer()).delete(`/api/chats/${chat.id}`).expect(401);
+    await ada.get(`/api/chats/${chat.id}`).expect(200);
+  });
+
   describe("GET /api/chats/availability", () => {
     it("says the agent can be used when a model is configured and answers", async () => {
       const response = await ada.get("/api/chats/availability").expect(200);
@@ -182,6 +195,217 @@ describe("Chats (e2e)", () => {
 
     it("rejects an id that is not a UUID", async () => {
       const response = await ada.get("/api/chats/not-a-uuid").expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("VALIDATION_FAILED");
+    });
+  });
+
+  describe("GET /api/chats", () => {
+    async function listed(agent: Agent, params: Record<string, string | number> = {}) {
+      const response = await agent.get("/api/chats").query(params).expect(200);
+      return chatPageSchema.parse(response.body);
+    }
+
+    /** A chat with one answered question, which is what gives it a title and a place in the list. */
+    async function asked(agent: Agent, text: string, projectId: string | null = null, auth = adaAuth): Promise<Chat> {
+      const chat = await createChat(agent, projectId);
+      await answered(await ask(agent, chat.id, text, { ...nowhere, projectId }), auth);
+      return chat;
+    }
+
+    it("lists the caller's chats, the one asked in last first, and nobody else's", async () => {
+      const buildings = await asked(ada, "How many buildings?");
+      const trees = await asked(ada, "How tall are the trees?");
+      await answered(await ask(ada, buildings.id, "And how tall?"));
+      await asked(grace, "Hers", null, graceAuth);
+
+      const page = await listed(ada);
+
+      expect(page).toMatchObject({ total: 2, limit: 20, offset: 0 });
+      expect(page.items.map((chat) => [chat.id, chat.title])).toEqual([
+        [buildings.id, "How many buildings?"],
+        [trees.id, "How tall are the trees?"],
+      ]);
+    });
+
+    it("leaves out a chat that has no question yet", async () => {
+      await createChat(ada);
+
+      expect(await listed(ada)).toMatchObject({ items: [], total: 0 });
+    });
+
+    it("lists one project's chats when asked for them", async () => {
+      const centre = await app.get(ProjectsService).create(adaId, { name: "Gothenburg centre" });
+      const harbour = await app.get(ProjectsService).create(adaId, { name: "Harbour" });
+      const inCentre = await asked(ada, "Buildings in the centre?", centre.id);
+      await asked(ada, "Buildings by the harbour?", harbour.id);
+      await asked(ada, "Which Datasets do you have?");
+
+      const page = await listed(ada, { projectId: centre.id });
+
+      expect(page.total).toBe(1);
+      expect(page.items).toMatchObject([{ id: inCentre.id, projectId: centre.id, projectName: "Gothenburg centre" }]);
+      expect((await listed(ada)).total).toBe(3);
+    });
+
+    it("names a chat's project as it is called now", async () => {
+      const project = await app.get(ProjectsService).create(adaId, { name: "Old name" });
+      const chat = await asked(ada, "Buildings?", project.id);
+      await ada.patch(`/api/projects/${project.id}`).send({ name: "New name" }).expect(200);
+
+      expect((await listed(ada)).items).toMatchObject([{ id: chat.id, projectName: "New name" }]);
+      const one = await ada.get(`/api/chats/${chat.id}`).expect(200);
+      expect(chatSchema.parse(one.body).projectName).toBe("New name");
+    });
+
+    it("keeps the chats of a deleted project, with no project and its name as text", async () => {
+      const project = await app.get(ProjectsService).create(adaId, { name: "Gothenburg centre" });
+      const chat = await asked(ada, "Buildings?", project.id);
+      await ada.delete(`/api/projects/${project.id}`).expect(204);
+
+      const page = await listed(ada);
+
+      expect(page.items).toMatchObject([{ id: chat.id, projectId: null, projectName: "Gothenburg centre" }]);
+      expect(await listed(ada, { projectId: project.id })).toMatchObject({ items: [], total: 0 });
+    });
+
+    it("pages through the chats", async () => {
+      const first = await asked(ada, "First");
+      await asked(ada, "Second");
+      await asked(ada, "Third");
+
+      const page = await listed(ada, { limit: 2, offset: 2 });
+
+      expect(page).toMatchObject({ total: 3, limit: 2, offset: 2 });
+      expect(page.items.map((chat) => chat.id)).toEqual([first.id]);
+    });
+
+    it("rejects a project that is not a UUID and a limit out of range", async () => {
+      const response = await ada.get("/api/chats").query({ projectId: "mine" }).expect(400);
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("VALIDATION_FAILED");
+
+      await ada.get("/api/chats").query({ limit: 101 }).expect(400);
+    });
+  });
+
+  describe("PATCH /api/chats/:id", () => {
+    it("renames the chat, trimming the title", async () => {
+      const chat = await createChat(ada);
+      await answered(await ask(ada, chat.id, "How many buildings?"));
+
+      const response = await ada.patch(`/api/chats/${chat.id}`).send({ title: "  Buildings  " }).expect(200);
+
+      expect(chatSchema.parse(response.body)).toMatchObject({ id: chat.id, title: "Buildings" });
+      const again = await ada.get(`/api/chats/${chat.id}`).expect(200);
+      expect(chatSchema.parse(again.body).title).toBe("Buildings");
+    });
+
+    it("keeps the new title when another question is asked", async () => {
+      const chat = await createChat(ada);
+      await answered(await ask(ada, chat.id, "How many buildings?"));
+      await ada.patch(`/api/chats/${chat.id}`).send({ title: "Buildings" }).expect(200);
+
+      await answered(await ask(ada, chat.id, "And the trees?"));
+
+      const again = await ada.get(`/api/chats/${chat.id}`).expect(200);
+      expect(chatSchema.parse(again.body).title).toBe("Buildings");
+    });
+
+    it("rejects an empty title, one that is too long, and unknown keys", async () => {
+      const chat = await createChat(ada);
+
+      const empty = await ada.patch(`/api/chats/${chat.id}`).send({ title: "   " }).expect(400);
+      expect(errorResponseSchema.parse(empty.body).error.code).toBe("VALIDATION_FAILED");
+      await ada
+        .patch(`/api/chats/${chat.id}`)
+        .send({ title: "a".repeat(101) })
+        .expect(400);
+      await ada.patch(`/api/chats/${chat.id}`).send({ title: "Mine", projectId: null }).expect(400);
+      await ada.patch(`/api/chats/${chat.id}`).send({}).expect(400);
+    });
+
+    it("answers NOT_FOUND for another user's chat, as for one that does not exist, and changes nothing", async () => {
+      const graces = await createChat(grace);
+
+      const other = await ada.patch(`/api/chats/${graces.id}`).send({ title: "Mine now" }).expect(404);
+      await ada.patch(`/api/chats/${missingId}`).send({ title: "Mine now" }).expect(404);
+
+      expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+      const [stored] = await query<{ title: string | null }>("select title from chats where id = $1", [graces.id]);
+      expect(stored?.title).toBeNull();
+    });
+
+    it("rejects an id that is not a UUID", async () => {
+      const response = await ada.patch("/api/chats/not-a-uuid").send({ title: "Mine" }).expect(400);
+
+      expect(errorResponseSchema.parse(response.body).error.code).toBe("VALIDATION_FAILED");
+    });
+  });
+
+  describe("DELETE /api/chats/:id", () => {
+    it("deletes the chat with its messages and turns, and nothing else", async () => {
+      const project = await app.get(ProjectsService).create(adaId, { name: "Gothenburg centre" });
+      const chat = await createChat(ada, project.id);
+      await answered(await ask(ada, chat.id, "How many buildings?", { ...nowhere, projectId: project.id }));
+      const kept = await createChat(ada, project.id);
+      await answered(await ask(ada, kept.id, "And the trees?", { ...nowhere, projectId: project.id }));
+
+      await ada.delete(`/api/chats/${chat.id}`).expect(204);
+
+      await ada.get(`/api/chats/${chat.id}`).expect(404);
+      expect(await messagesOf(chat.id)).toEqual([]);
+      expect(await query("select id from chat_turns where chat_id = $1", [chat.id])).toEqual([]);
+      expect(await messagesOf(kept.id)).toHaveLength(2);
+      await ada.get(`/api/projects/${project.id}`).expect(200);
+    });
+
+    it("stops the answer being written to a deleted chat: its streams end, and nothing is stored or kept", async () => {
+      const chat = await createChat(ada);
+      const hold = gate();
+      model.script({ text: "Thinking" }, { wait: hold.wait }, { text: " done." });
+      const turn = await ask(ada, chat.id, "Hello");
+      const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
+      await vi.waitFor(() => {
+        expect(app.get(TurnRunner).isRunning(turn.id)).toBe(true);
+      });
+
+      await ada.delete(`/api/chats/${chat.id}`).expect(204);
+
+      // The model is still held: only the abort can have ended the run and the stream.
+      await stream.ended;
+      await vi.waitFor(() => {
+        expect(app.get(TurnRunner).isRunning(turn.id)).toBe(false);
+      });
+      expect(app.get(TurnStreams).has(turn.id)).toBe(false);
+      expect(await messagesOf(chat.id)).toEqual([]);
+      await ada.get(`/api/chats/${chat.id}`).expect(404);
+      hold.open();
+    });
+
+    it("ends the stream of a deleted chat's turn that had not started yet", async () => {
+      const chat = await createChat(ada);
+      vi.spyOn(app.get(TurnQueue), "add").mockImplementationOnce(() => undefined);
+      const turn = await ask(ada, chat.id, "Hello");
+      const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
+
+      await ada.delete(`/api/chats/${chat.id}`).expect(204);
+
+      await stream.ended;
+      expect(app.get(TurnStreams).has(turn.id)).toBe(false);
+    });
+
+    it("answers NOT_FOUND for another user's chat, as for one that does not exist, and deletes nothing", async () => {
+      const graces = await createChat(grace);
+
+      const other = await ada.delete(`/api/chats/${graces.id}`).expect(404);
+      await ada.delete(`/api/chats/${missingId}`).expect(404);
+
+      expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+      await grace.get(`/api/chats/${graces.id}`).expect(200);
+    });
+
+    it("rejects an id that is not a UUID", async () => {
+      const response = await ada.delete("/api/chats/not-a-uuid").expect(400);
 
       expect(errorResponseSchema.parse(response.body).error.code).toBe("VALIDATION_FAILED");
     });
@@ -369,6 +593,46 @@ describe("Chats (e2e)", () => {
 
       expect(errorResponseSchema.parse(response.body).error.code).toBe("BAD_REQUEST");
       expect(await messagesOf(chat.id)).toEqual([]);
+    });
+
+    it("refuses a question in a chat whose project was deleted, whatever is open, and keeps it readable", async () => {
+      const project = await app.get(ProjectsService).create(adaId, { name: "Gothenburg centre" });
+      const chat = await createChat(ada, project.id);
+      await answered(await ask(ada, chat.id, "How many buildings?", { ...nowhere, projectId: project.id }));
+      await ada.delete(`/api/projects/${project.id}`).expect(204);
+      const other = await app.get(ProjectsService).create(adaId, { name: "Other" });
+
+      for (const projectId of [null, other.id]) {
+        const response = await ada
+          .post(`/api/chats/${chat.id}/questions`)
+          .send({ text: "And the trees?", ...nowhere, projectId })
+          .expect(403);
+        expect(errorResponseSchema.parse(response.body).error.code).toBe("FORBIDDEN");
+      }
+
+      expect(await messagesOf(chat.id)).toHaveLength(2);
+      const messages = await ada.get(`/api/chats/${chat.id}/messages`).expect(200);
+      expect(chatMessageListSchema.parse(messages.body).items).toHaveLength(2);
+    });
+
+    it("takes no question when the project was deleted after the chat was read", async () => {
+      const project = await app.get(ProjectsService).create(adaId, { name: "Gothenburg centre" });
+      const chat = await createChat(ada, project.id);
+      const context = {
+        ...nowhere,
+        projectId: project.id,
+        projectName: project.name,
+        versionName: null,
+        areaName: null,
+      };
+      await ada.delete(`/api/projects/${project.id}`).expect(204);
+
+      // As the service calls it with the chat it read a moment before the project went.
+      const turn = await app.get(ChatsRepository).startTurn(chat.id, { text: "Hello", context, title: "Hello" });
+
+      expect(turn).toBeUndefined();
+      expect(await messagesOf(chat.id)).toEqual([]);
+      expect(await query("select id from chat_turns where chat_id = $1", [chat.id])).toEqual([]);
     });
 
     it("answers NOT_FOUND for a version or area that is not the caller's", async () => {

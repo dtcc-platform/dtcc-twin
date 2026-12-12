@@ -1,20 +1,26 @@
-import { Body, Controller, Get, Param, Post, Res } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Res } from "@nestjs/common";
 import {
   chatAvailabilitySchema,
+  chatListQuerySchema,
   chatMessageListSchema,
+  chatPageSchema,
   chatSchema,
   chatStreamEventSchema,
   chatTurnSchema,
   createChatBodySchema,
   idParamsSchema,
   sendQuestionBodySchema,
+  updateChatBodySchema,
   type Chat,
   type ChatAvailability,
+  type ChatListQuery,
   type ChatMessageList,
+  type ChatPage,
   type ChatTurn,
   type CreateChatBody,
   type IdParams,
   type SendQuestionBody,
+  type UpdateChatBody,
 } from "@repo/contracts";
 import type { Response } from "express";
 import { CurrentUser, Roles, type AuthUser } from "../../common/decorators/auth.decorators.js";
@@ -32,6 +38,12 @@ export class ChatsController {
     private readonly chats: ChatsService,
     private readonly streams: TurnStreams,
   ) {}
+
+  @Get()
+  @Serialize(chatPageSchema)
+  list(@CurrentUser() user: AuthUser, @Query({ schema: chatListQuerySchema }) query: ChatListQuery): Promise<ChatPage> {
+    return this.chats.list(user.userId, query);
+  }
 
   @Get("availability")
   @Serialize(chatAvailabilitySchema)
@@ -89,6 +101,23 @@ export class ChatsController {
   @Serialize(chatSchema)
   create(@CurrentUser() user: AuthUser, @Body({ schema: createChatBodySchema }) body: CreateChatBody): Promise<Chat> {
     return this.chats.create(user.userId, body);
+  }
+
+  @Patch(":id")
+  @Serialize(chatSchema)
+  update(
+    @CurrentUser() user: AuthUser,
+    @Param({ schema: idParamsSchema }) { id }: IdParams,
+    @Body({ schema: updateChatBodySchema }) body: UpdateChatBody,
+  ): Promise<Chat> {
+    return this.chats.update(user.userId, id, body);
+  }
+
+  /** Removes the chat with its messages. What it produced, such as jobs and layers, is not the chat's and stays. */
+  @Delete(":id")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(@CurrentUser() user: AuthUser, @Param({ schema: idParamsSchema }) { id }: IdParams): Promise<void> {
+    return this.chats.remove(user.userId, id);
   }
 
   @Post(":id/questions")

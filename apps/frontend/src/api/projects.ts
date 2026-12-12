@@ -7,6 +7,7 @@ import type {
 } from "@repo/contracts";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api } from "./client/api-client.ts";
+import { chatQueries } from "./chats.ts";
 
 const all = ["projects"] as const;
 
@@ -36,6 +37,11 @@ export const projectMutations = {
       mutationFn: async (id: string) => {
         await api.delete(`/projects/${id}`);
       },
-      onSuccess: (_result, _id, _onMutateResult, { client }) => client.invalidateQueries({ queryKey: all }),
+      // Its chats stay, with no project from now on.
+      onSuccess: (_result, _id, _onMutateResult, { client }) =>
+        Promise.all([
+          client.invalidateQueries({ queryKey: all }),
+          client.invalidateQueries({ queryKey: chatQueries.all }),
+        ]),
     }),
 };

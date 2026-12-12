@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  chatListQuerySchema,
   chatMessageListSchema,
   chatMessageSchema,
   chatSchema,
   chatStreamEventSchema,
   chatTurnSchema,
   createChatBodySchema,
+  maxChatTitleLength,
   maxQuestionLength,
   sendQuestionBodySchema,
+  updateChatBodySchema,
 } from "./chats.js";
 
 const id = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b";
@@ -31,6 +34,30 @@ describe("createChatBodySchema", () => {
   it("takes no owner and no title", () => {
     expect(createChatBodySchema.safeParse({ projectId: null, userId: id }).success).toBe(false);
     expect(createChatBodySchema.safeParse({ projectId: null, title: "Mine" }).success).toBe(false);
+  });
+});
+
+describe("chatListQuerySchema", () => {
+  it("lists the latest twenty of all chats unless told otherwise", () => {
+    expect(chatListQuerySchema.parse({})).toEqual({ limit: 20, offset: 0 });
+  });
+
+  it("takes a project to list the chats of, which must be a UUID", () => {
+    expect(chatListQuerySchema.parse({ projectId: id }).projectId).toBe(id);
+    expect(chatListQuerySchema.safeParse({ projectId: "mine" }).success).toBe(false);
+  });
+});
+
+describe("updateChatBodySchema", () => {
+  it("trims the title, and takes none that is empty or too long", () => {
+    expect(updateChatBodySchema.parse({ title: "  Tall buildings  " })).toEqual({ title: "Tall buildings" });
+    expect(updateChatBodySchema.safeParse({ title: "   " }).success).toBe(false);
+    expect(updateChatBodySchema.safeParse({ title: "a".repeat(maxChatTitleLength + 1) }).success).toBe(false);
+  });
+
+  it("changes the title and nothing else", () => {
+    expect(updateChatBodySchema.safeParse({}).success).toBe(false);
+    expect(updateChatBodySchema.safeParse({ title: "Mine", projectId: null }).success).toBe(false);
   });
 });
 

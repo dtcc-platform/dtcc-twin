@@ -35,6 +35,11 @@ export class TurnRunner implements OnApplicationShutdown {
     }
   }
 
+  /** Stops the turn if this process is running it: for a turn whose chat is gone. */
+  abort(turnId: string): void {
+    this.running.get(turnId)?.abort();
+  }
+
   // A turn cut off here keeps its state, so the next start of the backend runs it again.
   onApplicationShutdown(): void {
     for (const abort of this.running.values()) abort.abort();
@@ -54,6 +59,7 @@ export class TurnRunner implements OnApplicationShutdown {
       const messages = toModelMessages(await this.repository.findMessages(turn.chatId));
       const request = { system: fixedText, messages, maxOutputTokens: maxOutputTokensPerStep };
       for await (const event of this.model.step(request, signal)) {
+        if (signal.aborted) break;
         if (event.type === "text") {
           text += event.text;
           this.streams.add(turn.id, { type: "text", text: event.text });
@@ -66,11 +72,18 @@ export class TurnRunner implements OnApplicationShutdown {
         }
       }
     } catch (error) {
-      this.logger.error(`Turn ${turn.id} broke off on attempt ${String(turn.attempts)}: ${String(error)}`);
-      // The turn stays as it is and the queue starts it again, unless this was its last attempt.
-      if (turn.attempts < maxAttemptsPerTurn) return;
+      // An aborted request throws too; that is the stop that was asked for, not a failure.
+      if (!signal.aborted) {
+        this.logger.error(`Turn ${turn.id} broke off on attempt ${String(turn.attempts)}: ${String(error)}`);
+        // The turn stays as it is and the queue starts it again, unless this was its last attempt.
+        if (turn.attempts < maxAttemptsPerTurn) return;
+      }
     }
-    if (signal.aborted) return;
+    // Stopped: nothing is stored, and what this run sent is not kept for a stream to replay.
+    if (signal.aborted) {
+      this.streams.close(turn.id);
+      return;
+    }
     await this.end(turn, text, ending, modelRequests);
   }
 
@@ -83,6 +96,8 @@ export class TurnRunner implements OnApplicationShutdown {
     const state = ending === "finished" ? "done" : "failed";
     const ended = await this.repository.endTurn(turn, { state, answer: { text, ending }, modelRequests });
     if (ended) this.streams.add(turn.id, { type: "finished", outcome: state });
+    // Not this run's to end: its chat was deleted meanwhile, or it was already ended. Nothing more will come.
+    else this.streams.close(turn.id);
   }
 }
 

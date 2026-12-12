@@ -10,6 +10,8 @@ type FloatingCardProps = {
   onClose: () => void;
   /** Shows a back button before the title, for a card that has stepped into one of its items. */
   onBack?: () => void;
+  /** Buttons for the card as a whole, shown before the one that closes it. */
+  actions?: ReactNode;
   children?: ReactNode;
   className?: string;
   /** For a card that lays its body out itself, such as one that fills the column and scrolls a part of it. */
@@ -22,6 +24,7 @@ export function FloatingCard({
   description,
   onClose,
   onBack,
+  actions,
   children,
   className,
   bodyClassName,
@@ -41,6 +44,7 @@ export function FloatingCard({
           <h2 className="truncate font-medium">{title}</h2>
           {description && <p className="truncate text-xs text-muted-foreground">{description}</p>}
         </div>
+        {actions}
         <Button
           variant="ghost"
           size="icon-xs"

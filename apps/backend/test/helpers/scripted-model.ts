@@ -21,11 +21,12 @@ export function scriptedModel(): ScriptedModel {
   const steps: ScriptedPart[][] = [];
   const requests: StepRequest[] = [];
 
-  async function* step(request: StepRequest): AsyncIterable<StepEvent> {
+  async function* step(request: StepRequest, signal?: AbortSignal): AsyncIterable<StepEvent> {
     requests.push(request);
     for (const part of steps.shift() ?? [{ text: "ok" }]) {
       if ("text" in part) yield { type: "text", text: part.text };
-      else if ("wait" in part) await part.wait;
+      // An aborted request throws while it waits, as a provider's does.
+      else if ("wait" in part) await Promise.race([part.wait, aborted(signal)]);
       else if ("crash" in part) throw new Error(part.crash);
       else {
         yield { type: "error", message: part.error };
@@ -42,6 +43,16 @@ export function scriptedModel(): ScriptedModel {
     },
     requests,
   };
+}
+
+function aborted(signal: AbortSignal | undefined): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const fail = () => {
+      reject(new Error("The request was aborted"));
+    };
+    if (signal?.aborted) fail();
+    else signal?.addEventListener("abort", fail, { once: true });
+  });
 }
 
 /** A promise the test resolves, to hold a scripted step until the test has looked. */
