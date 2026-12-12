@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 const group = "flex w-12 flex-col rounded-xl border bg-card shadow-md";
 const button = "relative size-full h-12 rounded-xl [&_svg]:stroke-[1.5] [&_svg:not([class*='size-'])]:size-6";
 
-/** The buttons down the right of the map that open its panels. */
+/** The buttons down the right of the map that open its panels. Downloads are a user's, so nobody logged in has none. */
 export function PanelButtons() {
   // The same first page as the Downloads panel's, so both share one poll.
   const me = useQuery(authQueries.me());
@@ -29,22 +29,24 @@ export function PanelButtons() {
           <WavesIcon />
         </Button>
       </div>
-      <div className={group}>
-        <PanelButton
-          content="downloads"
-          label={activeJobs > 0 ? `Downloads, ${String(activeJobs)} running` : "Downloads"}
-        >
-          <DownloadIcon />
-          {activeJobs > 0 && (
-            <span
-              aria-hidden
-              className="absolute -top-1 -right-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground"
-            >
-              {activeJobs}
-            </span>
-          )}
-        </PanelButton>
-      </div>
+      {me.data && (
+        <div className={group}>
+          <PanelButton
+            content="downloads"
+            label={activeJobs > 0 ? `Downloads, ${String(activeJobs)} running` : "Downloads"}
+          >
+            <DownloadIcon />
+            {activeJobs > 0 && (
+              <span
+                aria-hidden
+                className="absolute -top-1 -right-1 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-primary-foreground"
+              >
+                {activeJobs}
+              </span>
+            )}
+          </PanelButton>
+        </div>
+      )}
     </div>
   );
 }

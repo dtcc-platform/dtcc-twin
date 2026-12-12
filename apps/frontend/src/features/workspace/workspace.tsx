@@ -34,7 +34,8 @@ export function Workspace() {
   const reader = useQuery(authQueries.me()).data?.id ?? null;
   const [viewerChangesOf, setViewerChangesOf] = useState(() => ({ reader, store: createViewerChangesStore() }));
   if (viewerChangesOf.reader !== reader) setViewerChangesOf({ reader, store: createViewerChangesStore() });
-  const right = useStore(store, (state) => state.right);
+  // Downloads are a user's: logging out with them open closes them.
+  const right = useStore(store, (state) => (state.right === "downloads" && reader === null ? null : state.right));
   const { closeRight } = useStore(store, (state) => state.actions);
   const [panelOpen, setPanelOpen] = useState(true);
   // A new area's box belongs to the version it was started in: opening another drops it.
