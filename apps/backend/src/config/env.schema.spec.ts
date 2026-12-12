@@ -21,6 +21,9 @@ describe("envSchema", () => {
       MODEL_ID,
       AWS_REGION,
       AWS_BEARER_TOKEN_BEDROCK,
+      AWS_ACCESS_KEY_ID,
+      AWS_SECRET_ACCESS_KEY,
+      AWS_SESSION_TOKEN,
       ...rest
     } = envSchema.parse(required);
 
@@ -35,9 +38,10 @@ describe("envSchema", () => {
       JOB_LIMIT_PER_HOUR: 10,
       MODEL_THINKING_LEVEL: "low",
       GEOCODING_URL: "https://nominatim.openstreetmap.org",
-      SANDBOX_ENABLED: false,
-      SANDBOX_PACKAGES_DIR: ".data/sandbox-packages",
     });
+    expect(AWS_ACCESS_KEY_ID).toBeUndefined();
+    expect(AWS_SECRET_ACCESS_KEY).toBeUndefined();
+    expect(AWS_SESSION_TOKEN).toBeUndefined();
     expect(MODEL_PROVIDER).toBeUndefined();
     expect(MODEL_ID).toBeUndefined();
     expect(AWS_REGION).toBeUndefined();
@@ -138,11 +142,16 @@ describe("envSchema", () => {
     expect(wrong.MODEL_THINKING_LEVEL).toBe("extreme");
   });
 
-  it("switches the code sandbox on only for true, and takes an empty SANDBOX_ENABLED as off", () => {
-    expect(envSchema.parse({ SANDBOX_ENABLED: "true", ...required }).SANDBOX_ENABLED).toBe(true);
-    expect(envSchema.parse({ SANDBOX_ENABLED: "false", ...required }).SANDBOX_ENABLED).toBe(false);
-    expect(envSchema.parse({ SANDBOX_ENABLED: "", ...required }).SANDBOX_ENABLED).toBe(false);
-    expect(() => envSchema.parse({ SANDBOX_ENABLED: "maybe", ...required })).toThrow(/SANDBOX_ENABLED/);
+  it("takes the code sandbox's access key as given, and an empty half as unset", () => {
+    const key = { AWS_ACCESS_KEY_ID: "AKIAEXAMPLE", AWS_SECRET_ACCESS_KEY: "secret" };
+    const set = envSchema.parse({ ...key, AWS_SESSION_TOKEN: "temporary", ...required });
+    expect(set.AWS_ACCESS_KEY_ID).toBe("AKIAEXAMPLE");
+    expect(set.AWS_SECRET_ACCESS_KEY).toBe("secret");
+    expect(set.AWS_SESSION_TOKEN).toBe("temporary");
+    expect(envSchema.parse({ ...key, AWS_SESSION_TOKEN: "", ...required }).AWS_SESSION_TOKEN).toBeUndefined();
+    const empty = envSchema.parse({ AWS_ACCESS_KEY_ID: "", AWS_SECRET_ACCESS_KEY: "", ...required });
+    expect(empty.AWS_ACCESS_KEY_ID).toBeUndefined();
+    expect(empty.AWS_SECRET_ACCESS_KEY).toBeUndefined();
   });
 
   it("treats empty engine variables as unset, since .env.example leaves them empty", () => {

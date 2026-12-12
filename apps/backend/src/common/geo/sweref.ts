@@ -30,42 +30,9 @@ export function swerefBounds({ west, south, east, north }: Box): SwerefBounds {
   ];
 }
 
-/** The size of the box's EPSG:3006 bounds, which is the size the workspace shows for an area. */
-export function squareKilometres(box: Box): number {
-  const [minX, minY, maxX, maxY] = swerefBounds(box);
-  return ((maxX - minX) * (maxY - minY)) / 1_000_000;
-}
-
-/** The width and height of the box's EPSG:3006 bounds, in metres. */
-export function metresAcross(box: Box): { width: number; height: number } {
-  const [minX, minY, maxX, maxY] = swerefBounds(box);
-  return { width: maxX - minX, height: maxY - minY };
-}
-
-/** A square box of `metres` a side on the Swedish grid, around a point given in WGS84 degrees. */
-export function boxAround({ longitude, latitude }: { longitude: number; latitude: number }, metres: number): Box {
-  const [x = Number.NaN, y = Number.NaN] = sweref.forward([longitude, latitude]);
-  const half = metres / 2;
-  const corners = [
-    [x - half, y - half],
-    [x + half, y - half],
-    [x + half, y + half],
-    [x - half, y + half],
-  ].map((corner) => sweref.inverse(corner));
-  const longitudes = corners.map(([lon]) => lon ?? Number.NaN);
-  const latitudes = corners.map(([, lat]) => lat ?? Number.NaN);
-  // Six decimals, about 10 cm: the precision the workspace keeps an area's box in.
-  const round = (degrees: number) => Number(degrees.toFixed(6));
-  return {
-    west: round(Math.min(...longitudes)),
-    south: round(Math.min(...latitudes)),
-    east: round(Math.max(...longitudes)),
-    north: round(Math.max(...latitudes)),
-  };
-}
-
-/** The size of the box as the model is told it: whole square metres under a hectare, square kilometres from there. */
+/** The size of the box's EPSG:3006 bounds as the model is told it, which is the size the workspace shows for an area. */
 export function sizeInWords(box: Box): string {
-  const squareKm = squareKilometres(box);
+  const [minX, minY, maxX, maxY] = swerefBounds(box);
+  const squareKm = ((maxX - minX) * (maxY - minY)) / 1_000_000;
   return squareKm < 0.01 ? `${String(Math.round(squareKm * 1_000_000))} m²` : `${squareKm.toFixed(2)} km²`;
 }

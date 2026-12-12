@@ -336,6 +336,44 @@ describe("Files the agent makes (e2e)", () => {
     expect(agentResultPageSchema.parse((await ada.get("/api/agent-results").expect(200)).body).items).toEqual([]);
   });
 
+  it("keeps what a script wrote to a file it never closed", async () => {
+    const { where, chat, jobId } = await chatWithBuildings();
+    model.script({
+      call: "run_code",
+      input: {
+        script: "w = csv.writer(open('tall.csv', 'w'))",
+        outputs: [{ file: "tall.csv", title: "Tall", madeFrom: jobId }],
+      },
+    });
+    model.script({ text: "Here it is." });
+    // The session's Python keeps running, so the file is empty on disk until it is flushed.
+    sandbox.next({ leavesOpen: { "tall.csv": "id,height\n1,22\n" } });
+
+    await answered(chat.id, "A CSV of the tall ones.", where);
+
+    const [result] = agentResultPageSchema.parse((await ada.get("/api/agent-results").expect(200)).body).items;
+    expect(result).toMatchObject({ title: "Tall", format: "csv" });
+    const file = await ada.get(`/api/agent-results/${result?.id ?? ""}/file`).expect(200);
+    expect(file.text).toBe("id,height\n1,22\n");
+  });
+
+  it("keeps no file that is empty, and tells the model so", async () => {
+    const { where, chat, jobId } = await chatWithBuildings();
+    model.script({
+      call: "run_code",
+      input: { script: "open('tall.csv', 'w')", outputs: [{ file: "tall.csv", title: "Tall", madeFrom: jobId }] },
+    });
+    model.script({ text: "It went wrong." });
+    sandbox.next({ writes: { "tall.csv": "" } });
+
+    await answered(chat.id, "A CSV of the tall ones.", where);
+
+    const [refused] = resultsIn(3);
+    expect(refused?.isError).toBe(true);
+    expect(refused?.output).toContain("tall.csv is empty");
+    expect(agentResultPageSchema.parse((await ada.get("/api/agent-results").expect(200)).body).items).toEqual([]);
+  });
+
   it("keeps no geojson that is not a GeoJSON object, such as a string the map would take for an address", async () => {
     const { where, chat, jobId } = await chatWithBuildings();
     for (const content of ['"https://example.com/x.geojson"', "[1, 2]", '{"type":"Nonsense"}', "not json"]) {

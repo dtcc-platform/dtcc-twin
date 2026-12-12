@@ -14,17 +14,19 @@ const jobId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a80";
 const otherJobId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a81";
 const geojson = '{"type":"FeatureCollection","features":[]}';
 
-let packagesDir: string;
+// What PACKAGE_STORAGE_DIR names: the package files a session can be given are kept in a folder of it.
+let storageDir: string;
 
 beforeAll(async () => {
-  packagesDir = await mkdtemp(join(tmpdir(), "sandbox-packages-"));
-  await mkdir(join(packagesDir, "pyproj"));
-  await writeFile(join(packagesDir, "pyproj", "pyproj-3.8.0-cp312-cp312-manylinux_2_28_aarch64.whl"), "wheel");
-  await writeFile(join(packagesDir, "pyproj", "certifi-2026.11.20-py3-none-any.whl"), "wheel");
+  storageDir = await mkdtemp(join(tmpdir(), "package-storage-"));
+  const pyproj = join(storageDir, "sandbox-packages", "pyproj");
+  await mkdir(pyproj, { recursive: true });
+  await writeFile(join(pyproj, "pyproj-3.8.0-cp312-cp312-manylinux_2_28_aarch64.whl"), "wheel");
+  await writeFile(join(pyproj, "certifi-2026.11.20-py3-none-any.whl"), "wheel");
 });
 
 afterAll(async () => {
-  await rm(packagesDir, { recursive: true, force: true });
+  await rm(storageDir, { recursive: true, force: true });
 });
 
 type Options = {
@@ -36,7 +38,8 @@ type Options = {
   layerOfOpenArea?: boolean;
   /** The file's size in bytes, when it is to be larger than what is there. */
   bytes?: number;
-  packagesDir?: string;
+  /** Another PACKAGE_STORAGE_DIR, such as one that holds no package files. */
+  storageDir?: string;
   /** Whether the sandbox is switched on; it is unless said. */
   enabled?: boolean;
   /** A second result of the chat, with a file of this many bytes. */
@@ -73,7 +76,9 @@ function setup(options: Options = {}) {
       return Promise.resolve({ id: "made-1", areaId: "area-1", ...values });
     },
   };
-  const config = { get: () => options.packagesDir ?? packagesDir };
+  const config = {
+    get: (name: string) => (name === "PACKAGE_STORAGE_DIR" ? (options.storageDir ?? storageDir) : undefined),
+  };
   const context = {
     userId: "user-1",
     turnId: "turn-1",
@@ -113,7 +118,7 @@ describe("run_code", () => {
     const honest = client.runPython;
     client.runPython = (id, code) =>
       code.includes("os.path.getsize")
-        ? Promise.resolve({ stdout: '{"tall.geojson": 10}', stderr: "", failed: false })
+        ? Promise.resolve({ stdout: '{"sizes": {"tall.geojson": 10}, "unflushed": []}', stderr: "", failed: false })
         : honest(id, code);
     sandbox.next({ writes: { "tall.geojson": Buffer.alloc(50 * 1024 * 1024 + 1) } });
 
@@ -217,6 +222,42 @@ describe("run_code", () => {
     );
   });
 
+  it("keeps no file that is empty, and says so", async () => {
+    const { tool, context, sandbox, kept } = setup();
+    sandbox.next({ writes: { "tall.geojson": "" } });
+
+    await expect(tool.execute({ script: "open('tall.geojson', 'w')", outputs: [tallOutput] }, context)).rejects.toThrow(
+      "tall.geojson is empty: the script wrote nothing into it. Write it again, and close it",
+    );
+    expect(kept).toEqual([]);
+  });
+
+  it("keeps what the script wrote to a file it left open", async () => {
+    const { tool, context, sandbox, kept } = setup();
+    sandbox.next({ leavesOpen: { "tall.geojson": geojson } });
+
+    await tool.execute({ script: "json.dump(tall, open('tall.geojson', 'w'))", outputs: [tallOutput] }, context);
+
+    expect(kept).toEqual(["Tall"]);
+    expect(sandbox.sessions[0]?.files.get("tall.geojson")?.toString()).toBe(geojson);
+  });
+
+  it("keeps none of a call's files when one of them could not be written out", async () => {
+    const { tool, context, sandbox, kept } = setup();
+    const summary = { file: "summary.csv", title: "Summary", madeFrom: jobId };
+    // The disk filled up, say: what tall.geojson has on disk is cut short, and summary.csv is whole.
+    sandbox.next({
+      leavesOpen: { "tall.geojson": geojson },
+      writes: { "summary.csv": "n\n3\n" },
+      flushFails: ["tall.geojson"],
+    });
+
+    await expect(tool.execute({ script: "write()", outputs: [tallOutput, summary] }, context)).rejects.toThrow(
+      "tall.geojson could not be written completely, so no file of this call was kept. Write the files again",
+    );
+    expect(kept).toEqual([]);
+  });
+
   it("says that working on results is not available when the sandbox is switched off", async () => {
     const { tool, context, sandbox } = setup({ enabled: false });
 
@@ -239,7 +280,7 @@ describe("run_code", () => {
   });
 
   it("says a library is not available when its package files are not there", async () => {
-    const { tool, context } = setup({ packagesDir: join(packagesDir, "missing") });
+    const { tool, context } = setup({ storageDir: join(storageDir, "missing") });
 
     await expect(tool.execute({ script: "import pyproj", libraries: ["pyproj"] }, context)).rejects.toThrow(
       /pyproj is not available/,

@@ -1,5 +1,5 @@
 import { ServiceUnavailableException } from "@nestjs/common";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SandboxClient, toRun } from "./sandbox.client.js";
 
 describe("toRun", () => {
@@ -39,14 +39,41 @@ describe("toRun", () => {
 });
 
 describe("SandboxClient", () => {
-  it("is switched off unless SANDBOX_ENABLED says so and a region is set, and is then unreachable", async () => {
-    const off = new SandboxClient({ get: (name: string) => (name === "AWS_REGION" ? "eu-north-1" : false) } as never);
-    const noRegion = new SandboxClient({ get: (name: string) => (name === "AWS_REGION" ? undefined : true) } as never);
-    const on = new SandboxClient({ get: (name: string) => (name === "AWS_REGION" ? "eu-north-1" : true) } as never);
+  it("signs with the key it is given and nothing else, a session token included", async () => {
+    const key = { AWS_REGION: "eu-north-1", AWS_ACCESS_KEY_ID: "AKIAEXAMPLE", AWS_SECRET_ACCESS_KEY: "secret" };
+    const signsAs = (env: Record<string, string>) => {
+      const sandbox = new SandboxClient({ get: (name: string) => env[name] } as never);
+      // The SDK's own client: what it would sign a request with.
+      const { client } = sandbox as unknown as {
+        client: { config: { credentials: () => Promise<{ sessionToken?: string }> } };
+      };
+      return client.config.credentials();
+    };
+    // A profile in the environment is what the SDK's own lookup would prefer to the key.
+    vi.stubEnv("AWS_PROFILE", "someone-elses-login");
+
+    expect(await signsAs(key)).toMatchObject({ accessKeyId: "AKIAEXAMPLE", secretAccessKey: "secret" });
+    expect((await signsAs(key)).sessionToken).toBeUndefined();
+    expect(await signsAs({ ...key, AWS_SESSION_TOKEN: "temporary" })).toMatchObject({
+      accessKeyId: "AKIAEXAMPLE",
+      secretAccessKey: "secret",
+      sessionToken: "temporary",
+    });
+    vi.unstubAllEnvs();
+  });
+
+  it("is on only with a region and both halves of an access key, and is otherwise unreachable", async () => {
+    const all = { AWS_REGION: "eu-north-1", AWS_ACCESS_KEY_ID: "AKIAEXAMPLE", AWS_SECRET_ACCESS_KEY: "secret" };
+    const client = (env: Record<string, string>) => new SandboxClient({ get: (name: string) => env[name] } as never);
+    const { AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY } = all;
+    const off = client({ AWS_REGION });
 
     expect(off.enabled).toBe(false);
-    expect(noRegion.enabled).toBe(false);
-    expect(on.enabled).toBe(true);
+    // Half a key is no key: nothing else that could sign a request is looked for.
+    expect(client({ AWS_REGION, AWS_ACCESS_KEY_ID }).enabled).toBe(false);
+    expect(client({ AWS_REGION, AWS_SECRET_ACCESS_KEY }).enabled).toBe(false);
+    expect(client({ AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY }).enabled).toBe(false);
+    expect(client(all).enabled).toBe(true);
     await expect(off.start()).rejects.toThrow(ServiceUnavailableException);
     await expect(off.start()).rejects.toThrow("The code sandbox is not reachable right now");
     // Stopping never throws.

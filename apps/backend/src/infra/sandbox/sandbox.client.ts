@@ -33,12 +33,19 @@ export class SandboxClient {
 
   constructor(config: ConfigService<Env, true>) {
     const region = config.get("AWS_REGION", { infer: true });
-    if (!config.get("SANDBOX_ENABLED", { infer: true }) || region === undefined) return;
-    // No credentials are passed: the SDK finds them itself, in the environment or as the host's role.
-    this.client = new BedrockAgentCoreClient({ region });
+    const accessKeyId = config.get("AWS_ACCESS_KEY_ID", { infer: true });
+    const secretAccessKey = config.get("AWS_SECRET_ACCESS_KEY", { infer: true });
+    const sessionToken = config.get("AWS_SESSION_TOKEN", { infer: true });
+    if (accessKeyId === undefined || secretAccessKey === undefined || region === undefined) return;
+    // The key is handed to the SDK, which then looks nowhere else: left to itself it would sign as whatever it
+    // finds, and prefers a profile to a key, so a developer's login or a host's role could run the sandbox.
+    this.client = new BedrockAgentCoreClient({
+      region,
+      credentials: { accessKeyId, secretAccessKey, ...(sessionToken !== undefined && { sessionToken }) },
+    });
   }
 
-  /** Whether there is a sandbox to ask: switched on, and with a region. */
+  /** Whether there is a sandbox to ask: a region, and an access key in the environment. */
   get enabled(): boolean {
     return this.client !== undefined;
   }
@@ -134,7 +141,7 @@ export class SandboxClient {
   }
 
   private configured(): BedrockAgentCoreClient {
-    if (!this.client) throw new Error("is switched off, or AWS_REGION is empty");
+    if (!this.client) throw new Error("has no access key, or AWS_REGION is empty");
     return this.client;
   }
 

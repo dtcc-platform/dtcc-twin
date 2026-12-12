@@ -18,8 +18,10 @@ import { ChatResults, type ReadableResult } from "./chat-results.js";
 import { agentResultOffers } from "./result-offers.js";
 import type { Tool, ToolContext, ToolLabel, ToolResult } from "./tool.js";
 
-// The libraries the sandbox lacks and can be given. Each has a directory of package files under SANDBOX_PACKAGES_DIR.
+// The libraries the sandbox lacks and can be given. Each has a directory of package files under `packagesFolder`.
 const libraries = ["pyproj"] as const;
+// Where the backend keeps those package files: a folder of PACKAGE_STORAGE_DIR, so on the volume the packages are on.
+const packagesFolder = "sandbox-packages";
 // A file the script writes for the user: a simple name, and one of the endings an agent result can have.
 const outputFile = new RegExp(`^[a-z][a-z0-9_]{0,39}\\.(${agentResultFormatSchema.options.join("|")})$`);
 // Where a session keeps the package files it is given.
@@ -87,7 +89,7 @@ export class RunCodeTool implements Tool<Input> {
     "matplotlib. It has no internet and nothing else of the user's. Ask for pyproj in `libraries` when the " +
     "script needs it. A file for the user (a geojson, csv, pdf or png the script writes beside itself) is kept " +
     "when it is named in `outputs`, and gets an id that works as a result's does. Only a geojson can go on the " +
-    "map; a csv, pdf or png is for download.";
+    "map; a csv, pdf or png is for download. Close the files you write (use `with`).";
   readonly input = input;
 
   private readonly packagesDir: string;
@@ -99,7 +101,7 @@ export class RunCodeTool implements Tool<Input> {
     private readonly agentResults: AgentResultsService,
     config: ConfigService<Env, true>,
   ) {
-    this.packagesDir = resolve(config.get("SANDBOX_PACKAGES_DIR", { infer: true }));
+    this.packagesDir = join(resolve(config.get("PACKAGE_STORAGE_DIR", { infer: true })), packagesFolder);
   }
 
   label(): ToolLabel {
@@ -196,16 +198,24 @@ export class RunCodeTool implements Tool<Input> {
     context: ToolContext,
   ): Promise<{ file: string; result: AgentResult }[]> {
     if (outputs.length === 0) return [];
-    const sizes = await this.sizesOf(
+    const { sizes, unflushed } = await this.written(
       session,
       outputs.map(({ file }) => file),
       context.signal,
     );
+    // What such a file has on disk is cut short somewhere, and the others may have been written from it.
+    const [cutShort] = unflushed;
+    if (cutShort !== undefined) {
+      throw new BadRequestException(
+        `${cutShort} could not be written completely, so no file of this call was kept. Write the files again`,
+      );
+    }
     // What the session says of its files only saves reading one that is missing or plainly too large: a script
     // can make it say anything, so each file is measured again here as it is read.
     for (const { file } of outputs) {
       const size = sizes[file];
       if (size === undefined) throw new BadRequestException(`The script did not write ${file}`);
+      if (size === 0) throw empty(file);
       if (size > limitOf(file)) throw tooLarge(file);
     }
     const read: { output: Output; format: AgentResultFormat; content: Buffer }[] = [];
@@ -217,6 +227,7 @@ export class RunCodeTool implements Tool<Input> {
           throw error instanceof FileTooLargeError ? tooLarge(file) : error;
         });
       if (!content) throw new BadRequestException(`The script did not write ${file}`);
+      if (content.length === 0) throw empty(file);
       const format = agentResultFormatSchema.parse(file.slice(file.lastIndexOf(".") + 1));
       if (format === "geojson" && !isGeoJson(content)) {
         throw new BadRequestException(
@@ -242,16 +253,20 @@ export class RunCodeTool implements Tool<Input> {
     return kept;
   }
 
-  /** The size in bytes of each of the files that the session has; one it lacks is left out. */
-  private async sizesOf(session: Session, files: string[], signal: AbortSignal): Promise<Record<string, number>> {
-    // The names are checked against a pattern before they get here, so they are safe to write into the script.
-    const run = await this.sandbox.runPython(
-      session.id,
-      `import json, os\nprint(json.dumps({f: os.path.getsize(f) for f in ${JSON.stringify(files)} if os.path.isfile(f)}))`,
-      signal,
-    );
+  /**
+   * Has the session write out what the script left in files it did not close, and gives the size in bytes of each
+   * of the files that the session has (one it lacks is left out) and those of them it could not write out.
+   */
+  private async written(
+    session: Session,
+    files: string[],
+    signal: AbortSignal,
+  ): Promise<{ sizes: Record<string, number>; unflushed: string[] }> {
+    const run = await this.sandbox.runPython(session.id, writtenScript(files), signal);
     if (run.failed) throw new BadRequestException("The files the script wrote could not be read back");
-    return z.record(z.string(), z.number()).parse(JSON.parse(run.stdout));
+    return z
+      .object({ sizes: z.record(z.string(), z.number()), unflushed: z.array(z.string()) })
+      .parse(JSON.parse(run.stdout));
   }
 
   /** The package files the backend holds for a library, as paths. Refuses when it holds none. */
@@ -278,6 +293,34 @@ export class RunCodeTool implements Tool<Input> {
     }
     session.installed.add(library);
   }
+}
+
+/**
+ * The Python that flushes and measures `files`. A session's Python keeps running after a script, so a file the
+ * script wrote to and never closed still holds its last writes in memory, and is short or empty on disk: every
+ * open file is flushed, whatever the script left open. A flush that fails matters only for one of `files`.
+ * The names are checked against a pattern before they get here, so they are safe to write into the script.
+ */
+function writtenScript(files: string[]): string {
+  return [
+    "import gc, io, json, os",
+    `_files = ${JSON.stringify(files)}`,
+    "_paths = {os.path.abspath(f): f for f in _files}",
+    "_unflushed = set()",
+    "for _open in gc.get_objects():",
+    "    try:",
+    "        if not (isinstance(_open, io.IOBase) and not _open.closed and _open.writable()):",
+    "            continue",
+    "    except Exception:",
+    "        continue",
+    "    try:",
+    "        _open.flush()",
+    "    except Exception:",
+    "        _name = getattr(_open, 'name', None)",
+    "        if isinstance(_name, str) and os.path.abspath(_name) in _paths:",
+    "            _unflushed.add(_paths[os.path.abspath(_name)])",
+    "print(json.dumps({'sizes': {f: os.path.getsize(f) for f in _files if os.path.isfile(f)}, 'unflushed': sorted(_unflushed)}))",
+  ].join("\n");
 }
 
 const geoJsonTypes = new Set([
@@ -307,6 +350,10 @@ function isGeoJson(content: Buffer): boolean {
 /** The most bytes of a file that is kept: less for a GeoJSON, which the browser reads whole to draw it. */
 function limitOf(file: string): number {
   return file.endsWith(".geojson") ? maxKeptGeoJsonBytes : maxKeptFileBytes;
+}
+
+function empty(file: string): BadRequestException {
+  return new BadRequestException(`${file} is empty: the script wrote nothing into it. Write it again, and close it`);
 }
 
 function tooLarge(file: string): BadRequestException {

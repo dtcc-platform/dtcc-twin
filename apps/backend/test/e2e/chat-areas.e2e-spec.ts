@@ -11,7 +11,7 @@ import {
 import request, { type Agent } from "supertest";
 import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { metresAcross } from "../../src/common/geo/sweref.js";
+import { metresAcross } from "../../src/common/geo/metres.js";
 import type { Place } from "../../src/infra/geocoding/geocoding.client.js";
 import { gate, scriptedModel } from "../helpers/scripted-model.js";
 import { descriptor, startStubEngine } from "../helpers/stub-engine.js";
@@ -166,8 +166,8 @@ describe("Chat areas (e2e)", () => {
     expect(candidates[0]?.box).toEqual(chalmersBox);
     expect(candidates[0]?.size).toMatch(/^[\d.]+ km²$/);
     const point = metresAcross(candidates[1]?.box ?? box);
-    expect(point.width).toBeGreaterThanOrEqual(250);
-    expect(point.width).toBeLessThan(275);
+    expect(point.width).toBeGreaterThan(249);
+    expect(point.width).toBeLessThan(251);
     // Looking a place up is not creating it.
     expect((await areasOf(ada, where.versionId)).map((area) => area.name)).toEqual(["Centrum"]);
   });

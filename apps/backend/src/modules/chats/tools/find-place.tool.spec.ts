@@ -1,6 +1,6 @@
 import { ServiceUnavailableException } from "@nestjs/common";
 import { describe, expect, it } from "vitest";
-import { metresAcross } from "../../../common/geo/sweref.js";
+import { metresAcross } from "../../../common/geo/metres.js";
 import type { Place } from "../../../infra/geocoding/geocoding.client.js";
 import { FindPlaceTool } from "./find-place.tool.js";
 
@@ -61,12 +61,39 @@ describe("find_place", () => {
 
     const [candidate] = output.candidates;
     const { width, height } = metresAcross(candidate?.box ?? cafe.box);
-    expect(width).toBeGreaterThanOrEqual(250);
-    expect(width).toBeLessThan(275);
-    expect(height).toBeGreaterThanOrEqual(250);
-    expect(height).toBeLessThan(275);
+    expect(width).toBeGreaterThan(249);
+    expect(width).toBeLessThan(251);
+    expect(height).toBeGreaterThan(249);
+    expect(height).toBeLessThan(251);
     expect(candidate?.note).toBe("A point: the box is 250 m around it.");
     expect(((candidate?.box.west ?? 0) + (candidate?.box.east ?? 0)) / 2).toBeCloseTo(cafe.centre.longitude, 4);
+  });
+
+  it("works the same far from Sweden: a point near the equator is a 250 m box, a city there is too large", async () => {
+    const merlion: Place = {
+      name: "Merlion, Marina Bay, Singapore",
+      kind: "tourism",
+      centre: { longitude: 103.8545, latitude: 1.2868 },
+      box: { west: 103.85445, south: 1.28675, east: 103.85455, north: 1.28685 },
+    };
+    const singapore: Place = {
+      name: "Singapore",
+      kind: "city",
+      centre: { longitude: 103.82, latitude: 1.35 },
+      box: { west: 103.6, south: 1.16, east: 104.09, north: 1.47 },
+    };
+    const { tool } = setup([merlion, singapore]);
+
+    const { output } = (await tool.execute({ name: "Merlion" })) as { output: Found };
+
+    const [point, whole] = output.candidates;
+    const { width, height } = metresAcross(point?.box ?? merlion.box);
+    expect(width).toBeGreaterThan(249);
+    expect(width).toBeLessThan(251);
+    expect(height).toBeGreaterThan(249);
+    expect(height).toBeLessThan(251);
+    expect(point?.size).toBe("0.06 km²");
+    expect(whole?.note).toMatch(/^Above the 25 km² limit/);
   });
 
   it("says which candidates are too large to become an area", async () => {
@@ -80,11 +107,49 @@ describe("find_place", () => {
     ]);
   });
 
-  it("says so when no place in Sweden has the name", async () => {
+  it("leaves out a place whose box would cross the date line or lie beyond 85 degrees north or south", async () => {
+    const atTheDateLine: Place = {
+      name: "Taveuni, Fiji",
+      kind: "island",
+      centre: { longitude: 179.9999, latitude: -16.8 },
+      box: { west: 179.99985, south: -16.80005, east: 179.99995, north: -16.79995 },
+    };
+    const atThePole: Place = {
+      name: "Amundsen–Scott South Pole Station",
+      kind: "research_station",
+      centre: { longitude: 0, latitude: -89.99 },
+      box: { west: -0.0001, south: -89.9901, east: 0.0001, north: -89.9899 },
+    };
+    const farNorth: Place = {
+      name: "Polar ice",
+      kind: "natural",
+      centre: { longitude: 10, latitude: 86 },
+      box: { west: 9, south: 85.5, east: 11, north: 86.5 },
+    };
+    const { tool } = setup([atTheDateLine, atThePole, farNorth, haga]);
+
+    const { output } = (await tool.execute({ name: "Somewhere" })) as { output: Found };
+
+    expect(output.candidates.map((candidate) => candidate.name)).toEqual([haga.name]);
+  });
+
+  it("says no place was found when none of them can be an area", async () => {
+    const atThePole: Place = {
+      name: "North Pole",
+      kind: "place",
+      centre: { longitude: 0, latitude: 89.999 },
+      box: { west: -1, south: 89.99, east: 1, north: 90 },
+    };
+    const { tool } = setup([atThePole]);
+
+    expect(await tool.execute({ name: "North Pole" })).toEqual({ output: 'No place was found for "North Pole".' });
+  });
+
+  it("says so when no place has the name", async () => {
     const { tool } = setup([]);
 
     expect(await tool.execute({ name: "Atlantis" })).toEqual({
-      output: 'No place in Sweden was found for "Atlantis".',
+      output: 'No place was found for "Atlantis".',
     });
   });
 

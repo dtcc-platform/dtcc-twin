@@ -6,8 +6,6 @@ import type { Env } from "../../config/env.schema.js";
 
 const timeoutMs = 5000;
 const maxPlaces = 5;
-// The agent covers Sweden only.
-const countryCodes = "se";
 // Names the application, as the service's usage policy asks; nothing about who is asking.
 const userAgent = "dtcc-twin";
 
@@ -16,8 +14,6 @@ export type Place = { name: string; kind: string; centre: { longitude: number; l
 
 // A list of five places is a few kilobytes; more than this is not one.
 const maxBodyBytes = 256 * 1024;
-// Around Sweden, with room to spare: a place the service sends from outside it is not one to offer.
-const sweden = { west: 10, south: 55, east: 25, north: 70 };
 
 // A number, or a number written out as Nominatim sends its coordinates. Nothing else: null and "" are not zero.
 const degrees = z.union([z.number(), z.string().regex(/^-?\d+(\.\d+)?$/)]).pipe(z.coerce.number());
@@ -33,15 +29,11 @@ const placeSchema = z
     type: z.string().optional(),
     category: z.string().optional(),
   })
-  .refine(({ boundingbox: [south, north, west, east] }) => {
-    return (
-      south < north &&
-      west < east &&
-      west >= sweden.west &&
-      east <= sweden.east &&
-      south >= sweden.south &&
-      north <= sweden.north
-    );
+  .refine(({ lat, lon, boundingbox: [south, north, west, east] }) => {
+    // The box in order, and it and the centre on Earth; where on Earth does not matter.
+    const onEarth = (longitude: number, latitude: number) =>
+      longitude >= -180 && longitude <= 180 && latitude >= -90 && latitude <= 90;
+    return south < north && west < east && onEarth(west, south) && onEarth(east, north) && onEarth(lon, lat);
   });
 
 /**
@@ -57,13 +49,12 @@ export class GeocodingClient {
     this.baseUrl = config.get("GEOCODING_URL", { infer: true }).replace(/\/+$/, "");
   }
 
-  /** The places in Sweden the name can mean, the likeliest first; none when nothing matches. */
+  /** The places the name can mean, anywhere, the likeliest first; none when nothing matches. */
   async search(name: string): Promise<Place[]> {
     const url = new URL(`${this.baseUrl}/search`);
     url.search = new URLSearchParams({
       q: name,
       format: "jsonv2",
-      countrycodes: countryCodes,
       limit: String(maxPlaces),
     }).toString();
 

@@ -89,15 +89,36 @@ describe("create_area", () => {
     expect(created).toEqual([]);
   });
 
-  it("refuses a box whose size cannot be worked out, from a box or from a saved area", async () => {
-    // Far outside the Swedish grid: its bounds there are not numbers, so it must not pass as under the limit.
-    const offGrid = { west: 104, south: -1, east: 106, north: 1 };
-    const { tool, context, created } = setup({ saved: [{ id: "saved-4", name: "Far away", area: offGrid }] });
+  it("refuses a box the workspace shows as above 25 km², though it is smaller on the ground", async () => {
+    // Near Gothenburg: 25.04 km² as the workspace measures an area, by its EPSG:3006 bounds; under 23 km² on the ground.
+    const atTheLimit = { west: 11.9297735, south: 57.6785, east: 12.0102265, north: 57.7215 };
+    const { tool, context, created } = setup();
 
-    await expect(tool.execute({ box: offGrid }, context)).rejects.toThrow("This is not a box an area can have");
-    await expect(tool.execute({ savedArea: "Far away" }, context)).rejects.toThrow(
-      "This is not a box an area can have",
+    await expect(tool.execute({ box: atTheLimit }, context)).rejects.toThrow(
+      "This area would be 25.04 km², above the 25 km² limit for an area",
     );
+    expect(created).toEqual([]);
+  });
+
+  it("measures a box far from Sweden as it lies on the ground: a large one is refused, a small one created", async () => {
+    // Two degrees a side on the equator, about 49,000 km²; and about 300 m a side in Singapore.
+    const farAndLarge = { west: 104, south: -1, east: 106, north: 1 };
+    const farAndSmall = { west: 103.853, south: 1.2855, east: 103.8557, north: 1.2882 };
+    const { tool, context, created } = setup({ saved: [{ id: "saved-4", name: "Far away", area: farAndLarge }] });
+
+    await expect(tool.execute({ box: farAndLarge }, context)).rejects.toThrow(/above the 25 km² limit/);
+    await expect(tool.execute({ savedArea: "Far away" }, context)).rejects.toThrow(/above the 25 km² limit/);
+    const result = await tool.execute({ name: "Marina Bay", box: farAndSmall }, context);
+
+    expect(created).toEqual([{ versionId, body: { name: "Marina Bay", box: farAndSmall } }]);
+    expect(result.output).toMatch(/^Created the area "Marina Bay", 0\.09 km²\./);
+  });
+
+  it("refuses a saved area whose coordinates are not on Earth", async () => {
+    const offEarth = { west: 11.9, south: 95, east: 12, north: 96 };
+    const { tool, context, created } = setup({ saved: [{ id: "saved-8", name: "Nowhere", area: offEarth }] });
+
+    await expect(tool.execute({ savedArea: "Nowhere" }, context)).rejects.toThrow("This is not a box an area can have");
     expect(created).toEqual([]);
   });
 

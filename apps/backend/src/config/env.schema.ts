@@ -45,11 +45,11 @@ export const envSchema = z.object({
   MODEL_THINKING_LEVEL: z.preprocess(emptyAsUnset, z.string().default("low")),
   AWS_REGION: z.preprocess(emptyAsUnset, z.string().optional()),
   AWS_BEARER_TOKEN_BEDROCK: z.preprocess(emptyAsUnset, z.string().optional()),
-  // The agent's code sandbox (Bedrock AgentCore) in AWS_REGION. Off unless true: on, it signs as the AWS SDK finds
-  // credentials itself, which could otherwise be a developer's login or a host's role nobody meant for it.
-  SANDBOX_ENABLED: z.preprocess(emptyAsUnset, z.stringbool({ truthy: ["true"], falsy: ["false"] }).default(false)),
-  // Where the Python packages the sandbox can be given are kept, one directory per library.
-  SANDBOX_PACKAGES_DIR: z.string().min(1).default(".data/sandbox-packages"),
+  // The access key of the agent's code sandbox (Bedrock AgentCore) in AWS_REGION, which is on only when both halves
+  // are set and signs with nothing else; the session token is for a temporary key.
+  AWS_ACCESS_KEY_ID: z.preprocess(emptyAsUnset, z.string().optional()),
+  AWS_SECRET_ACCESS_KEY: z.preprocess(emptyAsUnset, z.string().optional()),
+  AWS_SESSION_TOKEN: z.preprocess(emptyAsUnset, z.string().optional()),
   // A Nominatim server, for the agent's place names. Empty means the public one.
   GEOCODING_URL: z.preprocess(
     emptyAsUnset,

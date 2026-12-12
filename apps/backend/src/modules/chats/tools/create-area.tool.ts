@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { areaBoxSchema, type AreaBox } from "@repo/contracts";
 import { z } from "zod";
-import { sizeInWords, squareKilometres } from "../../../common/geo/sweref.js";
+import { areaSize, areaSquareKilometres } from "../../../common/geo/metres.js";
 import { AreasService } from "../../projects/areas/areas.service.js";
 import { SavedAreasService } from "../../saved-areas/saved-areas.service.js";
 import { maxAreaSquareKilometres } from "../chats.constants.js";
@@ -54,14 +54,14 @@ export class CreateAreaTool implements Tool<Input> {
       throw new BadRequestException("No project is open, so there is nowhere to create an area");
     }
     const from = box ? { name, box } : await this.fromSaved(context.userId, savedArea ?? "", name);
-    const size = squareKilometres(from.box);
-    // Checked before the limit: a box off the Swedish grid has no size there, and no size is not a small one.
+    const size = areaSquareKilometres(from.box);
+    // Checked before the limit: a saved area is not checked as a box until here, and no size is not a small one.
     if (!areaBoxSchema.safeParse(from.box).success || !Number.isFinite(size) || size <= 0) {
       throw new BadRequestException("This is not a box an area can have");
     }
     if (size > maxAreaSquareKilometres) {
       throw new BadRequestException(
-        `This area would be ${sizeInWords(from.box)}, above the ${String(maxAreaSquareKilometres)} km² limit for an area`,
+        `This area would be ${areaSize(from.box)}, above the ${String(maxAreaSquareKilometres)} km² limit for an area`,
       );
     }
     // A turn stopped during what came before changes nothing.
@@ -73,7 +73,7 @@ export class CreateAreaTool implements Tool<Input> {
     });
     return {
       output:
-        `Created the area "${area.name}", ${sizeInWords(area.box)}. The workspace opens it for the user when ` +
+        `Created the area "${area.name}", ${areaSize(area.box)}. The workspace opens it for the user when ` +
         "they are watching this answer, so their next question is about it.",
       createdAreaId: area.id,
     };
@@ -93,7 +93,7 @@ export class CreateAreaTool implements Tool<Input> {
       throw new BadRequestException(`You have no saved area named "${wanted}". Your saved areas: ${names}`);
     }
     if (named.length > 1) {
-      const candidates = named.map((candidate) => `"${candidate.name}" (${sizeInWords(candidate.area)})`).join(", ");
+      const candidates = named.map((candidate) => `"${candidate.name}" (${areaSize(candidate.area)})`).join(", ");
       throw new BadRequestException(
         `You have ${String(named.length)} saved areas named "${wanted}": ${candidates}. ` +
           "Ask the user to rename one, or for its coordinates",

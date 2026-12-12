@@ -33,7 +33,7 @@ describe("GeocodingClient", () => {
     vi.unstubAllGlobals();
   });
 
-  it("asks for the name in Sweden only, a handful of results, as a named client with no personal data", async () => {
+  it("asks for the name anywhere, a handful of results, as a named client with no personal data", async () => {
     const fetched = answer([chalmers]);
 
     await new GeocodingClient(config).search("Chalmers, Göteborg");
@@ -44,7 +44,6 @@ describe("GeocodingClient", () => {
     expect(Object.fromEntries(asked.searchParams)).toEqual({
       q: "Chalmers, Göteborg",
       format: "jsonv2",
-      countrycodes: "se",
       limit: "5",
     });
     const headers = new Headers(init?.headers);
@@ -73,26 +72,46 @@ describe("GeocodingClient", () => {
     expect(places.map((place) => place.name)).toEqual(["Place 0", "Place 1", "Place 2", "Place 3", "Place 4"]);
   });
 
-  it("drops a place whose coordinates are not numbers, are out of order, or lie outside Sweden", async () => {
+  it("drops a place whose coordinates are not numbers, are out of order, or are not on Earth", async () => {
     answer([
       { ...chalmers, display_name: "No latitude", lat: null },
       { ...chalmers, display_name: "Empty longitude", lon: "" },
       { ...chalmers, display_name: "False in the box", boundingbox: ["57.6860", false, "11.9700", "11.9820"] },
       { ...chalmers, display_name: "Reversed", boundingbox: ["57.6930", "57.6860", "11.9700", "11.9820"] },
-      // A small box in London, sent back as if it were in Sweden.
-      {
-        ...chalmers,
-        display_name: "London",
-        lat: "51.5",
-        lon: "-0.12",
-        boundingbox: ["51.49", "51.51", "-0.13", "-0.11"],
-      },
+      { ...chalmers, display_name: "Past the pole", boundingbox: ["94", "96", "11.9700", "11.9820"] },
+      // A box that is one, around a centre that is nowhere.
+      { ...chalmers, display_name: "Centre past the pole", lat: "95" },
+      { ...chalmers, display_name: "Centre past the date line", lon: "181" },
+      { ...chalmers, display_name: "Past the date line", boundingbox: ["57.6860", "57.6930", "179", "181"] },
       chalmers,
     ]);
 
     const places = await new GeocodingClient(config).search("Chalmers");
 
     expect(places.map((place) => place.name)).toEqual([chalmers.display_name]);
+  });
+
+  it("gives a place far from Sweden as any other", async () => {
+    const merlion = {
+      ...chalmers,
+      display_name: "Merlion, Marina Bay, Singapore",
+      lat: "1.2868",
+      lon: "103.8545",
+      boundingbox: ["1.2867", "1.2869", "103.8544", "103.8546"],
+    };
+    const plaza = {
+      ...chalmers,
+      display_name: "Plaza de Armas, Santiago, Chile",
+      lat: "-33.4372",
+      lon: "-70.6506",
+      boundingbox: ["-33.4380", "-33.4365", "-70.6515", "-70.6497"],
+    };
+    answer([merlion, plaza]);
+
+    const places = await new GeocodingClient(config).search("Merlion");
+
+    expect(places.map((place) => place.name)).toEqual([merlion.display_name, plaza.display_name]);
+    expect(places[1]?.box).toEqual({ west: -70.6515, south: -33.438, east: -70.6497, north: -33.4365 });
   });
 
   it("says the lookup is not reachable when the answer is larger than any list of places", async () => {
