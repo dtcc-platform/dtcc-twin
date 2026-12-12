@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { authQueries } from "@/api/auth";
 import { Skeleton } from "@/components/ui/skeleton";
+import { projectButton } from "@/features/workspace/top-bar/project-button";
 import { recentProjects, useOpenProject } from "@/features/workspace/use-open-project";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { NewProjectDialog } from "./new-project-dialog/new-project-dialog";
@@ -45,7 +46,7 @@ export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> 
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={`Project: ${open.status === "open" ? open.project.name : "none"}`}
-            className="flex min-w-0 flex-1 items-center justify-between gap-1 rounded-md py-1.5 pr-1 pl-1.5 font-semibold text-primary outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+            className={projectButton}
           >
             <span className="truncate">
               {open.status === "open" ? open.project.name : <span className="text-muted-foreground">No project</span>}
