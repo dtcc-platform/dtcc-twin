@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { AgentResultsModule } from "../agent-results/agent-results.module.js";
 import { JobsModule } from "../jobs/jobs.module.js";
 import { AreasController } from "./areas/areas.controller.js";
 import { AreasRepository } from "./areas/areas.repository.js";
@@ -14,7 +15,7 @@ import { VersionsRepository } from "./versions/versions.repository.js";
 import { VersionsService } from "./versions/versions.service.js";
 
 @Module({
-  imports: [JobsModule],
+  imports: [JobsModule, AgentResultsModule],
   controllers: [ProjectsController, VersionsController, AreasController, LayersController],
   providers: [
     ProjectsService,

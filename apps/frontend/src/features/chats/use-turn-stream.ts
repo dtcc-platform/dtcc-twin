@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { agentResultQueries } from "@/api/agent-results";
 import { areaQueries } from "@/api/areas";
 import { chatQueries, chatStreams } from "@/api/chats";
 import { ApiError } from "@/api/client/api-error";
@@ -66,6 +67,8 @@ export function useTurnStream(chatId: string, turnId: string | null): TurnStream
               // A tool can have added an area or a layer, or shown or hidden one: the workspace reads them again.
               const areasRead = client.invalidateQueries({ queryKey: areaQueries.all });
               void client.invalidateQueries({ queryKey: layerQueries.all });
+              // A tool can also have made a file, which Downloads lists.
+              void client.invalidateQueries({ queryKey: agentResultQueries.all });
               // An area the tool created is opened, once the areas are read again: the address keeps to an area
               // the version is known to have. The backend says so only as it happens, never in a replay, so a
               // reconnect does not pull the workspace back from what the user has opened since.

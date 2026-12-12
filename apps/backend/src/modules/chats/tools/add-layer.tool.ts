@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { z } from "zod";
+import type { AgentResult, Area } from "@repo/contracts";
+import { AgentResultsService } from "../../agent-results/agent-results.service.js";
 import { DatasetsService } from "../../datasets/datasets.service.js";
 import { JobsService } from "../../jobs/jobs.service.js";
 import { AreasService } from "../../projects/areas/areas.service.js";
@@ -18,7 +20,8 @@ export class AddLayerTool implements Tool<Input> {
   readonly name = "add_layer";
   readonly description =
     "Adds a result as a layer of the area it was run on, which shows it on the map. Use it when the user asked " +
-    "to see the result. A result that is a layer already is not added again.";
+    "to see the result. A result that is a layer already is not added again. A file you made goes on the map " +
+    "only when it is a geojson.";
   readonly input = input;
 
   constructor(
@@ -26,6 +29,7 @@ export class AddLayerTool implements Tool<Input> {
     private readonly layers: LayersService,
     private readonly areas: AreasService,
     private readonly datasets: DatasetsService,
+    private readonly agentResults: AgentResultsService,
   ) {}
 
   label(): ToolLabel {
@@ -33,6 +37,8 @@ export class AddLayerTool implements Tool<Input> {
   }
 
   async execute({ result }: Input, context: ToolContext): Promise<ToolResult> {
+    const made = await this.agentResults.find(context.userId, result);
+    if (made) return this.addAgentResult(made, context);
     const job = await this.jobs.get(context.userId, result);
     if (job.state !== "completed") throw new BadRequestException("This run has not completed, so it has no result");
     if (!drawsOnMap(job.artifactFormat)) throw new BadRequestException("This result has no file the map can draw");
@@ -40,30 +46,61 @@ export class AddLayerTool implements Tool<Input> {
     if (areaId === undefined) {
       throw new BadRequestException("This is not a result of this chat, so the area it was run on is not known");
     }
+    const area = await this.shownArea(areaId, context);
+    const existing = await this.layers.findByJob(context.userId, area.id, job.id);
+    if (existing) return this.showAgain(existing, area, job.id, context);
+    const name = await this.titleOf(job.dataset);
+    // An ordinary layer, as the Datasets form adds one.
+    await this.layers.create(context.userId, area.id, { jobId: job.id, name });
+    return { output: `Added as the layer "${name}" of "${area.name}".`, drawn: job.id };
+  }
+
+  /** A file the agent made, as a layer of the area its source was run on. */
+  private async addAgentResult(made: AgentResult, context: ToolContext): Promise<ToolResult> {
+    if (made.format !== "geojson") {
+      throw new BadRequestException(
+        `A ${made.format} file cannot go on the map. Only a geojson can; offer the download`,
+      );
+    }
+    const ownResult = made.chatId === context.chatId;
+    if (
+      !ownResult &&
+      !(context.areaId && (await this.layers.findByAgentResult(context.userId, context.areaId, made.id)))
+    ) {
+      throw new BadRequestException("This is not a result of this chat");
+    }
+    if (made.areaId === null) {
+      throw new BadRequestException("The area this file was made for is gone, so it cannot go on a map");
+    }
+    const area = await this.shownArea(made.areaId, context);
+    const existing = await this.layers.findByAgentResult(context.userId, area.id, made.id);
+    if (existing) return this.showAgain(existing, area, made.id, context);
+    await this.layers.create(context.userId, area.id, { agentResultId: made.id, name: made.title });
+    return { output: `Added as the layer "${made.title}" of "${area.name}".`, drawn: made.id };
+  }
+
+  /** The open version's area of that id, shown: a layer of a hidden area is not drawn. */
+  private async shownArea(areaId: string, context: ToolContext): Promise<Area> {
     const area = (await context.areas()).find((candidate) => candidate.id === areaId);
     if (!area) {
       throw new BadRequestException(
         "The area this result was run on is not in the open version any more, so it cannot go on its map",
       );
     }
-
-    // A layer of a hidden area is not drawn.
     if (!area.visible) await this.areas.update(context.userId, area.id, { visible: true });
-    const existing = await this.layers.findByJob(context.userId, area.id, job.id);
-    if (existing?.visible) {
-      return { output: `It is already the layer "${existing.name}" of "${area.name}".`, drawn: job.id };
-    }
-    if (existing) {
-      await this.layers.update(context.userId, existing.id, { visible: true });
-      return {
-        output: `It was the hidden layer "${existing.name}" of "${area.name}", which is shown again.`,
-        drawn: job.id,
-      };
-    }
-    const name = await this.titleOf(job.dataset);
-    // An ordinary layer, as the Datasets form adds one.
-    await this.layers.create(context.userId, area.id, { jobId: job.id, name });
-    return { output: `Added as the layer "${name}" of "${area.name}".`, drawn: job.id };
+    return area;
+  }
+
+  /** A result that is a layer already is shown again if it was hidden, and never added twice. */
+  private async showAgain(
+    existing: { id: string; name: string; visible: boolean },
+    area: Area,
+    drawn: string,
+    context: ToolContext,
+  ): Promise<ToolResult> {
+    if (existing.visible) return { output: `It is already the layer "${existing.name}" of "${area.name}".`, drawn };
+    await this.layers.update(context.userId, existing.id, { visible: true });
+    return { output: `It was the hidden layer "${existing.name}" of "${area.name}", which is shown again.`, drawn };
   }
 
   /**

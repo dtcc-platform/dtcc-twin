@@ -9,8 +9,10 @@ export function answerOffers(toolCalls: StoredToolCall[]): Offer[] {
   const drawn = new Set(toolCalls.flatMap((call) => (call.drawn === undefined ? [] : [call.drawn])));
   const offers = new Map<string, Offer>();
   for (const offer of toolCalls.flatMap((call) => call.offers ?? [])) {
-    if (offer.kind === "show-on-map" && drawn.has(offer.jobId)) continue;
-    const key = `${offer.kind}:${offer.jobId}:${offer.kind === "show-on-map" ? offer.areaId : ""}`;
+    const result = "jobId" in offer ? offer.jobId : offer.agentResultId;
+    const area = "areaId" in offer ? offer.areaId : "";
+    if (area !== "" && drawn.has(result)) continue;
+    const key = `${offer.kind}:${result}:${area}`;
     if (!offers.has(key)) offers.set(key, offer);
   }
   return [...offers.values()];

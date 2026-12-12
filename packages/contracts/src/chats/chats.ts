@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentResultFormatSchema } from "../agent-results/agent-results.js";
 import { offsetPage, offsetPaginationQuerySchema } from "../common/pagination.js";
 
 export const chatSchema = z.object({
@@ -63,6 +64,20 @@ export const offerSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("download-package"), jobId: z.uuid(), title: z.string() }),
   // The file the job added to its package in `format`.
   z.object({ kind: z.literal("download-artifact"), jobId: z.uuid(), format: z.string(), title: z.string() }),
+  // Adds the agent result as a layer of the area its source was run on, under `layerName`.
+  z.object({
+    kind: z.literal("show-agent-result-on-map"),
+    agentResultId: z.uuid(),
+    areaId: z.uuid(),
+    layerName: z.string(),
+    title: z.string(),
+  }),
+  z.object({
+    kind: z.literal("download-agent-result"),
+    agentResultId: z.uuid(),
+    format: agentResultFormatSchema,
+    title: z.string(),
+  }),
 ]);
 export type Offer = z.infer<typeof offerSchema>;
 

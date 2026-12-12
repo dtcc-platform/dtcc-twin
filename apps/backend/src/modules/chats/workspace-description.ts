@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
-import type { Area, Dataset, Job, QuestionContext } from "@repo/contracts";
+import type { AgentResult, Area, Dataset, Job, Layer, QuestionContext } from "@repo/contracts";
 import { sizeInWords, swerefBounds } from "../../common/geo/sweref.js";
+import { AgentResultsService } from "../agent-results/agent-results.service.js";
 import { DatasetsService } from "../datasets/datasets.service.js";
 import { JobsService } from "../jobs/jobs.service.js";
 import { LayersService } from "../projects/layers/layers.service.js";
@@ -22,6 +23,7 @@ export class WorkspaceDescriptions {
     private readonly contexts: ToolContexts,
     private readonly layers: LayersService,
     private readonly jobs: JobsService,
+    private readonly agentResults: AgentResultsService,
   ) {}
 
   /** One line per Dataset, read from the Engine for each question: the backend keeps no copy of the catalogue. */
@@ -36,7 +38,7 @@ export class WorkspaceDescriptions {
   }
 
   /** What travels with a question: where it was asked, what is on the open area, and what the chat already has. */
-  async describe(userId: string, where: QuestionContext, results: ChatResult[]): Promise<string> {
+  async describe(userId: string, chatId: string, where: QuestionContext, results: ChatResult[]): Promise<string> {
     const lines = [`Now: ${stockholmTime(new Date())}, Europe/Stockholm.`];
     if (where.projectId === null) return [...lines, "No project is open."].join("\n");
     lines.push(`Project "${where.projectName ?? ""}", version "${where.versionName ?? ""}".`);
@@ -51,25 +53,42 @@ export class WorkspaceDescriptions {
       const layerLines = await this.layerLines(userId, open.id);
       if (layerLines.length > 0) lines.push("", "Layers of the open area:", ...layerLines);
     }
-    if (results.length > 0) {
-      const resultLines = await Promise.all(
-        results.map(async ({ id, about }) => `- ${id}: ${about}, ${when(await this.jobs.get(userId, id))}.`),
-      );
-      lines.push("", "Results in this chat:", ...resultLines);
-    }
+    const resultLines = await this.resultLines(userId, chatId, results);
+    if (resultLines.length > 0) lines.push("", "Results in this chat:", ...resultLines);
     return lines.join("\n");
+  }
+
+  /** What the chat ran and what the agent made in it, in the order they came to be: an edit works on the last. */
+  private async resultLines(userId: string, chatId: string, results: ChatResult[]): Promise<string[]> {
+    const ran = await Promise.all(
+      results.map(async ({ id, about }) => {
+        const job = await this.jobs.get(userId, id);
+        return { at: job.completedAt ?? job.createdAt, line: `- ${id}: ${about}, ${when(job)}.` };
+      }),
+    );
+    const made = (await this.agentResults.listOfChat(userId, chatId)).map((result) => ({
+      at: result.createdAt,
+      line: `- ${result.id}: ${describeAgentResult(result)}.`,
+    }));
+    // ISO times sort as text; a sort is stable, so results of one moment keep their order.
+    return [...ran, ...made].sort((a, b) => a.at.localeCompare(b.at)).map(({ line }) => line);
   }
 
   private async layerLines(userId: string, areaId: string): Promise<string[]> {
     const { items } = await this.layers.list(userId, areaId, { limit: maxLayersPerArea, offset: 0 });
-    return Promise.all(
-      items.map(async (layer) => {
-        const job = await this.jobs.get(userId, layer.jobId);
-        const shown = layer.visible ? "shown" : "hidden";
-        const file = job.artifactFormat === null ? "no file" : `a ${job.artifactFormat} file`;
-        return `- "${layer.name}": Dataset ${job.dataset}, ${parametersOf(job)}, ${when(job)}, ${file}, ${shown}. [result ${job.id}]`;
-      }),
-    );
+    return Promise.all(items.map((layer) => this.layerLine(userId, layer)));
+  }
+
+  private async layerLine(userId: string, layer: Layer): Promise<string> {
+    const shown = layer.visible ? "shown" : "hidden";
+    if (layer.jobId === null) {
+      const made = layer.agentResultId === null ? undefined : await this.agentResults.find(userId, layer.agentResultId);
+      const what = made ? describeAgentResult(made) : "a file made by you";
+      return `- "${layer.name}": ${what}, ${shown}. [result ${layer.agentResultId ?? ""}]`;
+    }
+    const job = await this.jobs.get(userId, layer.jobId);
+    const file = job.artifactFormat === null ? "no file" : `a ${job.artifactFormat} file`;
+    return `- "${layer.name}": Dataset ${job.dataset}, ${parametersOf(job)}, ${when(job)}, ${file}, ${shown}. [result ${job.id}]`;
   }
 }
 
@@ -86,6 +105,10 @@ function describeOpenArea(area: Area): string {
 
 function describeArea(area: Area): string {
   return `"${area.name}" (${sizeInWords(area.box)}, ${area.visible ? "shown" : "hidden"})`;
+}
+
+function describeAgentResult({ title, format, madeFromId, createdAt }: AgentResult): string {
+  return `"${title}", a ${format} file made by you from ${madeFromId}, produced ${stockholmTime(createdAt)}`;
 }
 
 // `bounds` is the area's own box, which the description already gives.

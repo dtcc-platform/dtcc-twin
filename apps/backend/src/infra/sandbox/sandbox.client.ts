@@ -66,6 +66,26 @@ export class SandboxClient {
     if (result.isError) throw this.fail(new Error(`could not write ${path}: ${textOf(result)}`));
   }
 
+  /**
+   * A file of the session, or null when the session has no file of that path. Throws a `FileTooLargeError` for one
+   * above `maxBytes`: the session is not trusted to say how large its files are, so the size is checked here.
+   */
+  async readFile(sessionId: string, path: string, maxBytes: number, signal?: AbortSignal): Promise<Buffer | null> {
+    const result = await this.invoke(sessionId, "readFiles", { paths: [path] }, signal);
+    if (result.isError) return null;
+    for (const block of result.content ?? []) {
+      const bytes = block.resource?.blob ?? block.data;
+      const text = block.resource?.text;
+      if (bytes === undefined && text === undefined) continue;
+      // Measured before anything is copied; a text's bytes are never fewer than its characters.
+      if ((bytes?.length ?? text?.length ?? 0) > maxBytes) throw new FileTooLargeError(path);
+      const content = bytes === undefined ? Buffer.from(text ?? "", "utf8") : Buffer.from(bytes);
+      if (content.length > maxBytes) throw new FileTooLargeError(path);
+      return content;
+    }
+    return null;
+  }
+
   /** Runs Python in the session, in the directory its files are written to. */
   async runPython(sessionId: string, code: string, signal?: AbortSignal): Promise<SandboxRun> {
     return toRun(await this.invoke(sessionId, "executeCode", { language: "python", code }, signal));
@@ -122,6 +142,13 @@ export class SandboxClient {
     if (error instanceof ServiceUnavailableException) return error;
     this.logger.warn(`The code sandbox ${error instanceof Error ? error.message : String(error)}`);
     return new ServiceUnavailableException("The code sandbox is not reachable right now");
+  }
+}
+
+/** A file of a session that is larger than the caller takes. */
+export class FileTooLargeError extends Error {
+  constructor(path: string) {
+    super(`${path} is too large to read back`);
   }
 }
 

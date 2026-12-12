@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
-import { boolean, doublePrecision, index, snakeCase, uuid, varchar } from "drizzle-orm/pg-core";
+import { boolean, check, doublePrecision, index, snakeCase, uuid, varchar } from "drizzle-orm/pg-core";
 import { timestamps } from "../../../infra/database/columns.js";
+import { agentResults } from "../../agent-results/agent-results.table.js";
 import { jobs } from "../../jobs/jobs.table.js";
 import { areas } from "../areas/areas.table.js";
 
@@ -13,14 +14,19 @@ export const layers = snakeCase.table(
     areaId: uuid()
       .notNull()
       .references(() => areas.id, { onDelete: "cascade" }),
-    jobId: uuid()
-      .notNull()
-      .references(() => jobs.id, { onDelete: "cascade" }),
+    // What the layer shows: a job's result or an agent result, never both and never neither.
+    jobId: uuid().references(() => jobs.id, { onDelete: "cascade" }),
+    agentResultId: uuid().references(() => agentResults.id, { onDelete: "cascade" }),
     name: varchar({ length: 100 }).notNull(),
     visible: boolean().notNull().default(true),
     opacity: doublePrecision().notNull().default(1),
     color: varchar({ length: 7 }).notNull(),
     ...timestamps,
   },
-  (table) => [index("layers_area_id_index").on(table.areaId), index("layers_job_id_index").on(table.jobId)],
+  (table) => [
+    index("layers_area_id_index").on(table.areaId),
+    index("layers_job_id_index").on(table.jobId),
+    index("layers_agent_result_id_index").on(table.agentResultId),
+    check("layers_one_result_check", sql`num_nonnulls(${table.jobId}, ${table.agentResultId}) = 1`),
+  ],
 );

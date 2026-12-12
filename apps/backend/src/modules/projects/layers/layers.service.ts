@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import type { CreateLayerBody, Layer, LayerPage, OffsetPaginationQuery, UpdateLayerBody } from "@repo/contracts";
+import { AgentResultsService } from "../../agent-results/agent-results.service.js";
 import { JobsService } from "../../jobs/jobs.service.js";
 import { LayersRepository } from "./layers.repository.js";
 
@@ -8,6 +9,7 @@ export class LayersService {
   constructor(
     private readonly repository: LayersRepository,
     private readonly jobs: JobsService,
+    private readonly agentResults: AgentResultsService,
   ) {}
 
   async list(userId: string, areaId: string, { limit, offset }: OffsetPaginationQuery): Promise<LayerPage> {
@@ -21,9 +23,17 @@ export class LayersService {
     return this.repository.findByJob(userId, areaId, jobId);
   }
 
+  /** The area's layer that shows the agent result, if it has one. */
+  findByAgentResult(userId: string, areaId: string, agentResultId: string): Promise<Layer | undefined> {
+    return this.repository.findByAgentResult(userId, areaId, agentResultId);
+  }
+
   async create(userId: string, areaId: string, body: CreateLayerBody): Promise<Layer> {
-    if (!(await this.jobs.exists(userId, body.jobId))) {
+    if (body.jobId !== undefined && !(await this.jobs.exists(userId, body.jobId))) {
       throw new NotFoundException(`Job ${body.jobId} not found`);
+    }
+    if (body.agentResultId !== undefined && !(await this.agentResults.exists(userId, body.agentResultId))) {
+      throw new NotFoundException(`Agent result ${body.agentResultId} not found`);
     }
     const layer = await this.repository.insert(userId, areaId, body);
     if (!layer) throw new NotFoundException(`Area ${areaId} not found`);

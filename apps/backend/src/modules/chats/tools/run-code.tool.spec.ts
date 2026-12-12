@@ -6,6 +6,7 @@ import { NotFoundException, ServiceUnavailableException } from "@nestjs/common";
 import type { Job } from "@repo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fakeSandbox } from "../../../../test/helpers/fake-sandbox.js";
+import { ChatResults } from "./chat-results.js";
 import { RunCodeTool } from "./run-code.tool.js";
 import type { ToolContext } from "./tool.js";
 
@@ -40,6 +41,7 @@ type Options = {
   enabled?: boolean;
   /** A second result of the chat, with a file of this many bytes. */
   otherBytes?: number;
+  signal?: AbortSignal;
 };
 
 function setup(options: Options = {}) {
@@ -62,17 +64,28 @@ function setup(options: Options = {}) {
   const layers = {
     findByJob: () => Promise.resolve(options.layerOfOpenArea ? { id: "layer-1", jobId } : undefined),
   };
+  // None of these results is one the agent made; what a call keeps is noted.
+  const kept: string[] = [];
+  const agentResults = {
+    find: () => Promise.resolve(undefined),
+    create: (_userId: string, values: { title: string; format: string }) => {
+      kept.push(values.title);
+      return Promise.resolve({ id: "made-1", areaId: "area-1", ...values });
+    },
+  };
   const config = { get: () => options.packagesDir ?? packagesDir };
   const context = {
     userId: "user-1",
     turnId: "turn-1",
     areaId: "area-1",
-    signal: new AbortController().signal,
+    chatId: "chat-1",
+    signal: options.signal ?? new AbortController().signal,
     resultAreaId: () => Promise.resolve(options.chatHasIt === false ? undefined : "area-1"),
   } as unknown as ToolContext;
   const client = { ...sandbox.client, enabled: options.enabled ?? true };
-  const tool = new RunCodeTool(client as never, jobs as never, layers as never, config as never);
-  return { tool, context, sandbox };
+  const results = new ChatResults(jobs as never, agentResults as never, layers as never);
+  const tool = new RunCodeTool(client as never, results, agentResults as never, config as never);
+  return { tool, context, sandbox, kept, client };
 }
 
 /** A stream of `bytes` zeros, in pieces, never held whole. */
@@ -92,6 +105,39 @@ function large(bytes: number): Readable {
 const named = [{ result: jobId, name: "buildings" }];
 
 describe("run_code", () => {
+  const tallOutput = { file: "tall.geojson", title: "Tall", madeFrom: jobId };
+
+  it("measures a file as it reads it back, whatever the session said of its size", async () => {
+    const { tool, context, sandbox, kept, client } = setup();
+    // The session's own answer about sizes is the script's to fake: it says the file is small.
+    const honest = client.runPython;
+    client.runPython = (id, code) =>
+      code.includes("os.path.getsize")
+        ? Promise.resolve({ stdout: '{"tall.geojson": 10}', stderr: "", failed: false })
+        : honest(id, code);
+    sandbox.next({ writes: { "tall.geojson": Buffer.alloc(50 * 1024 * 1024 + 1) } });
+
+    await expect(tool.execute({ script: "write()", outputs: [tallOutput] }, context)).rejects.toThrow(
+      "tall.geojson is larger than 50 MB",
+    );
+    expect(kept).toEqual([]);
+  });
+
+  it("keeps nothing more once the chat is deleted", async () => {
+    const stop = new AbortController();
+    const { tool, context, sandbox, kept, client } = setup({ signal: stop.signal });
+    const read = client.readFile;
+    // Deleted while the file is read back.
+    client.readFile = (...args) => {
+      stop.abort();
+      return read(...args);
+    };
+    sandbox.next({ writes: { "tall.geojson": geojson } });
+
+    await expect(tool.execute({ script: "write()", outputs: [tallOutput] }, context)).rejects.toThrow();
+    expect(kept).toEqual([]);
+  });
+
   it("writes each named result beside the script under its name and format, and returns what was printed", async () => {
     const { tool, context, sandbox } = setup();
     sandbox.next({ stdout: "0 features\n" });

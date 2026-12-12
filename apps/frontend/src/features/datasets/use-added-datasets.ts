@@ -11,5 +11,7 @@ function datasetNames(results: UseQueryResult<Job>[]): Set<string> {
 /** The names of the Datasets the open area has a layer of, read from each layer's job. */
 export function useAddedDatasets(): Set<string> {
   const layers = useOpenLayers();
-  return useQueries({ queries: layers.map((layer) => jobQueries.detail(layer.jobId)), combine: datasetNames });
+  // A layer that shows a file the agent made has no job, and so no Dataset.
+  const jobIds = layers.flatMap((layer) => (layer.jobId === null ? [] : [layer.jobId]));
+  return useQueries({ queries: jobIds.map((jobId) => jobQueries.detail(jobId)), combine: datasetNames });
 }

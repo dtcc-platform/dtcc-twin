@@ -1,4 +1,12 @@
 export {
+  agentResultFormatSchema,
+  agentResultPageSchema,
+  agentResultSchema,
+  type AgentResult,
+  type AgentResultFormat,
+  type AgentResultPage,
+} from "./agent-results/agent-results.js";
+export {
   createUserBodySchema,
   roleSchema,
   setUserStatusBodySchema,

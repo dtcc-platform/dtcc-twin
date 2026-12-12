@@ -166,7 +166,7 @@ export class TurnRunner implements OnApplicationShutdown {
     if (userId === undefined || question?.kind !== "question") throw new Error(`Turn ${turn.id} has no question`);
 
     const where = question.context;
-    const description = await this.workspace.describe(userId, where, resultsOf(stored));
+    const description = await this.workspace.describe(userId, turn.chatId, where, resultsOf(stored));
     const context = this.contexts.create({
       userId,
       chatId: turn.chatId,

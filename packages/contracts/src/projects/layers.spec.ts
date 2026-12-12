@@ -19,6 +19,15 @@ describe("createLayerBodySchema", () => {
     expect(createLayerBodySchema.safeParse({ jobId: "heat", name: "Urban heat" }).success).toBe(false);
   });
 
+  it("takes an agent result in place of the job, and not both or neither", () => {
+    expect(createLayerBodySchema.parse({ agentResultId: jobId, name: "Tall" })).toEqual({
+      agentResultId: jobId,
+      name: "Tall",
+    });
+    expect(createLayerBodySchema.safeParse({ jobId, agentResultId: jobId, name: "Tall" }).success).toBe(false);
+    expect(createLayerBodySchema.safeParse({ name: "Tall" }).success).toBe(false);
+  });
+
   it("takes no area and nothing else, since a layer never moves between areas", () => {
     expect(createLayerBodySchema.safeParse({ jobId, name: "Urban heat", areaId: jobId }).success).toBe(false);
   });

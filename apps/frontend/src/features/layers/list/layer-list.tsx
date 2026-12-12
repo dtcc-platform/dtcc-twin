@@ -37,11 +37,12 @@ export function LayerList({ layers }: { layers: Layer[] }) {
 
 function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) {
   const [expanded, setExpanded] = useState(false);
-  const job = useQuery(jobQueries.detail(layer.jobId));
+  // A layer that shows a file the agent made has no job: its file is there from the start.
+  const job = useQuery({ ...jobQueries.detail(layer.jobId ?? ""), enabled: layer.jobId !== null });
   const update = useMutation(layerMutations.update());
   const remove = useMutation(layerMutations.delete());
   const problem = job.isError ? job.error.message : layerProblem(job.data);
-  const waiting = !job.isError && (!job.data || isActiveJob(job.data));
+  const waiting = layer.jobId !== null && !job.isError && (!job.data || isActiveJob(job.data));
 
   return (
     <li
@@ -103,7 +104,9 @@ function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) 
             <LayerColor layer={layer} resetColor={resetColor} />
             <OpacitySlider layer={layer} />
           </div>
-          {job.data?.state === "completed" && job.data.artifactFormat === "png" && <ImageLegend jobId={layer.jobId} />}
+          {layer.jobId !== null && job.data?.state === "completed" && job.data.artifactFormat === "png" && (
+            <ImageLegend jobId={layer.jobId} />
+          )}
         </div>
       )}
     </li>

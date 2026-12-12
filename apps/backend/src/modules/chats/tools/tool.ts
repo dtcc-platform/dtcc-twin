@@ -38,7 +38,7 @@ export type ToolLabel = { text: string; subject?: string };
 
 /**
  * What goes back to the model: anything that can be written as JSON. `offers` are buttons for the answer, which
- * the model never sees. `drawn` is the job of a result the call put on the map, so its answer offers that no more.
+ * the model never sees. `drawn` is the id of a result the call put on the map, so its answer offers that no more.
  * `createdAreaId` is an area the call created, which a workspace watching the answer opens.
  */
 export type ToolResult = { output: unknown; offers?: Offer[]; drawn?: string; createdAreaId?: string };

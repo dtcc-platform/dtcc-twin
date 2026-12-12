@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { DownloadIcon, MapIcon } from "lucide-react";
 import { toast } from "sonner";
+import { agentResultMutations } from "@/api/agent-results";
 import { areaMutations } from "@/api/areas";
 import { jobMutations, type JobFile } from "@/api/jobs";
 import { layerMutations } from "@/api/layers";
@@ -20,29 +21,27 @@ type OffersProps = {
   askedIn: QuestionContext | undefined;
 };
 
+type MapOffer = Extract<Offer, { kind: "show-on-map" | "show-agent-result-on-map" }>;
+
+/** The id of the result an offer is about: a job's, or that of a file the agent made. */
+function resultOf(offer: Offer): string {
+  return "jobId" in offer ? offer.jobId : offer.agentResultId;
+}
+
 /** What an answer lets the user do with its results: a row for each result, named, with a button for each offer. */
 export function Offers({ offers, askedIn }: OffersProps) {
   const results = new Map<string, Offer[]>();
-  for (const offer of offers) results.set(offer.jobId, [...(results.get(offer.jobId) ?? []), offer]);
+  for (const offer of offers) results.set(resultOf(offer), [...(results.get(resultOf(offer)) ?? []), offer]);
 
   return (
     <ul className="flex flex-col gap-2">
-      {[...results].map(([jobId, own]) => (
-        <li key={jobId} className="flex flex-col gap-1">
+      {[...results].map(([resultId, own]) => (
+        <li key={resultId} className="flex flex-col gap-1">
           <p className="truncate text-xs text-muted-foreground">{own[0]?.title}</p>
           <div className="flex flex-wrap gap-2">
-            {own.map((offer) =>
-              offer.kind === "show-on-map" ? (
-                <ShowOnMapButton key={offer.kind} offer={offer} askedIn={askedIn} />
-              ) : (
-                <DownloadButton
-                  key={offer.kind}
-                  jobId={offer.jobId}
-                  file={offer.kind === "download-package" ? "package" : "artifact"}
-                  label={offer.kind === "download-package" ? "Package" : artifactFormatLabel(offer.format)}
-                />
-              ),
-            )}
+            {own.map((offer) => (
+              <OfferButton key={offer.kind} offer={offer} askedIn={askedIn} />
+            ))}
           </div>
         </li>
       ))}
@@ -50,7 +49,21 @@ export function Offers({ offers, askedIn }: OffersProps) {
   );
 }
 
-type ShowOnMapButtonProps = { offer: Extract<Offer, { kind: "show-on-map" }>; askedIn: QuestionContext | undefined };
+function OfferButton({ offer, askedIn }: { offer: Offer; askedIn: QuestionContext | undefined }) {
+  switch (offer.kind) {
+    case "show-on-map":
+    case "show-agent-result-on-map":
+      return <ShowOnMapButton offer={offer} askedIn={askedIn} />;
+    case "download-package":
+      return <DownloadButton jobId={offer.jobId} file="package" label="Package" />;
+    case "download-artifact":
+      return <DownloadButton jobId={offer.jobId} file="artifact" label={artifactFormatLabel(offer.format)} />;
+    case "download-agent-result":
+      return <AgentResultDownloadButton id={offer.agentResultId} label={artifactFormatLabel(offer.format)} />;
+  }
+}
+
+type ShowOnMapButtonProps = { offer: MapOffer; askedIn: QuestionContext | undefined };
 
 function ShowOnMapButton({ offer, askedIn }: ShowOnMapButtonProps) {
   const navigate = workspaceRoute.useNavigate();
@@ -65,13 +78,18 @@ function ShowOnMapButton({ offer, askedIn }: ShowOnMapButtonProps) {
   const layers = useQuery({ ...areaLayers(offer.areaId), enabled: area !== undefined });
   const add = useMutation(layerMutations.create());
   const show = useMutation(areaMutations.update());
-  const onMap =
-    area !== undefined && area.visible && (layers.data?.items.some((layer) => layer.jobId === offer.jobId) ?? false);
+  // What the layer shows: the job's result, or the file the agent made.
+  const source = offer.kind === "show-on-map" ? { jobId: offer.jobId } : { agentResultId: offer.agentResultId };
+  const hasLayer =
+    layers.data?.items.some((layer) =>
+      offer.kind === "show-on-map" ? layer.jobId === offer.jobId : layer.agentResultId === offer.agentResultId,
+    ) ?? false;
+  const onMap = area !== undefined && area.visible && hasLayer;
   const failed = (error: Error) => toast.error("The layer couldn't be added", { description: error.message });
 
   /** Adds the layer unless the area has it, shows the area if it was hidden, and opens the area so it is seen. */
-  async function showOnMap(areaId: string, areaShown: boolean, hasLayer: boolean) {
-    if (!hasLayer) await add.mutateAsync({ areaId, body: { jobId: offer.jobId, name: offer.layerName } });
+  async function showOnMap(areaId: string, areaShown: boolean) {
+    if (!hasLayer) await add.mutateAsync({ areaId, body: { ...source, name: offer.layerName } });
     // A layer of a hidden area is not drawn.
     if (!areaShown) await show.mutateAsync({ id: areaId, body: { visible: true } });
     await navigate({ search: (search) => ({ ...search, version: versionId ?? search.version, area: areaId }) });
@@ -84,12 +102,29 @@ function ShowOnMapButton({ offer, askedIn }: ShowOnMapButtonProps) {
       disabled={area === undefined || !layers.isSuccess || onMap || add.isPending || show.isPending}
       onClick={() => {
         if (area === undefined || !layers.isSuccess) return;
-        const hasLayer = layers.data.items.some((layer) => layer.jobId === offer.jobId);
-        showOnMap(area.id, area.visible, hasLayer).catch(failed);
+        showOnMap(area.id, area.visible).catch(failed);
       }}
     >
       <MapIcon />
       {onMap ? "On map" : "Show on map"}
+    </Button>
+  );
+}
+
+function AgentResultDownloadButton({ id, label }: { id: string; label: string }) {
+  const download = useMutation(agentResultMutations.download());
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={download.isPending}
+      onClick={() => {
+        download.mutate(id, { onError: (error) => toast.error(error.message) });
+      }}
+    >
+      <DownloadIcon />
+      {label}
     </Button>
   );
 }

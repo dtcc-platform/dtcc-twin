@@ -15,7 +15,7 @@ const tools = [
   new GetDatasetParametersTool(undefined as never),
   new RunDatasetTool(undefined as never, undefined as never, undefined as never),
   new RunCodeTool(undefined as never, undefined as never, undefined as never, { get: () => "." } as never),
-  new AddLayerTool(undefined as never, undefined as never, undefined as never, undefined as never),
+  new AddLayerTool(undefined as never, undefined as never, undefined as never, undefined as never, undefined as never),
   new UpdateLayerTool(undefined as never),
   new FindPlaceTool(undefined as never),
   new CreateAreaTool(undefined as never, undefined as never),

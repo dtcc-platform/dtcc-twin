@@ -37,7 +37,7 @@ export class UpdateLayerTool implements Tool<Input> {
     const { items } = await this.layers.list(context.userId, area.id, { limit: maxLayersPerArea, offset: 0 });
     const quoted = (layers: typeof items) => layers.map((layer) => `"${layer.name}"`).join(", ");
     // By its result, a layer is the one meant; by its name, only when no other layer of the area has it.
-    const ofResult = items.filter((layer) => layer.jobId === wanted);
+    const ofResult = items.filter((layer) => layer.jobId === wanted || layer.agentResultId === wanted);
     const name = wanted.trim().toLowerCase();
     const matching = ofResult.length > 0 ? ofResult : items.filter((layer) => layer.name.toLowerCase() === name);
     if (matching.length === 0) {
@@ -46,7 +46,9 @@ export class UpdateLayerTool implements Tool<Input> {
       );
     }
     if (ofResult.length === 0 && matching.length > 1) {
-      const candidates = matching.map((layer) => `"${layer.name}" [result ${layer.jobId}]`).join(", ");
+      const candidates = matching
+        .map((layer) => `"${layer.name}" [result ${layer.jobId ?? layer.agentResultId ?? ""}]`)
+        .join(", ");
       throw new BadRequestException(
         `"${area.name}" has ${String(matching.length)} layers named "${wanted}". Name one by its result: ${candidates}`,
       );

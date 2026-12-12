@@ -15,7 +15,7 @@ export type StoredToolCall = ToolCall &
     job?: { id: string; about: string; areaId: string };
     /** What the call's result lets the user do: buttons for the turn's answer. */
     offers?: Offer[];
-    /** The job of a result the call put on the map. */
+    /** The id of a result the call put on the map: a job's, or an agent result's. */
     drawn?: string;
   };
 

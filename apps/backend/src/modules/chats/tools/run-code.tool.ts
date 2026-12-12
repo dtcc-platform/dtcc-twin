@@ -5,14 +5,22 @@ import { BadRequestException, Injectable } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { z } from "zod";
 import type { Env } from "../../../config/env.schema.js";
-import { SandboxClient } from "../../../infra/sandbox/sandbox.client.js";
-import { JobsService } from "../../jobs/jobs.service.js";
-import { LayersService } from "../../projects/layers/layers.service.js";
-import { maxPrintedCharacters, maxSandboxFileBytes } from "../chats.constants.js";
+import { FileTooLargeError, SandboxClient } from "../../../infra/sandbox/sandbox.client.js";
+import { agentResultFormatSchema, type AgentResult, type AgentResultFormat, type Offer } from "@repo/contracts";
+import { AgentResultsService } from "../../agent-results/agent-results.service.js";
+import {
+  maxKeptFileBytes,
+  maxKeptGeoJsonBytes,
+  maxPrintedCharacters,
+  maxSandboxFileBytes,
+} from "../chats.constants.js";
+import { ChatResults, type ReadableResult } from "./chat-results.js";
 import type { Tool, ToolContext, ToolLabel, ToolResult } from "./tool.js";
 
 // The libraries the sandbox lacks and can be given. Each has a directory of package files under SANDBOX_PACKAGES_DIR.
 const libraries = ["pyproj"] as const;
+// A file the script writes for the user: a simple name, and one of the endings an agent result can have.
+const outputFile = new RegExp(`^[a-z][a-z0-9_]{0,39}\\.(${agentResultFormatSchema.options.join("|")})$`);
 // Where a session keeps the package files it is given.
 const packagesPath = "packages";
 
@@ -36,11 +44,33 @@ const input = z.strictObject({
     .optional()
     .describe("The results the script reads. One written earlier in this answer is still there and need not be named."),
   libraries: z.array(z.enum(libraries)).max(libraries.length).optional().describe("Libraries to install first."),
+  outputs: z
+    .array(
+      z.strictObject({
+        file: z
+          .string()
+          .regex(outputFile)
+          .describe('The file the script writes beside itself, such as "tall_buildings.geojson".'),
+        title: z
+          .string()
+          .trim()
+          .min(1)
+          .max(100)
+          .describe('What the user sees it called, such as "Residential buildings above 20 m".'),
+        madeFrom: z.uuid().describe("The id of the result the file was made from."),
+      }),
+    )
+    .max(5)
+    .optional()
+    .describe("The files the script writes for the user. Each is kept, and can be downloaded."),
 });
 type Input = z.infer<typeof input>;
 
 /** A result as a session gets it: the result, and its file's name there. */
-type ResultFile = { result: string; file: string };
+type ResultFile = { result: ReadableResult; file: string };
+
+/** A file the script is to write for the user, with the result it was made from. */
+type Output = { file: string; title: string; madeFrom: ReadableResult };
 
 /** A turn's session: the files written into it, each with the result it holds, and the libraries installed. */
 type Session = { id: string; files: Map<string, string>; installed: Set<string> };
@@ -54,7 +84,9 @@ export class RunCodeTool implements Tool<Input> {
     "as <name>.<format>, the format being the result's own (geojson, png or tif), and stays there for later " +
     "calls in the same answer. The sandbox has Python 3.12 with shapely, numpy, pandas, tifffile, reportlab and " +
     "matplotlib. It has no internet and nothing else of the user's. Ask for pyproj in `libraries` when the " +
-    "script needs it.";
+    "script needs it. A file for the user (a geojson, csv, pdf or png the script writes beside itself) is kept " +
+    "when it is named in `outputs`, and gets an id that works as a result's does. Only a geojson can go on the " +
+    "map; a csv, pdf or png is for download.";
   readonly input = input;
 
   private readonly packagesDir: string;
@@ -62,8 +94,8 @@ export class RunCodeTool implements Tool<Input> {
 
   constructor(
     private readonly sandbox: SandboxClient,
-    private readonly jobs: JobsService,
-    private readonly layers: LayersService,
+    private readonly results: ChatResults,
+    private readonly agentResults: AgentResultsService,
     config: ConfigService<Env, true>,
   ) {
     this.packagesDir = resolve(config.get("SANDBOX_PACKAGES_DIR", { infer: true }));
@@ -73,7 +105,10 @@ export class RunCodeTool implements Tool<Input> {
     return { text: "Working on the results" };
   }
 
-  async execute({ script, results = [], libraries: wanted = [] }: Input, context: ToolContext): Promise<ToolResult> {
+  async execute(
+    { script, results = [], libraries: wanted = [], outputs = [] }: Input,
+    context: ToolContext,
+  ): Promise<ToolResult> {
     if (!this.sandbox.enabled) {
       throw new BadRequestException("Working on results with code is not available here. Offer the result's file");
     }
@@ -81,7 +116,17 @@ export class RunCodeTool implements Tool<Input> {
     if (names.size < results.length) throw new BadRequestException("Two results cannot be written under one name");
     // Everything that can refuse the call without reading a file comes before the sandbox is asked for anything.
     const files: ResultFile[] = [];
-    for (const { result, name } of results) files.push(await this.fileOf(result, name, context));
+    for (const { result, name } of results) {
+      const readable = await this.results.readable(result, context);
+      files.push({ result: readable, file: `${name}.${readable.format}` });
+    }
+    if (new Set(outputs.map(({ file }) => file)).size < outputs.length) {
+      throw new BadRequestException("Two outputs cannot be one file");
+    }
+    const wantedOutputs: Output[] = [];
+    for (const { file, title, madeFrom } of outputs) {
+      wantedOutputs.push({ file, title, madeFrom: await this.results.readable(madeFrom, context) });
+    }
     const packages = new Map<string, string[]>();
     for (const library of wanted) packages.set(library, await this.packagesOf(library));
 
@@ -90,24 +135,28 @@ export class RunCodeTool implements Tool<Input> {
       // One file at a time, so no more than one is held here at once.
       let left = maxSandboxFileBytes;
       for (const { result, file } of files) {
-        if (session.files.get(file) === result) continue;
-        const { content } = await this.jobs.artifact(context.userId, result);
-        const read = await bufferOf(content, left);
+        if (session.files.get(file) === result.id) continue;
+        const read = await bufferOf(await result.content(), left);
         left -= read.length;
         await this.sandbox.writeFile(session.id, file, read, context.signal);
-        session.files.set(file, result);
+        session.files.set(file, result.id);
       }
       for (const [library, wheels] of packages) await this.install(session, library, wheels, context.signal);
       const run = await this.sandbox.runPython(session.id, script, context.signal);
       if (run.failed) {
         throw new BadRequestException(`The script failed.\n${cut([run.stdout, run.stderr].join("\n").trim())}`);
       }
+      const made = await this.keep(session, wantedOutputs, context);
       return {
         output: {
           printed: cut(run.stdout),
           ...(run.stderr.trim() !== "" && { warnings: cut(run.stderr) }),
           files: [...session.files].map(([file, result]) => ({ result, file })),
+          ...(made.length > 0 && {
+            kept: made.map(({ file, result }) => ({ result: result.id, file, title: result.title })),
+          }),
         },
+        ...(made.length > 0 && { offers: made.flatMap(({ result }) => offersOf(result)) }),
       };
     } catch (error) {
       // A script that failed leaves the session as it was. Anything else may have lost it: the next call starts one.
@@ -136,22 +185,72 @@ export class RunCodeTool implements Tool<Input> {
     return session;
   }
 
-  /** A result's file, if the result is one the call may read: the chat's own, or a layer of the open area. */
-  private async fileOf(result: string, name: string, context: ToolContext): Promise<ResultFile> {
-    const ownResult = (await context.resultAreaId(result)) !== undefined;
-    const openLayer =
-      !ownResult && context.areaId !== null
-        ? await this.layers.findByJob(context.userId, context.areaId, result)
-        : undefined;
-    if (!ownResult && !openLayer) {
-      throw new BadRequestException(`${result} is not a result of this chat, nor a layer of the open area`);
+  /**
+   * Keeps the files the script wrote for the user, each as an agent result. Refuses when one is missing or too
+   * large, before any is kept: the model then writes it again, and nothing is left half done.
+   */
+  private async keep(
+    session: Session,
+    outputs: Output[],
+    context: ToolContext,
+  ): Promise<{ file: string; result: AgentResult }[]> {
+    if (outputs.length === 0) return [];
+    const sizes = await this.sizesOf(
+      session,
+      outputs.map(({ file }) => file),
+      context.signal,
+    );
+    // What the session says of its files only saves reading one that is missing or plainly too large: a script
+    // can make it say anything, so each file is measured again here as it is read.
+    for (const { file } of outputs) {
+      const size = sizes[file];
+      if (size === undefined) throw new BadRequestException(`The script did not write ${file}`);
+      if (size > limitOf(file)) throw tooLarge(file);
     }
-    const job = await this.jobs.get(context.userId, result);
-    if (job.state !== "completed") throw new BadRequestException(`${result} has not completed, so it has no result`);
-    if (job.artifactFormat === null) {
-      throw new BadRequestException(`${result} has no file that can be read here. Offer its package instead`);
+    const read: { output: Output; format: AgentResultFormat; content: Buffer }[] = [];
+    for (const output of outputs) {
+      const { file } = output;
+      const content = await this.sandbox
+        .readFile(session.id, file, limitOf(file), context.signal)
+        .catch((error: unknown) => {
+          throw error instanceof FileTooLargeError ? tooLarge(file) : error;
+        });
+      if (!content) throw new BadRequestException(`The script did not write ${file}`);
+      const format = agentResultFormatSchema.parse(file.slice(file.lastIndexOf(".") + 1));
+      if (format === "geojson" && !isGeoJson(content)) {
+        throw new BadRequestException(
+          `${file} is not GeoJSON: it must be a JSON object whose "type" is FeatureCollection, Feature or a geometry`,
+        );
+      }
+      read.push({ output, format, content });
     }
-    return { result, file: `${name}.${job.artifactFormat}` };
+    const kept: { file: string; result: AgentResult }[] = [];
+    for (const { output, format, content } of read) {
+      // A chat deleted meanwhile gets nothing more written for it.
+      context.signal.throwIfAborted();
+      const { file, title, madeFrom } = output;
+      const result = await this.agentResults.create(
+        context.userId,
+        { chatId: context.chatId, madeFromId: madeFrom.id, areaId: madeFrom.areaId, title, format },
+        content,
+      );
+      // A later call in the answer can read it under the name the script gave it.
+      session.files.set(file, result.id);
+      kept.push({ file, result });
+    }
+    return kept;
+  }
+
+  /** The size in bytes of each of the files that the session has; one it lacks is left out. */
+  private async sizesOf(session: Session, files: string[], signal: AbortSignal): Promise<Record<string, number>> {
+    // The names are checked against a pattern before they get here, so they are safe to write into the script.
+    const run = await this.sandbox.runPython(
+      session.id,
+      `import json, os\nprint(json.dumps({f: os.path.getsize(f) for f in ${JSON.stringify(files)} if os.path.isfile(f)}))`,
+      signal,
+    );
+    if (run.failed) throw new BadRequestException("The files the script wrote could not be read back");
+    return z.record(z.string(), z.number()).parse(JSON.parse(run.stdout));
   }
 
   /** The package files the backend holds for a library, as paths. Refuses when it holds none. */
@@ -178,6 +277,50 @@ export class RunCodeTool implements Tool<Input> {
     }
     session.installed.add(library);
   }
+}
+
+const geoJsonTypes = new Set([
+  "FeatureCollection",
+  "Feature",
+  "Point",
+  "MultiPoint",
+  "LineString",
+  "MultiLineString",
+  "Polygon",
+  "MultiPolygon",
+  "GeometryCollection",
+]);
+
+/** Whether the file is a GeoJSON object. Anything else, a JSON string above all, must never reach the map. */
+function isGeoJson(content: Buffer): boolean {
+  try {
+    const parsed: unknown = JSON.parse(content.toString("utf8"));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return false;
+    const { type } = parsed as { type?: unknown };
+    return typeof type === "string" && geoJsonTypes.has(type);
+  } catch {
+    return false;
+  }
+}
+
+/** The most bytes of a file that is kept: less for a GeoJSON, which the browser reads whole to draw it. */
+function limitOf(file: string): number {
+  return file.endsWith(".geojson") ? maxKeptGeoJsonBytes : maxKeptFileBytes;
+}
+
+function tooLarge(file: string): BadRequestException {
+  const megabytes = String(limitOf(file) / (1024 * 1024));
+  return new BadRequestException(`${file} is larger than ${megabytes} MB and cannot be kept. Write a smaller file`);
+}
+
+/** What an answer lets the user do with a file the agent made: download it, and show it when the map can draw it. */
+function offersOf({ id, title, format, areaId }: AgentResult): Offer[] {
+  return [
+    ...(format === "geojson" && areaId !== null
+      ? [{ kind: "show-agent-result-on-map" as const, agentResultId: id, areaId, layerName: title, title }]
+      : []),
+    { kind: "download-agent-result", agentResultId: id, format, title },
+  ];
 }
 
 /** The file whole, given up on once it is longer than what is `left` of what one call may send. */

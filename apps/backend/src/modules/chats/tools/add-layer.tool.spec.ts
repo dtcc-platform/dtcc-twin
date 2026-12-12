@@ -71,7 +71,15 @@ function setup(options: Options = {}) {
     areas: () => Promise.resolve(options.areas ?? [haga, centrum]),
     resultAreaId: () => Promise.resolve(options.ranOn === null ? undefined : (options.ranOn ?? centrum.id)),
   } as unknown as ToolContext;
-  const tool = new AddLayerTool(jobs as never, layers as never, areas as never, datasets as never);
+  // None of these results is one the agent made.
+  const agentResults = { find: () => Promise.resolve(undefined) };
+  const tool = new AddLayerTool(
+    jobs as never,
+    layers as never,
+    areas as never,
+    datasets as never,
+    agentResults as never,
+  );
   return { tool, context, created, updated, areaChanges };
 }
 

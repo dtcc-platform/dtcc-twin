@@ -1,4 +1,5 @@
 import { defineRelations } from "drizzle-orm";
+import { agentResults } from "../../modules/agent-results/agent-results.table.js";
 import { sessions } from "../../modules/auth/sessions.table.js";
 import { chatMessages } from "../../modules/chats/chat-messages.table.js";
 import { chatTurns } from "../../modules/chats/chat-turns.table.js";
@@ -22,6 +23,7 @@ export const relations = defineRelations(
     items,
     sessions,
     jobs,
+    agentResults,
     apiKeys,
     savedAreas,
     projects,
@@ -38,6 +40,7 @@ export const relations = defineRelations(
       items: r.many.items(),
       sessions: r.many.sessions(),
       jobs: r.many.jobs(),
+      agentResults: r.many.agentResults(),
       apiKeys: r.many.apiKeys(),
       savedAreas: r.many.savedAreas(),
       projects: r.many.projects(),
@@ -54,6 +57,11 @@ export const relations = defineRelations(
     },
     jobs: {
       user: r.one.users({ from: r.jobs.userId, to: r.users.id, optional: false }),
+      layers: r.many.layers(),
+    },
+    agentResults: {
+      user: r.one.users({ from: r.agentResults.userId, to: r.users.id, optional: false }),
+      area: r.one.areas({ from: r.agentResults.areaId, to: r.areas.id }),
       layers: r.many.layers(),
     },
     apiKeys: {
@@ -76,7 +84,8 @@ export const relations = defineRelations(
     },
     layers: {
       area: r.one.areas({ from: r.layers.areaId, to: r.areas.id, optional: false }),
-      job: r.one.jobs({ from: r.layers.jobId, to: r.jobs.id, optional: false }),
+      job: r.one.jobs({ from: r.layers.jobId, to: r.jobs.id }),
+      agentResult: r.one.agentResults({ from: r.layers.agentResultId, to: r.agentResults.id }),
     },
     chats: {
       user: r.one.users({ from: r.chats.userId, to: r.users.id, optional: false }),
