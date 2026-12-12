@@ -1,1 +1,0 @@
-ALTER TABLE "chat_turns" ADD COLUMN "started_jobs" jsonb DEFAULT '[]' NOT NULL;
