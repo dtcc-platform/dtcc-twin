@@ -6,7 +6,7 @@ import { chatMessageListSchema, chatSchema, chatTurnSchema, type Chat, type Chat
 import request, { type Agent } from "supertest";
 import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { scriptedModel } from "../helpers/scripted-model.js";
+import { gate, scriptedModel } from "../helpers/scripted-model.js";
 import { descriptor, startStubEngine } from "../helpers/stub-engine.js";
 
 // ConfigModule reads the environment when app.module.ts is imported, so the stub must be listening before that.
@@ -22,6 +22,7 @@ const { query, truncateAllTables } = await import("../helpers/database.js");
 const { openStream } = await import("../helpers/event-stream.js");
 const { waitForValkey } = await import("../helpers/valkey.js");
 const { MODEL_CLIENT } = await import("../../src/infra/model/model.client.js");
+const { turnTimings } = await import("../../src/modules/chats/chats.constants.js");
 const { UsersService } = await import("../../src/modules/users/users.service.js");
 
 // About 200 m across, in central Gothenburg.
@@ -531,5 +532,263 @@ describe("Chat tools (e2e)", () => {
     // The question, ten steps of calls and results, the unfinished answer's text, and the new question.
     expect(roles).toHaveLength(23);
     expect(roles.every((role, index) => role === (index % 2 === 0 ? "user" : "assistant"))).toBe(true);
+  });
+
+  describe("a model step that fails", () => {
+    beforeEach(() => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    });
+
+    /** Asks once more in the same chat and expects an ordinary answer, as a chat that is still usable gives. */
+    async function stillAnswers(chatId: string, where: Where): Promise<void> {
+      model.script({ text: "Here I am." });
+      await (
+        await follow(await ask(ada, chatId, "Still there?", where))
+      ).ended;
+      expect((await stored(chatId)).at(-1)).toMatchObject({ text: "Here I am.", ending: "finished" });
+      // What the provider checks: turns alternate, and each step's calls are answered by the message after it.
+      const sent = model.requests.at(-1)?.messages ?? [];
+      expect(sent.every((message, index) => message.role === (index % 2 === 0 ? "user" : "assistant"))).toBe(true);
+      for (const [index, message] of sent.entries()) {
+        if (message.role !== "assistant" || !message.toolCalls?.length) continue;
+        const next = sent[index + 1];
+        const answered = next?.role === "user" ? (next.toolResults ?? []).map((result) => result.toolCallId) : [];
+        expect(answered).toEqual(message.toolCalls.map((call) => call.id));
+      }
+    }
+
+    it("is asked once more when it failed before saying anything, and the answer is finished", async () => {
+      const where = await workspace(ada);
+      const chat = await createChat(ada, where.projectId);
+      model.script({ error: "Too many requests" });
+      model.script({ text: "There are 35 Datasets." });
+
+      const stream = await follow(await ask(ada, chat.id, "How many Datasets?", where));
+      await stream.ended;
+
+      expect(model.requests).toHaveLength(2);
+      expect(stream.events).toEqual([
+        { type: "text", text: "There are 35 Datasets." },
+        { type: "finished", outcome: "done" },
+      ]);
+      expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "There are 35 Datasets.", ending: "finished" });
+    });
+
+    it("ends the answer as unfinished when it fails a second time, and the chat takes the next question", async () => {
+      const where = await workspace(ada);
+      const chat = await createChat(ada, where.projectId);
+      model.script({ error: "Too many requests" });
+      model.script({ error: "Too many requests" });
+
+      const stream = await follow(await ask(ada, chat.id, "How many Datasets?", where));
+      await stream.ended;
+
+      expect(model.requests).toHaveLength(2);
+      expect(stream.events.at(-1)).toEqual({ type: "finished", outcome: "failed" });
+      expect((await stored(chat.id)).at(-1)).toMatchObject({ kind: "answer", text: "", ending: "unfinished" });
+      await stillAnswers(chat.id, where);
+    });
+
+    it("is not asked again once it has said something", async () => {
+      const where = await workspace(ada);
+      const chat = await createChat(ada, where.projectId);
+      model.script({ text: "There are " }, { error: "The provider went away" });
+
+      await (
+        await follow(await ask(ada, chat.id, "How many Datasets?", where))
+      ).ended;
+
+      expect(model.requests).toHaveLength(1);
+      expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "There are ", ending: "unfinished" });
+    });
+
+    it("keeps the tool calls already answered when a later step fails, and the chat takes the next question", async () => {
+      const where = await workspace(ada);
+      const chat = await createChat(ada, where.projectId);
+      model.script({ call: "get_dataset_parameters", input: { dataset: "trees" } });
+      model.script({ text: "Trees take " }, { error: "The provider went away" });
+
+      await (
+        await follow(await ask(ada, chat.id, "What can I set on trees?", where))
+      ).ended;
+
+      const messages = await stored(chat.id);
+      expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "answer"]);
+      expect(messages.at(-1)).toMatchObject({ text: "Trees take ", ending: "unfinished" });
+      await stillAnswers(chat.id, where);
+    });
+
+    it("gives up a step that takes longer than the limit, and ends the answer as unfinished", async () => {
+      const usual = turnTimings.stepLimitMs;
+      turnTimings.stepLimitMs = 60;
+      try {
+        const where = await workspace(ada);
+        const chat = await createChat(ada, where.projectId);
+        model.script({ wait: gate().wait }, { text: "Too late." });
+
+        const stream = await follow(await ask(ada, chat.id, "How many Datasets?", where));
+        await stream.ended;
+
+        // The limit is the step's, so a try that used it all leaves none for a second.
+        expect(model.requests).toHaveLength(1);
+        expect(stream.events).toEqual([{ type: "finished", outcome: "failed" }]);
+        expect((await stored(chat.id)).at(-1)).toMatchObject({ kind: "answer", text: "", ending: "unfinished" });
+        turnTimings.stepLimitMs = usual;
+        await stillAnswers(chat.id, where);
+      } finally {
+        turnTimings.stepLimitMs = usual;
+      }
+    });
+
+    it("gives a step and its second try one limit between them", async () => {
+      const usual = turnTimings.stepLimitMs;
+      turnTimings.stepLimitMs = 900;
+      try {
+        const where = await workspace(ada);
+        const chat = await createChat(ada, where.projectId);
+        const slow = new Promise<void>((resolve) => setTimeout(resolve, 600));
+        model.script({ wait: slow }, { error: "Too many requests" });
+        model.script({ wait: gate().wait });
+
+        const asked = Date.now();
+        await (
+          await follow(await ask(ada, chat.id, "How many Datasets?", where))
+        ).ended;
+
+        // 600 ms went on the first try, so the second had 300; a limit of its own would end at 1500.
+        expect(model.requests).toHaveLength(2);
+        expect(Date.now() - asked).toBeLessThan(1300);
+        expect((await stored(chat.id)).at(-1)).toMatchObject({ kind: "answer", ending: "unfinished" });
+      } finally {
+        turnTimings.stepLimitMs = usual;
+      }
+    });
+
+    it("keeps the text of a step that ran past the limit while it was speaking, and asks no second time", async () => {
+      const usual = turnTimings.stepLimitMs;
+      turnTimings.stepLimitMs = 60;
+      try {
+        const where = await workspace(ada);
+        const chat = await createChat(ada, where.projectId);
+        model.script({ text: "There are " }, { wait: gate().wait });
+
+        await (
+          await follow(await ask(ada, chat.id, "How many Datasets?", where))
+        ).ended;
+
+        expect(model.requests).toHaveLength(1);
+        expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "There are ", ending: "unfinished" });
+      } finally {
+        turnTimings.stepLimitMs = usual;
+      }
+    });
+  });
+
+  it("stores a call's result as soon as it is done, while another call of the same step still waits for its run", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script(
+      { call: "get_dataset_parameters", input: { dataset: "trees" } },
+      { call: "run_dataset", input: { dataset: "buildings" } },
+    );
+    model.script({ text: "Done." });
+
+    const stream = await follow(await ask(ada, chat.id, "Parameters of trees, and run buildings.", where));
+    const engineJobId = await submitted(1);
+
+    // The run is still going; what the other call found is already kept, so a restart would not repeat it.
+    await vi.waitFor(async () => {
+      const kept = (await stored(chat.id)).filter((message) => message.kind === "tools");
+      expect(kept.map((message) => message.tool_calls)).toMatchObject([[{ name: "get_dataset_parameters" }]]);
+    });
+    engine.completeJob(engineJobId, geojsonPackage);
+    await stream.ended;
+
+    const messages = await stored(chat.id);
+    expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "tools", "answer"]);
+    expect(messages[2]?.tool_calls).toMatchObject([{ name: "run_dataset", isError: false }]);
+    // The model was handed both results in the order it called.
+    expect(resultsIn(1)).toHaveLength(2);
+
+    model.script({ text: "Here I am." });
+    await (
+      await follow(await ask(ada, chat.id, "Still there?", where))
+    ).ended;
+    const sent = model.requests.at(-1)?.messages ?? [];
+    expect(sent.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+    ]);
+  });
+
+  describe("a run that does not end", () => {
+    it("has one wait for all the steps of a turn: a later step waits only for what the earlier ones left", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const usual = turnTimings.jobWaitLimitMs;
+      turnTimings.jobWaitLimitMs = 1500;
+      try {
+        const where = await workspace(ada);
+        const chat = await createChat(ada, where.projectId);
+        model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+        model.script({ call: "run_dataset", input: { dataset: "buildings", fresh: true } });
+
+        const stream = await follow(await ask(ada, chat.id, "Run it, then run it again.", where));
+        const first = await submitted(1);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        engine.completeJob(first, geojsonPackage);
+        await submitted(2);
+        const secondStarted = Date.now();
+        await stream.ended;
+
+        // About 500 ms of the wait were left; a wait of its own would have taken 1500.
+        expect(Date.now() - secondStarted).toBeLessThan(1200);
+        expect((await stored(chat.id)).at(-1)).toMatchObject({ kind: "answer", ending: "unfinished" });
+      } finally {
+        turnTimings.jobWaitLimitMs = usual;
+      }
+    });
+
+    it("is waited for up to the limit, then left running: the answer is unfinished and the chat takes the next question", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const usual = turnTimings.jobWaitLimitMs;
+      turnTimings.jobWaitLimitMs = 400;
+      try {
+        const where = await workspace(ada);
+        const chat = await createChat(ada, where.projectId);
+        model.script({ text: "Let me look." }, { call: "run_dataset", input: { dataset: "buildings" } });
+
+        const stream = await follow(await ask(ada, chat.id, "How many buildings are here?", where));
+        await submitted(1);
+        await stream.ended;
+
+        // The model is not asked again: the turn ends here, with what it had said.
+        expect(model.requests).toHaveLength(1);
+        expect(stream.events.at(-1)).toEqual({ type: "finished", outcome: "failed" });
+        const messages = await stored(chat.id);
+        expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "answer"]);
+        expect(messages[1]?.tool_calls).toMatchObject([{ name: "run_dataset", isError: true }]);
+        expect(messages[2]).toMatchObject({ text: "Let me look.", ending: "unfinished" });
+        // Nothing cancelled it: the job is still the user's, and has not ended.
+        const jobs = (await ada.get("/api/jobs").expect(200)).body as { items: { state: string }[] };
+        expect(jobs.items.map((job) => job.state)).toEqual(["queued"]);
+
+        model.script({ text: "Here I am." });
+        await (
+          await follow(await ask(ada, chat.id, "Still there?", where))
+        ).ended;
+        expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "Here I am.", ending: "finished" });
+        const sent = model.requests.at(-1)?.messages ?? [];
+        expect(sent.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+        expect(sent[2]).toMatchObject({ toolResults: [{ isError: true }] });
+      } finally {
+        turnTimings.jobWaitLimitMs = usual;
+      }
+    });
   });
 });

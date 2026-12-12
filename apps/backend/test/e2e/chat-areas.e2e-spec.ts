@@ -27,6 +27,7 @@ const { openStream } = await import("../helpers/event-stream.js");
 const { waitForValkey } = await import("../helpers/valkey.js");
 const { GeocodingClient } = await import("../../src/infra/geocoding/geocoding.client.js");
 const { MODEL_CLIENT } = await import("../../src/infra/model/model.client.js");
+const { SavedAreasService } = await import("../../src/modules/saved-areas/saved-areas.service.js");
 const { UsersService } = await import("../../src/modules/users/users.service.js");
 
 // About 200 m across, in central Gothenburg; about 6 km by 6 km around it, which is above the limit.
@@ -288,6 +289,43 @@ describe("Chat areas (e2e)", () => {
     const areas = await areasOf(ada, where.versionId);
     expect(areas.find((area) => area.name === "Campus")?.box).toEqual(chalmersBox);
     expect(areas.map((area) => area.name)).not.toContain("Harbour");
+  });
+
+  it("creates no area for a chat deleted while the tool was still looking the saved area up", async () => {
+    const where = await workspace(ada);
+    await ada.post("/api/saved-areas").send({ name: "Campus", area: chalmersBox }).expect(201);
+    const chat = await createChat(ada, where.projectId);
+    // Holds the tool between its lookup and what it creates.
+    const savedAreas = app.get(SavedAreasService);
+    const found = gate();
+    const lookedUp = gate();
+    const findByName = savedAreas.findByName.bind(savedAreas);
+    const spy = vi.spyOn(savedAreas, "findByName").mockImplementation(async (...args) => {
+      const named = await findByName(...args);
+      lookedUp.open();
+      await found.wait;
+      return named;
+    });
+    try {
+      model.script({ call: "create_area", input: { savedArea: "Campus" } });
+      const response = await ada
+        .post(`/api/chats/${chat.id}/questions`)
+        .send({ text: "Make an area from Campus.", ...where })
+        .expect(201);
+      const turn: ChatTurn = chatTurnSchema.parse(response.body);
+      const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
+      await lookedUp.wait;
+
+      await ada.delete(`/api/chats/${chat.id}`).expect(204);
+      found.open();
+      await stream.ended;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      expect((await areasOf(ada, where.versionId)).map((area) => area.name)).toEqual(["Centrum"]);
+    } finally {
+      found.open();
+      spy.mockRestore();
+    }
   });
 
   it("renames an area and hides it when asked to, in the open version only", async () => {

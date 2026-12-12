@@ -19,3 +19,10 @@ export const shutdownWaitMs = 10_000;
 // The largest file of a script that is kept; and the largest GeoJSON, which the browser reads whole to draw it.
 export const maxKeptFileBytes = 100 * 1024 * 1024;
 export const maxKeptGeoJsonBytes = 50 * 1024 * 1024;
+// Read when each step and each wait starts, so a test can shorten them.
+export const turnTimings = {
+  // All of one step: the request to the model from sending it to its last piece, a second try included.
+  stepLimitMs: 120_000,
+  // How long one start of a turn waits for jobs, over all its steps; a job still running then is left running.
+  jobWaitLimitMs: 60 * 60 * 1000,
+};

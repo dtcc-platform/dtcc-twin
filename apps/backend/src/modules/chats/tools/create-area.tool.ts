@@ -64,6 +64,8 @@ export class CreateAreaTool implements Tool<Input> {
         `This area would be ${sizeInWords(from.box)}, above the ${String(maxAreaSquareKilometres)} km² limit for an area`,
       );
     }
+    // A turn stopped during what came before changes nothing.
+    context.signal.throwIfAborted();
     // An ordinary area, as the workspace creates one: shown, and numbered when it has no name.
     const area = await this.areas.create(context.userId, context.versionId, {
       ...(from.name !== undefined && { name: from.name }),

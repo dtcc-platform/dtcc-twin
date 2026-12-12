@@ -5,17 +5,24 @@ import {
   type FinishReason,
   type ModelClient,
   type ModelMessage,
+  type StepRequest,
   type ToolCall,
   type ToolResult,
 } from "../../infra/model/model.client.js";
 import { answerOffers } from "./answer-offers.js";
 import type { StoredToolCall } from "./chat-messages.table.js";
 import type { ModelRequest } from "./chat-turns.table.js";
-import { maxAttemptsPerTurn, maxOutputTokensPerStep, maxStepsPerTurn, shutdownWaitMs } from "./chats.constants.js";
+import {
+  maxAttemptsPerTurn,
+  maxOutputTokensPerStep,
+  maxStepsPerTurn,
+  shutdownWaitMs,
+  turnTimings,
+} from "./chats.constants.js";
 import { ChatsRepository, type ClaimedTurn, type StoredMessage } from "./chats.repository.js";
 import { fixedText } from "./fixed-text.js";
 import { ToolContexts } from "./tools/tool-contexts.js";
-import { ToolRunner } from "./tools/tool-runner.js";
+import { ToolRunner, type WaitBudget } from "./tools/tool-runner.js";
 import type { ToolContext } from "./tools/tool.js";
 import { TurnStreams } from "./turn-streams.js";
 import { WorkspaceDescriptions, type ChatResult } from "./workspace-description.js";
@@ -94,44 +101,48 @@ export class TurnRunner implements OnApplicationShutdown {
     let text = "";
     let ending: AnswerEnding = "unfinished";
     const modelRequests: ModelRequest[] = [];
+    const waitBudget: WaitBudget = {};
     try {
       const { system, messages, context } = await this.prepare(turn, signal);
       for (let step = 1; step <= maxStepsPerTurn; step += 1) {
         const request = { system, messages, tools: this.tools.definitions, maxOutputTokens: maxOutputTokensPerStep };
-        const calls: ToolCall[] = [];
-        let stepText = "";
-        let reason: FinishReason | undefined;
-        for await (const event of this.model.step(request, signal)) {
-          if (signal.aborted) break;
-          if (event.type === "text") {
-            // A later step's text starts a new paragraph after what an earlier one said.
-            const piece = stepText === "" && text !== "" ? `\n\n${event.text}` : event.text;
-            stepText += event.text;
-            text += piece;
-            this.streams.add(turn.id, { type: "text", text: piece });
-          } else if (event.type === "tool-call") {
-            calls.push(event.call);
-          } else if (event.type === "finish") {
-            modelRequests.push({ provider: this.model.provider, modelId: this.model.modelId, ...event.usage });
-            reason = event.reason;
-          } else {
-            this.logger.error(`Turn ${turn.id} ended unfinished: ${event.message}`);
-          }
+        // One limit for the step, a second try included.
+        const limit = AbortSignal.timeout(turnTimings.stepLimitMs);
+        let asked = await this.ask(turn.id, request, signal, limit, text !== "", modelRequests);
+        // One more try, and only while nothing of this step has been shown: text already sent cannot be taken back.
+        if (asked.failure !== undefined && asked.said === "" && !signal.aborted && !limit.aborted) {
+          this.logger.warn(`Turn ${turn.id} asks the model again: ${asked.failure}`);
+          asked = await this.ask(turn.id, request, signal, limit, text !== "", modelRequests);
         }
         if (signal.aborted) break;
+        text += asked.said;
+        const { calls, reason } = asked;
 
-        if (reason !== "tool-calls" || calls.length === 0) {
-          if (reason === "end" && text !== "") ending = "finished";
-          else if (reason) this.logger.warn(`Turn ${turn.id} ended unfinished: the model stopped with "${reason}"`);
+        if (asked.failure !== undefined) {
+          this.logger.error(`Turn ${turn.id} ended unfinished: ${asked.failure}`);
           break;
         }
-        const results = await this.tools.run(calls, context, (event) => {
-          this.streams.add(turn.id, event);
-        });
-        // Stored only now, calls and results together: a call is never in the chat without its result.
-        await this.repository.insertToolCalls(turn, results);
+        if (reason !== "tool-calls" || calls.length === 0) {
+          if (reason === "end" && text !== "") ending = "finished";
+          else this.logger.warn(`Turn ${turn.id} ended unfinished: the model stopped with "${reason ?? "nothing"}"`);
+          break;
+        }
+        const { results, waitedOut } = await this.tools.run(
+          calls,
+          context,
+          (event) => {
+            this.streams.add(turn.id, event);
+          },
+          waitBudget,
+          // Always calls and results together: a call is never in the chat without its result.
+          (done) => this.repository.insertToolCalls(turn, done),
+        );
+        if (waitedOut) {
+          this.logger.warn(`Turn ${turn.id} ended unfinished: a run it waited for had not ended in time`);
+          break;
+        }
         messages.push(
-          { role: "assistant", text: stepText, toolCalls: calls },
+          { role: "assistant", text: asked.stepText, toolCalls: calls },
           { role: "user", text: "", toolResults: results.map(toToolResult) },
         );
         if (step === maxStepsPerTurn) this.logger.warn(`Turn ${turn.id} ended unfinished: it took too many steps`);
@@ -150,6 +161,53 @@ export class TurnRunner implements OnApplicationShutdown {
       return;
     }
     await this.end(turn, text, ending, modelRequests);
+  }
+
+  /**
+   * One request to the model, cut off when its step's `limit` is reached. `said` is what it added to the
+   * answer, already sent to the streams; `failure` says why it gave no usable end, and is absent when it did.
+   */
+  private async ask(
+    turnId: string,
+    request: StepRequest,
+    signal: AbortSignal,
+    limit: AbortSignal,
+    answerHasText: boolean,
+    modelRequests: ModelRequest[],
+  ): Promise<{ said: string; stepText: string; calls: ToolCall[]; reason?: FinishReason; failure?: string }> {
+    if (!this.model) return { said: "", stepText: "", calls: [], failure: "no model is configured" };
+    const stepSignal = AbortSignal.any([signal, limit]);
+    const calls: ToolCall[] = [];
+    let said = "";
+    let stepText = "";
+    let reason: FinishReason | undefined;
+    let failure: string | undefined;
+    try {
+      for await (const event of this.model.step(request, stepSignal)) {
+        if (stepSignal.aborted) break;
+        if (event.type === "text") {
+          // A later step's text starts a new paragraph after what an earlier one said.
+          const piece = stepText === "" && answerHasText ? `\n\n${event.text}` : event.text;
+          stepText += event.text;
+          said += piece;
+          this.streams.add(turnId, { type: "text", text: piece });
+        } else if (event.type === "tool-call") {
+          calls.push(event.call);
+        } else if (event.type === "finish") {
+          modelRequests.push({ provider: this.model.provider, modelId: this.model.modelId, ...event.usage });
+          reason = event.reason;
+        } else {
+          failure = event.message;
+        }
+      }
+    } catch (error) {
+      // A request cut off at its limit may throw; anything else is not this step's to handle.
+      if (!limit.aborted || signal.aborted) throw error;
+    }
+    if (limit.aborted && !signal.aborted && (reason === undefined || reason === "aborted")) {
+      return { said, stepText, calls: [], failure: "the model took longer than a step may" };
+    }
+    return { said, stepText, calls, ...(reason && { reason }), ...(failure !== undefined && { failure }) };
   }
 
   /** What every step of the turn is sent: the fixed part, the chat so far, and where its question was asked. */

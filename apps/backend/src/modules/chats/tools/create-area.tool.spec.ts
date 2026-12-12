@@ -25,6 +25,7 @@ function setup(options: { saved?: Partial<SavedArea>[]; versionId?: string | nul
       Promise.resolve((options.saved ?? []).filter((saved) => saved.name?.toLowerCase() === name.toLowerCase())),
   };
   const context = {
+    signal: new AbortController().signal,
     userId: "user-1",
     versionId: options.versionId === undefined ? versionId : options.versionId,
   } as ToolContext;

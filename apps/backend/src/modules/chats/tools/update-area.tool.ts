@@ -30,6 +30,8 @@ export class UpdateAreaTool implements Tool<Input> {
 
   async execute({ area: areaName, name, shown }: Input, context: ToolContext): Promise<ToolResult> {
     const area = await context.area(areaName);
+    // A turn stopped during what came before changes nothing.
+    context.signal.throwIfAborted();
     await this.areas.update(context.userId, area.id, {
       ...(name !== undefined && { name }),
       ...(shown !== undefined && { visible: shown }),

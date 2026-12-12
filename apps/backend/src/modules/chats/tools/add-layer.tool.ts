@@ -50,6 +50,8 @@ export class AddLayerTool implements Tool<Input> {
     const existing = await this.layers.findByJob(context.userId, area.id, job.id);
     if (existing) return this.showAgain(existing, area, job.id, context);
     const name = await this.titleOf(job.dataset);
+    // A turn stopped during what came before changes nothing.
+    context.signal.throwIfAborted();
     // An ordinary layer, as the Datasets form adds one.
     await this.layers.create(context.userId, area.id, { jobId: job.id, name });
     return { output: `Added as the layer "${name}" of "${area.name}".`, drawn: job.id };
@@ -75,6 +77,8 @@ export class AddLayerTool implements Tool<Input> {
     const area = await this.shownArea(made.areaId, context);
     const existing = await this.layers.findByAgentResult(context.userId, area.id, made.id);
     if (existing) return this.showAgain(existing, area, made.id, context);
+    // A turn stopped during what came before changes nothing.
+    context.signal.throwIfAborted();
     await this.layers.create(context.userId, area.id, { agentResultId: made.id, name: made.title });
     return { output: `Added as the layer "${made.title}" of "${area.name}".`, drawn: made.id };
   }
@@ -87,7 +91,10 @@ export class AddLayerTool implements Tool<Input> {
         "The area this result was run on is not in the open version any more, so it cannot go on its map",
       );
     }
-    if (!area.visible) await this.areas.update(context.userId, area.id, { visible: true });
+    if (!area.visible) {
+      context.signal.throwIfAborted();
+      await this.areas.update(context.userId, area.id, { visible: true });
+    }
     return area;
   }
 
@@ -99,6 +106,7 @@ export class AddLayerTool implements Tool<Input> {
     context: ToolContext,
   ): Promise<ToolResult> {
     if (existing.visible) return { output: `It is already the layer "${existing.name}" of "${area.name}".`, drawn };
+    context.signal.throwIfAborted();
     await this.layers.update(context.userId, existing.id, { visible: true });
     return { output: `It was the hidden layer "${existing.name}" of "${area.name}", which is shown again.`, drawn };
   }

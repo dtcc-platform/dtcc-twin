@@ -182,6 +182,15 @@ function Chat({ active, chat, loading }: ChatProps) {
     }
   }
 
+  // A suggested question and "Try again" are sent as they are, with nowhere of their own to say why not.
+  function sendAsItIs(question: string): void {
+    setNotSent(undefined);
+    send(question).catch((error: unknown) => {
+      setNotSent(error instanceof Error ? error.message : "The question could not be sent.");
+    });
+  }
+  const readOnly = chat !== undefined && projectDeleted(chat);
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* Reversed, so the view stays at the newest text while an answer grows, unless the user has scrolled up. */}
@@ -197,12 +206,7 @@ function Chat({ active, chat, loading }: ChatProps) {
               <Suggestions
                 open={!inProject ? "nothing" : area === undefined ? "project" : "area"}
                 disabled={unavailable !== undefined}
-                onAsk={(question) => {
-                  setNotSent(undefined);
-                  send(question).catch((error: unknown) => {
-                    setNotSent(error instanceof Error ? error.message : "The question could not be sent.");
-                  });
-                }}
+                onAsk={sendAsItIs}
               />
               {notSent !== undefined && <p className="text-xs text-muted-foreground">{notSent}</p>}
             </div>
@@ -215,11 +219,13 @@ function Chat({ active, chat, loading }: ChatProps) {
                   : undefined
               }
               stream={answeringTurnId === null ? undefined : stream}
+              onTryAgain={answering || unavailable !== undefined || readOnly ? undefined : sendAsItIs}
             />
           )}
+          {items.length > 0 && notSent !== undefined && <p className="mt-2 text-xs text-muted-foreground">{notSent}</p>}
         </div>
       </div>
-      {chat !== undefined && projectDeleted(chat) ? (
+      {readOnly ? (
         <p className="border-t px-4 py-3 text-xs text-muted-foreground">
           This chat&apos;s project was deleted. You can still read it and download its files.
         </p>

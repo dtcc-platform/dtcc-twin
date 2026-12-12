@@ -1,5 +1,6 @@
 import type { ChatMessage, QuestionContext } from "@repo/contracts";
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { AreaChip } from "../area-chip/area-chip.tsx";
 import type { TurnStream } from "../use-turn-stream.ts";
 import { AnswerText } from "./answer-text/answer-text.tsx";
@@ -12,13 +13,22 @@ type MessageListProps = {
   sending: { text: string; areaName: string | null; inProject: boolean } | undefined;
   /** The answer being written to the last question, if one is. */
   stream: TurnStream | undefined;
+  /** Asks a question again as a new one. Absent while nothing can be sent. */
+  onTryAgain: ((question: string) => void) | undefined;
 };
 
 /** A chat's questions and answers, oldest first, ending with the answer that is still being written. */
-export function MessageList({ messages, sending, stream }: MessageListProps) {
+export function MessageList({ messages, sending, stream, onTryAgain }: MessageListProps) {
   // An answer is about the area its question was asked in.
   const asked = new Map<string, QuestionContext>();
-  for (const message of messages) if (message.kind === "question") asked.set(message.turnId, message.context);
+  const questions = new Map<string, string>();
+  for (const message of messages) {
+    if (message.kind !== "question") continue;
+    asked.set(message.turnId, message.context);
+    questions.set(message.turnId, message.text);
+  }
+  // Only the last answer can be tried again: a new question after it has moved the chat on.
+  const last = sending === undefined ? messages.at(-1) : undefined;
   const [running] = stream?.tools ?? [];
 
   return (
@@ -31,7 +41,23 @@ export function MessageList({ messages, sending, stream }: MessageListProps) {
             <div className="flex flex-col gap-2">
               <Chip area={areaOf(asked.get(message.turnId))} />
               {message.text !== "" && <AnswerText text={message.text} />}
-              {message.ending === "unfinished" && <FixedLine>Lurkie could not finish this answer.</FixedLine>}
+              {message.ending === "unfinished" && (
+                <div className="flex items-center gap-2">
+                  <FixedLine>Lurkie could not finish this answer.</FixedLine>
+                  {message === last && onTryAgain && questions.has(message.turnId) && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-6 rounded-full px-2.5 text-xs"
+                      onClick={() => {
+                        onTryAgain(questions.get(message.turnId) ?? "");
+                      }}
+                    >
+                      Try again
+                    </Button>
+                  )}
+                </div>
+              )}
               {message.offers.length > 0 && <Offers offers={message.offers} askedIn={asked.get(message.turnId)} />}
             </div>
           )}

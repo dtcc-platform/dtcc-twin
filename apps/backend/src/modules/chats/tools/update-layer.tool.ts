@@ -53,6 +53,8 @@ export class UpdateLayerTool implements Tool<Input> {
         `"${area.name}" has ${String(matching.length)} layers named "${wanted}". Name one by its result: ${candidates}`,
       );
     }
+    // A turn stopped during what came before changes nothing.
+    context.signal.throwIfAborted();
     for (const layer of matching) await this.layers.update(context.userId, layer.id, { visible: shown });
     const changed = quoted(matching);
     return {

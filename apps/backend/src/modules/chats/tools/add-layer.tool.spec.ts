@@ -66,6 +66,7 @@ function setup(options: Options = {}) {
         : Promise.resolve({ title: "LoD1 Buildings" } as Dataset),
   };
   const context = {
+    signal: new AbortController().signal,
     userId: "user-1",
     areaId: haga.id,
     areas: () => Promise.resolve(options.areas ?? [haga, centrum]),

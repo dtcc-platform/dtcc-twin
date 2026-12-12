@@ -16,6 +16,7 @@ function setup(options: { noArea?: boolean } = {}) {
     },
   };
   const context = {
+    signal: new AbortController().signal,
     userId: "user-1",
     area: (name?: string) => {
       asked.push(name);

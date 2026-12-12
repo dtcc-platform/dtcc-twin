@@ -18,6 +18,7 @@ function setup(layers: Partial<Layer>[], options: { noArea?: boolean } = {}) {
     },
   };
   const context = {
+    signal: new AbortController().signal,
     userId: "user-1",
     area: (name?: string) => {
       asked.push(name);
