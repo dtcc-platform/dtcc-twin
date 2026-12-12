@@ -1,7 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { areaQueries } from "@/api/areas";
 import { chatQueries, chatStreams } from "@/api/chats";
 import { ApiError } from "@/api/client/api-error";
+import { layerQueries } from "@/api/layers";
 
 /** What a tool Lurkie is running says of itself: the line to show, what a run is of, and when it started. */
 export type RunningTool = { id: string; label: string; subject: string | null; startedAt: string };
@@ -56,6 +58,9 @@ export function useTurnStream(chatId: string, turnId: string | null): TurnStream
               setStream(
                 (current) => current && { ...current, tools: current.tools.filter((tool) => tool.id !== ended) },
               );
+              // A tool can have added an area or a layer, or shown or hidden one: the workspace reads them again.
+              void client.invalidateQueries({ queryKey: areaQueries.all });
+              void client.invalidateQueries({ queryKey: layerQueries.all });
             }
           }
         } catch (error) {

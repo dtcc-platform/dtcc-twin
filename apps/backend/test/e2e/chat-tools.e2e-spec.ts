@@ -160,7 +160,12 @@ describe("Chat tools (e2e)", () => {
 
     expect(model.requests).toHaveLength(1);
     const [step] = model.requests;
-    expect(step?.tools.map((tool) => tool.name)).toEqual(["get_dataset_parameters", "run_dataset"]);
+    expect(step?.tools.map((tool) => tool.name)).toEqual([
+      "get_dataset_parameters",
+      "run_dataset",
+      "add_layer",
+      "update_layer",
+    ]);
     expect(step?.system).toContain("You are Lurkie");
     expect(step?.system).toContain("- buildings: Buildings. Buildings with their heights. Web formats: geojson.");
     expect(step?.system).toContain("- trees: Trees. Tree heights. Web formats: tif, png.");

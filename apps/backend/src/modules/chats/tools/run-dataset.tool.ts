@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { BadRequestException, Injectable } from "@nestjs/common";
-import type { Dataset, Job } from "@repo/contracts";
+import type { Area, Dataset, Job, Offer } from "@repo/contracts";
 import { z } from "zod";
 import { swerefBounds } from "../../../common/geo/sweref.js";
 import { PackageStorage } from "../../../infra/storage/package-storage.js";
@@ -8,6 +8,7 @@ import { DatasetsService } from "../../datasets/datasets.service.js";
 import { JobsService } from "../../jobs/jobs.service.js";
 import { maxJobsPerTurn } from "../chats.constants.js";
 import { stockholmTime } from "../stockholm-time.js";
+import { drawableFormats, drawsOnMap } from "./drawable-formats.js";
 import { humanize } from "./humanize.js";
 import { isSetByTheRun } from "./run-parameters.js";
 import type { StartedJob, Tool, ToolContext, ToolLabel, ToolResult } from "./tool.js";
@@ -35,9 +36,6 @@ const input = z.strictObject({
     ),
 });
 type Input = z.infer<typeof input>;
-
-// What the map draws comes first, as in the Datasets form: an image for a raster, shapes for the rest.
-const preferredFormats = ["png", "geojson"];
 
 @Injectable()
 export class RunDatasetTool implements Tool<Input> {
@@ -79,6 +77,7 @@ export class RunDatasetTool implements Tool<Input> {
       ...(artifactFormat !== undefined && { artifactFormat }),
     };
     const about = `${dataset.name} on "${area.name}"`;
+    const offers = (job: Job) => ({ offers: offersOf(job, dataset, area) });
 
     const startedByTurn = await context.startedJobs();
     // A turn that starts again is asked for its runs again, each under a new call id: a job an earlier start
@@ -87,11 +86,14 @@ export class RunDatasetTool implements Tool<Input> {
       const left = await this.jobs.get(context.userId, id);
       if (!asksForTheSame(left, body)) continue;
       await context.jobStarted(left.id);
-      return { job: left, about };
+      return { job: left, about, areaId: area.id, ...offers(left) };
     }
     if (!fresh) {
       const same = await this.jobs.findSame(context.userId, body);
-      if (same) return { job: same, about, reused: !startedByTurn.some(({ id }) => id === same.id) };
+      if (same) {
+        const reused = !startedByTurn.some(({ id }) => id === same.id);
+        return { job: same, about, areaId: area.id, ...offers(same), reused };
+      }
     }
     if (startedByTurn.length >= maxJobsPerTurn) {
       throw new BadRequestException(
@@ -104,7 +106,7 @@ export class RunDatasetTool implements Tool<Input> {
     // An ordinary job, as the Datasets form starts one: the same limit, and the same place in Downloads.
     const job = await this.jobs.create(context.userId, body);
     await context.jobStarted(job.id);
-    return { job, about };
+    return { job, about, areaId: area.id, ...offers(job) };
   }
 
   async completed(job: Job, { reused }: StartedJob): Promise<ToolResult> {
@@ -119,6 +121,22 @@ export class RunDatasetTool implements Tool<Input> {
       },
     };
   }
+}
+
+/**
+ * What the run's answer lets the user do with its result: put it on the map of the area it was run on when the
+ * map can draw its file, and download its package and that file.
+ */
+function offersOf(job: Job, dataset: Dataset, area: Area): Offer[] {
+  const title = `${dataset.title} on "${area.name}"`;
+  const { id: jobId, artifactFormat: format } = job;
+  return [
+    ...(drawsOnMap(format)
+      ? [{ kind: "show-on-map" as const, jobId, areaId: area.id, layerName: dataset.title, title }]
+      : []),
+    { kind: "download-package", jobId, title },
+    ...(format === null ? [] : [{ kind: "download-artifact" as const, jobId, format, title }]),
+  ];
 }
 
 function asksForTheSame(job: Job, body: { dataset: string; parameters: unknown; artifactFormat?: string }): boolean {
@@ -161,6 +179,6 @@ function formatFor(
 }
 
 function rank(format: string): number {
-  const index = preferredFormats.indexOf(format);
-  return index === -1 ? preferredFormats.length : index;
+  const index = drawableFormats.indexOf(format);
+  return index === -1 ? drawableFormats.length : index;
 }

@@ -16,6 +16,11 @@ export class LayersService {
     return { ...page, limit, offset };
   }
 
+  /** The area's layer that shows the job, if it has one. */
+  findByJob(userId: string, areaId: string, jobId: string): Promise<Layer | undefined> {
+    return this.repository.findByJob(userId, areaId, jobId);
+  }
+
   async create(userId: string, areaId: string, body: CreateLayerBody): Promise<Layer> {
     if (!(await this.jobs.exists(userId, body.jobId))) {
       throw new NotFoundException(`Job ${body.jobId} not found`);

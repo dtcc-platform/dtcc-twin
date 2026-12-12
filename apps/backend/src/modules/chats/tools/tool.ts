@@ -1,4 +1,4 @@
-import type { Area, Job } from "@repo/contracts";
+import type { Area, Job, Offer } from "@repo/contracts";
 import type { z } from "zod";
 import type { StartedByTurn } from "../chat-turns.table.js";
 
@@ -27,19 +27,28 @@ export type ToolContext = {
    * model is to be told when there is none. Nothing outside the open version can be reached through it.
    */
   area(name?: string): Promise<Area>;
+  /** The open version's areas, the only ones a tool acts on; none when no version is open. */
+  areas(): Promise<Area[]>;
+  /** The area this chat last ran the job on or used it for; undefined for a job the chat has no result of. */
+  resultAreaId(jobId: string): Promise<string | undefined>;
 };
 
 /** The line shown while the tool runs. `subject` names a run the user may have to wait for, such as "Buildings". */
 export type ToolLabel = { text: string; subject?: string };
 
-/** What goes back to the model: anything that can be written as JSON. */
-export type ToolResult = { output: unknown };
+/**
+ * What goes back to the model: anything that can be written as JSON. `offers` are buttons for the answer, which
+ * the model never sees. `drawn` is the job of a result the call put on the map, so its answer offers that no more.
+ */
+export type ToolResult = { output: unknown; offers?: Offer[]; drawn?: string };
 
 /**
- * A job for the loop to wait on; `about` says what it holds, such as `buildings on "Centrum"`. `reused` when the
- * call started nothing and the job is an earlier one that asked for the same.
+ * A job for the loop to wait on; `about` says what it holds, such as `buildings on "Centrum"`, and `areaId` is the
+ * area it is run on: a job keeps none itself, and two areas can have the same box. `offers` are what
+ * its answer lets the user do with the result once the job has completed. `reused` when the call started nothing
+ * and the job is an earlier one that asked for the same.
  */
-export type StartedJob = { job: Job; about: string; reused?: boolean };
+export type StartedJob = { job: Job; about: string; areaId: string; offers?: Offer[]; reused?: boolean };
 
 /**
  * An ability the model can call that is not a Dataset. To add one: a class like this, and a line in `tools.ts`.

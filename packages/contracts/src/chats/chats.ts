@@ -47,6 +47,25 @@ export type QuestionContext = z.infer<typeof questionContextSchema>;
 export const answerEndingSchema = z.enum(["finished", "unfinished"]);
 export type AnswerEnding = z.infer<typeof answerEndingSchema>;
 
+/**
+ * Something an answer lets the user do with one click, on a result named by `title`. The kinds are fixed: a tool
+ * attaches them to its result, and nothing the model writes makes one.
+ */
+export const offerSchema = z.discriminatedUnion("kind", [
+  // Adds the job as a layer of the area it was run on, under `layerName`.
+  z.object({
+    kind: z.literal("show-on-map"),
+    jobId: z.uuid(),
+    areaId: z.uuid(),
+    layerName: z.string(),
+    title: z.string(),
+  }),
+  z.object({ kind: z.literal("download-package"), jobId: z.uuid(), title: z.string() }),
+  // The file the job added to its package in `format`.
+  z.object({ kind: z.literal("download-artifact"), jobId: z.uuid(), format: z.string(), title: z.string() }),
+]);
+export type Offer = z.infer<typeof offerSchema>;
+
 export const chatMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("question"),
@@ -64,6 +83,7 @@ export const chatMessageSchema = z.discriminatedUnion("kind", [
     turnId: z.uuid(),
     text: z.string(),
     ending: answerEndingSchema,
+    offers: z.array(offerSchema),
     createdAt: z.iso.datetime(),
   }),
 ]);

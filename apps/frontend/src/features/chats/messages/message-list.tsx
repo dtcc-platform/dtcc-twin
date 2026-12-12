@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { AreaChip } from "../area-chip/area-chip.tsx";
 import type { TurnStream } from "../use-turn-stream.ts";
 import { AnswerText } from "./answer-text/answer-text.tsx";
+import { Offers } from "./offers/offers.tsx";
 import { RunningLine } from "./running-line/running-line.tsx";
 
 type MessageListProps = {
@@ -31,6 +32,7 @@ export function MessageList({ messages, sending, stream }: MessageListProps) {
               <Chip area={areaOf(asked.get(message.turnId))} />
               {message.text !== "" && <AnswerText text={message.text} />}
               {message.ending === "unfinished" && <FixedLine>Lurkie could not finish this answer.</FixedLine>}
+              {message.offers.length > 0 && <Offers offers={message.offers} askedIn={asked.get(message.turnId)} />}
             </div>
           )}
         </li>

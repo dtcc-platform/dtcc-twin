@@ -3,6 +3,9 @@ import type { Area } from "@repo/contracts";
 import { AreasService } from "../../projects/areas/areas.service.js";
 import type { ToolContext } from "./tool.js";
 
+/** What the loop knows of a turn before any area is looked up. */
+type Fixed = Omit<ToolContext, "area" | "areas">;
+
 // As many as the workspace itself loads for a version.
 export const maxAreasPerVersion = 100;
 
@@ -11,8 +14,12 @@ export const maxAreasPerVersion = 100;
 export class ToolContexts {
   constructor(private readonly areas: AreasService) {}
 
-  create(where: Omit<ToolContext, "area">): ToolContext {
-    return { ...where, area: (name) => (name === undefined ? this.openArea(where) : this.namedArea(where, name)) };
+  create(where: Fixed): ToolContext {
+    return {
+      ...where,
+      area: (name) => (name === undefined ? this.openArea(where) : this.namedArea(where, name)),
+      areas: () => this.areasOf(where),
+    };
   }
 
   /** The open version's areas, in the order the workspace lists them; none when no version is open. */
@@ -21,12 +28,12 @@ export class ToolContexts {
     return (await this.areas.list(userId, versionId, { limit: maxAreasPerVersion, offset: 0 })).items;
   }
 
-  private async openArea({ userId, areaId }: Omit<ToolContext, "area">): Promise<Area> {
+  private async openArea({ userId, areaId }: Fixed): Promise<Area> {
     if (areaId === null) throw new BadRequestException("No area is open");
     return this.areas.get(userId, areaId);
   }
 
-  private async namedArea(where: Omit<ToolContext, "area">, name: string): Promise<Area> {
+  private async namedArea(where: Fixed, name: string): Promise<Area> {
     if (where.versionId === null) throw new BadRequestException("No version is open, so there are no areas");
     const areas = await this.areasOf(where);
     const wanted = name.trim().toLowerCase();

@@ -48,12 +48,20 @@ type Options = {
   startedByTurn?: StartedByTurn[];
   /** Which start of the turn this is. */
   attempt?: number;
+  /** What the job that gets created is, beyond a smoke run with a png file. */
+  job?: Partial<Job>;
 };
 
 function setup(options: Options = {}) {
   const created: { userId: string; body: CreateJobBody }[] = [];
   const startedByTurn = [...(options.startedByTurn ?? [])];
-  const job = { id: "job-1", dataset: "smoke", artifactFormat: "png", completedAt: "2026-12-12T10:05:00.000Z" } as Job;
+  const job = {
+    id: "job-1",
+    dataset: "smoke",
+    artifactFormat: "png",
+    completedAt: "2026-12-12T10:05:00.000Z",
+    ...options.job,
+  } as Job;
   const datasets = { get: () => Promise.resolve(smoke) };
   const jobs = {
     create: (userId: string, body: CreateJobBody) => {
@@ -104,13 +112,33 @@ describe("run_dataset", () => {
 
     const started = await tool.execute({ dataset: "smoke" }, context);
 
-    expect(started).toEqual({ job, about: 'smoke on "Centrum"' });
+    expect(started).toMatchObject({ job, about: 'smoke on "Centrum"' });
+    expect(started).not.toHaveProperty("reused");
     expect(created).toHaveLength(1);
     expect(created[0]?.userId).toBe("user-1");
     expect(created[0]?.body).toMatchObject({ dataset: "smoke", artifactFormat: "png" });
     const bounds = created[0]?.body.parameters["bounds"] as number[];
     expect(bounds).toHaveLength(4);
     expect(bounds.every(Number.isInteger)).toBe(true);
+  });
+
+  it("offers the result for the map of its area and as downloads, by what its file is", async () => {
+    const title = 'Smoke on "Centrum"';
+    const png = setup();
+    expect((await png.tool.execute({ dataset: "smoke" }, png.context)).offers).toEqual([
+      { kind: "show-on-map", jobId: "job-1", areaId: centrum.id, layerName: "Smoke", title },
+      { kind: "download-package", jobId: "job-1", title },
+      { kind: "download-artifact", jobId: "job-1", format: "png", title },
+    ]);
+
+    // The map draws no tif: it is a download only.
+    const tif = setup({ job: { artifactFormat: "tif" } });
+    const tifOffers = (await tif.tool.execute({ dataset: "smoke", format: "tif" }, tif.context)).offers ?? [];
+    expect(tifOffers.map((offer) => offer.kind)).toEqual(["download-package", "download-artifact"]);
+
+    const none = setup({ job: { artifactFormat: null } });
+    const packageOnly = await none.tool.execute({ dataset: "smoke", parameters: { product: "slice" } }, none.context);
+    expect(packageOnly.offers).toEqual([{ kind: "download-package", jobId: "job-1", title }]);
   });
 
   it("asks for the named format, and for none when the product offers none with these parameters", async () => {
@@ -174,7 +202,7 @@ describe("run_dataset", () => {
     const earlier = { id: "job-0", dataset: "smoke", state: "completed" } as Job;
     const used = setup({ earlier });
 
-    expect(await used.tool.execute({ dataset: "smoke" }, used.context)).toEqual({
+    expect(await used.tool.execute({ dataset: "smoke" }, used.context)).toMatchObject({
       job: earlier,
       about: 'smoke on "Centrum"',
       reused: true,
@@ -194,10 +222,9 @@ describe("run_dataset", () => {
     const left = await ownJob("failed");
     const again = setup({ earlier: left, startedByTurn: [{ id: "job-0", attempt: 1 }], attempt: 2 });
 
-    expect(await again.tool.execute({ dataset: "smoke", fresh: true }, again.context)).toEqual({
-      job: left,
-      about: 'smoke on "Centrum"',
-    });
+    const back = await again.tool.execute({ dataset: "smoke", fresh: true }, again.context);
+    expect(back).toMatchObject({ job: left, about: 'smoke on "Centrum"' });
+    expect(back).not.toHaveProperty("reused");
     expect(again.created).toEqual([]);
     // Asked for in this start now: a second fresh call for the same is a new run.
     expect(again.startedByTurn).toEqual([{ id: "job-0", attempt: 2 }]);
@@ -233,10 +260,10 @@ describe("run_dataset", () => {
   it("gives the completed job's id and whole manifest, and says when it was an earlier run", async () => {
     const { tool, job } = setup();
 
-    expect(await tool.completed(job, { job, about: "smoke", reused: true })).toMatchObject({
+    expect(await tool.completed(job, { job, about: "smoke", areaId: centrum.id, reused: true })).toMatchObject({
       output: { result: "job-1", reused: "An earlier run was used; nothing was run now." },
     });
-    expect(await tool.completed(job, { job, about: "smoke" })).toEqual({
+    expect(await tool.completed(job, { job, about: "smoke", areaId: centrum.id })).toEqual({
       output: {
         result: "job-1",
         dataset: "smoke",

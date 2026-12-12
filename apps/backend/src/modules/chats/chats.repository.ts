@@ -6,6 +6,7 @@ import type {
   ChatListQuery,
   ChatMessage,
   ChatTurn,
+  Offer,
   QuestionContext,
   UpdateChatBody,
 } from "@repo/contracts";
@@ -27,7 +28,7 @@ export type StoredMessage =
 
 export type TurnEnding = {
   state: "done" | "failed";
-  answer: { text: string; ending: AnswerEnding };
+  answer: { text: string; ending: AnswerEnding; offers: Offer[] };
   modelRequests: ModelRequest[];
 };
 
@@ -224,6 +225,26 @@ export class ChatsRepository {
       .where(eq(chatTurns.id, turn.id));
   }
 
+  /** The area the chat last ran the job on or used it for, as its tool calls recorded it. */
+  async findResultAreaId(chatId: string, jobId: string): Promise<string | undefined> {
+    const rows = await this.db
+      .select({ toolCalls: chatMessages.toolCalls })
+      .from(chatMessages)
+      .where(and(eq(chatMessages.chatId, chatId), eq(chatMessages.kind, "tools")))
+      .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
+    return rows.flatMap((row) => row.toolCalls ?? []).findLast(({ job }) => job?.id === jobId)?.job?.areaId;
+  }
+
+  /** Every tool call the turn has made with its result, oldest first, whichever start of the turn made it. */
+  async findToolCalls(turnId: string): Promise<StoredToolCall[]> {
+    const rows = await this.db
+      .select({ toolCalls: chatMessages.toolCalls })
+      .from(chatMessages)
+      .where(and(eq(chatMessages.turnId, turnId), eq(chatMessages.kind, "tools")))
+      .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
+    return rows.flatMap((row) => row.toolCalls ?? []);
+  }
+
   async insertToolCalls(turn: ClaimedTurn, toolCalls: StoredToolCall[]): Promise<void> {
     await this.db
       .insert(chatMessages)
@@ -291,7 +312,7 @@ function toMessage(row: typeof chatMessages.$inferSelect): ChatMessage {
   };
   return row.kind === "question"
     ? { ...base, kind: "question", context: row.context ?? nowhere }
-    : { ...base, kind: "answer", ending: row.ending ?? "unfinished" };
+    : { ...base, kind: "answer", ending: row.ending ?? "unfinished", offers: row.offers ?? [] };
 }
 
 function toTurn(row: typeof chatTurns.$inferSelect): ChatTurn {

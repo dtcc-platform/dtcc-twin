@@ -1,5 +1,5 @@
 import { HttpException, Injectable, Logger } from "@nestjs/common";
-import type { ChatStreamEvent, Job } from "@repo/contracts";
+import type { ChatStreamEvent, Job, Offer } from "@repo/contracts";
 import { z } from "zod";
 import { ValidationException } from "../../../common/errors/validation.exception.js";
 import type { ToolCall, ToolDefinition } from "../../../infra/model/model.client.js";
@@ -74,7 +74,8 @@ export class ToolRunner {
           waiting.push({ index, call, tool, started: outcome });
           continue;
         }
-        results[index] = succeeded(call, outcome.output);
+        const { output, offers, drawn } = outcome;
+        results[index] = { ...succeeded(call, output), ...(offers && { offers }), ...(drawn && { drawn }) };
       } catch (error) {
         if (context.signal.aborted) throw error;
         results[index] = failed(call, this.reasonOf(error, call));
@@ -93,7 +94,7 @@ export class ToolRunner {
     );
     for (const [position, { index, call, tool, started }] of waiting.entries()) {
       const job = jobs[position] ?? started.job;
-      const about = { job: { id: job.id, about: started.about } };
+      const about = { job: { id: job.id, about: started.about, areaId: started.areaId } };
       results[index] = { ...(await this.ended(job, call, tool, started, context)), ...about };
     }
     return results;
@@ -110,9 +111,11 @@ export class ToolRunner {
     // The Engine passes on what kind of error it was and nothing more.
     if (job.state !== "completed")
       return failed(call, `${job.error ?? "The run failed"}. The reason is not available.`);
-    if (!tool.completed) return succeeded(call, "Completed.");
+    // What a completed job offers is the tool's to say when it starts it; a job that did not complete offers nothing.
+    const offers: { offers?: Offer[] } = started.offers ? { offers: started.offers } : {};
+    if (!tool.completed) return { ...succeeded(call, "Completed."), ...offers };
     try {
-      return succeeded(call, (await tool.completed(job, started, context)).output);
+      return { ...succeeded(call, (await tool.completed(job, started, context)).output), ...offers };
     } catch (error) {
       if (context.signal.aborted) throw error;
       return failed(call, this.reasonOf(error, call));

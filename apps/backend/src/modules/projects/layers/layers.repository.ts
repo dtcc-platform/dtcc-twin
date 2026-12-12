@@ -43,6 +43,17 @@ export class LayersRepository {
     return row && toLayer(row);
   }
 
+  /** The area's layer that shows the job, the first added when there are several. */
+  async findByJob(userId: string, areaId: string, jobId: string): Promise<Layer | undefined> {
+    const [row] = await this.db
+      .select()
+      .from(layers)
+      .where(and(eq(layers.areaId, areaId), eq(layers.jobId, jobId), layerOwnedBy(this.db, userId)))
+      .orderBy(asc(layers.createdAt), asc(layers.id))
+      .limit(1);
+    return row && toLayer(row);
+  }
+
   /** Undefined when the area isn't the user's. Without a color, the layer gets the palette's next for the area. */
   async insert(userId: string, areaId: string, values: CreateLayerBody): Promise<Layer | undefined> {
     return this.db.transaction(async (tx) => {

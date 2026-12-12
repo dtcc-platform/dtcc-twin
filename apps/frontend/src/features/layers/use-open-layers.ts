@@ -4,7 +4,7 @@ import { layerQueries } from "@/api/layers";
 import { useOpenArea } from "@/features/workspace/use-open-area";
 
 /** An area's layers, in the order they were added: the backend's largest page. */
-function areaLayers(areaId: string) {
+export function areaLayers(areaId: string) {
   return layerQueries.list(areaId, { limit: 100 });
 }
 

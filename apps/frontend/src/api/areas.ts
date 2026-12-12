@@ -1,6 +1,7 @@
 import type { Area, AreaPage, CreateAreaBody, OffsetPaginationQuery, UpdateAreaBody } from "@repo/contracts";
 import { mutationOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "./client/api-client.ts";
+import { layerQueries } from "./layers.ts";
 import { projectQueries } from "./projects.ts";
 import { versionQueries } from "./versions.ts";
 
@@ -41,9 +42,11 @@ export const areaMutations = {
 };
 
 // A change to an area edits its version and project too, which moves their edited times.
+// An area takes its layers with it when it goes, so what was read of them is read again.
 function invalidate(client: QueryClient) {
   return Promise.all([
     client.invalidateQueries({ queryKey: all }),
+    client.invalidateQueries({ queryKey: layerQueries.all }),
     client.invalidateQueries({ queryKey: versionQueries.all }),
     client.invalidateQueries({ queryKey: projectQueries.all }),
   ]);

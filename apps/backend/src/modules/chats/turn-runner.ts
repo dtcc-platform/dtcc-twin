@@ -8,6 +8,7 @@ import {
   type ToolCall,
   type ToolResult,
 } from "../../infra/model/model.client.js";
+import { answerOffers } from "./answer-offers.js";
 import type { StoredToolCall } from "./chat-messages.table.js";
 import type { ModelRequest } from "./chat-turns.table.js";
 import { maxAttemptsPerTurn, maxOutputTokensPerStep, maxStepsPerTurn } from "./chats.constants.js";
@@ -159,6 +160,7 @@ export class TurnRunner implements OnApplicationShutdown {
       attempt: turn.attempts,
       startedJobs: () => this.repository.findStartedJobs(turn.id),
       jobStarted: (jobId) => this.repository.saveStartedJob(turn, jobId),
+      resultAreaId: (jobId) => this.repository.findResultAreaId(turn.chatId, jobId),
     });
     return {
       system: `${fixedText}\n\n${catalogue}`,
@@ -174,7 +176,9 @@ export class TurnRunner implements OnApplicationShutdown {
     modelRequests: ModelRequest[],
   ): Promise<void> {
     const state = ending === "finished" ? "done" : "failed";
-    const ended = await this.repository.endTurn(turn, { state, answer: { text, ending }, modelRequests });
+    // Read from what is stored, so an answer written after a restart offers what its earlier start ran too.
+    const offers = answerOffers(await this.repository.findToolCalls(turn.id));
+    const ended = await this.repository.endTurn(turn, { state, answer: { text, ending, offers }, modelRequests });
     if (ended) this.streams.add(turn.id, { type: "finished", outcome: state });
     // Not this run's to end: its chat was deleted meanwhile, or it was already ended. Nothing more will come.
     else this.streams.close(turn.id);

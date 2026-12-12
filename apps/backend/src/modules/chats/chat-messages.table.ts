@@ -1,4 +1,4 @@
-import type { QuestionContext } from "@repo/contracts";
+import type { Offer, QuestionContext } from "@repo/contracts";
 import { sql } from "drizzle-orm";
 import { index, jsonb, snakeCase, text, uuid } from "drizzle-orm/pg-core";
 import { timestamps } from "../../infra/database/columns.js";
@@ -7,10 +7,17 @@ import { chatTurns } from "./chat-turns.table.js";
 import { chats } from "./chats.table.js";
 
 /**
- * One call the model made in a step, with what it got back. `job` is the job the call started or used, and what
- * it holds in a few words, such as `buildings on "Centrum"`.
+ * One call the model made in a step, with what it got back. `job` is the job the call started or used, what it
+ * holds in a few words, such as `buildings on "Centrum"`, and the area it was run on.
  */
-export type StoredToolCall = ToolCall & Omit<ToolResult, "toolCallId"> & { job?: { id: string; about: string } };
+export type StoredToolCall = ToolCall &
+  Omit<ToolResult, "toolCallId"> & {
+    job?: { id: string; about: string; areaId: string };
+    /** What the call's result lets the user do: buttons for the turn's answer. */
+    offers?: Offer[];
+    /** The job of a result the call put on the map. */
+    drawn?: string;
+  };
 
 export const chatMessages = snakeCase.table(
   "chat_messages",
@@ -31,6 +38,8 @@ export const chatMessages = snakeCase.table(
     ending: text({ enum: ["finished", "unfinished"] }),
     // A question's only: where it was asked.
     context: jsonb().$type<QuestionContext>(),
+    // An answer's only: what its turn's results let the user do.
+    offers: jsonb().$type<Offer[]>(),
     // A "tools" row's only. Stored once every call has its result: a provider refuses a call left unanswered.
     toolCalls: jsonb().$type<StoredToolCall[]>(),
     ...timestamps,

@@ -9,6 +9,7 @@ import {
   createChatBodySchema,
   maxChatTitleLength,
   maxQuestionLength,
+  offerSchema,
   sendQuestionBodySchema,
   updateChatBodySchema,
 } from "./chats.js";
@@ -85,7 +86,16 @@ describe("chatMessageSchema", () => {
   it("tells a question from an answer by its kind", () => {
     const context = { ...nowhere, projectName: null, versionName: null, areaName: null };
     const question = { kind: "question", id, chatId: id, turnId: id, text: "Hi", context, createdAt: now };
-    const answer = { kind: "answer", id, chatId: id, turnId: id, text: "Hello", ending: "finished", createdAt: now };
+    const answer = {
+      kind: "answer",
+      id,
+      chatId: id,
+      turnId: id,
+      text: "Hello",
+      ending: "finished",
+      offers: [{ kind: "download-package", jobId: id, title: "Buildings on Centrum" }],
+      createdAt: now,
+    };
 
     expect(chatMessageSchema.parse(question)).toEqual(question);
     expect(chatMessageSchema.parse(answer)).toEqual(answer);
@@ -93,9 +103,42 @@ describe("chatMessageSchema", () => {
   });
 });
 
+describe("offerSchema", () => {
+  const title = "Buildings on Centrum";
+
+  it("takes the three things an answer can offer, and nothing else", () => {
+    const onMap = { kind: "show-on-map", jobId: id, areaId: id, layerName: "Buildings", title };
+    const file = { kind: "download-artifact", jobId: id, format: "geojson", title };
+
+    expect(offerSchema.parse(onMap)).toEqual(onMap);
+    expect(offerSchema.parse({ kind: "download-package", jobId: id, title })).toEqual({
+      kind: "download-package",
+      jobId: id,
+      title,
+    });
+    expect(offerSchema.parse(file)).toEqual(file);
+    expect(offerSchema.safeParse({ kind: "remove-layer", jobId: id, title }).success).toBe(false);
+  });
+
+  it("needs the area a result is shown on", () => {
+    expect(offerSchema.safeParse({ kind: "show-on-map", jobId: id, layerName: "Buildings", title }).success).toBe(
+      false,
+    );
+  });
+});
+
 describe("chatMessageListSchema", () => {
   it("strips what a stored message has beyond a question or an answer", () => {
-    const answer = { kind: "answer", id, chatId: id, turnId: id, text: "Hello", ending: "finished", createdAt: now };
+    const answer = {
+      kind: "answer",
+      id,
+      chatId: id,
+      turnId: id,
+      text: "Hello",
+      ending: "finished",
+      offers: [],
+      createdAt: now,
+    };
 
     expect(chatMessageListSchema.parse({ items: [{ ...answer, context: null, modelRequests: [] }] })).toEqual({
       items: [answer],
