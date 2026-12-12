@@ -43,8 +43,15 @@ export function useViewerChangesStore<T>(selector: (state: ViewerChangesState) =
   return useStore(store, selector);
 }
 
-/** `items` with the viewer's changes laid over them; the same array when none of them is changed. */
-export function withViewerChanges<T extends { id: string }>(items: T[], changes: Record<string, Partial<T>>): T[] {
-  if (!items.some((item) => item.id in changes)) return items;
-  return items.map((item) => (item.id in changes ? { ...item, ...changes[item.id] } : item));
+/**
+ * `items` as the reader sees them: as saved for one who may edit, and with the viewer's changes laid over them for
+ * one who may not. The same array when nothing is laid over it.
+ */
+export function withViewerChanges<T extends { id: string }>(
+  canEdit: boolean,
+  items: T[],
+  changes: Record<string, Partial<Omit<T, "id">>>,
+): T[] {
+  if (canEdit || !items.some((item) => Object.hasOwn(changes, item.id))) return items;
+  return items.map((item) => (Object.hasOwn(changes, item.id) ? { ...item, ...changes[item.id] } : item));
 }

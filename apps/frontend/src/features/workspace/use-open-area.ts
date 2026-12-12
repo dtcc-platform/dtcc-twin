@@ -27,7 +27,7 @@ export function useOpenArea(): { versionId: string | null; areas: Area[]; area: 
   const versionId = version.status === "open" ? version.version.id : null;
   const query = useQuery({ ...versionAreas(versionId ?? "", scope), enabled: versionId !== null });
   const saved = versionId === null ? [] : (query.data?.items ?? []);
-  const areas = canEdit ? saved : withViewerChanges(saved, changes);
+  const areas = withViewerChanges(canEdit, saved, changes);
 
   return { versionId, areas, area: pickArea(areas, linkedId) };
 }

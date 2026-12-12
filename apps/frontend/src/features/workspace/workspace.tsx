@@ -1,8 +1,10 @@
 import { MapIcon } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { MapProvider } from "react-map-gl/maplibre";
 import { useStore } from "zustand";
+import { authQueries } from "@/api/auth";
 import { Button } from "@/components/ui/button";
 import { AreaBoxes } from "@/features/area/box/area-boxes";
 import { AreaDraw } from "@/features/area/box/area-draw";
@@ -26,7 +28,10 @@ const column = "pointer-events-none flex w-88 flex-col gap-2 *:pointer-events-au
 
 export function Workspace() {
   const [store] = useState(createWorkspaceStore);
-  const [viewerChanges] = useState(createViewerChangesStore);
+  // A viewer's changes are that reader's: logging in or out starts over, like the cache on login.
+  const reader = useQuery(authQueries.me()).data?.id ?? null;
+  const [viewerChangesOf, setViewerChangesOf] = useState(() => ({ reader, store: createViewerChangesStore() }));
+  if (viewerChangesOf.reader !== reader) setViewerChangesOf({ reader, store: createViewerChangesStore() });
   const right = useStore(store, (state) => state.right);
   const { closeRight } = useStore(store, (state) => state.actions);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -56,7 +61,7 @@ export function Workspace() {
   return (
     <MapProvider>
       <WorkspaceStoreContext value={store}>
-        <ViewerChangesStoreContext value={viewerChanges}>
+        <ViewerChangesStoreContext value={viewerChangesOf.store}>
           <AreaStoreContext value={areaStore}>
             <MapView>
               <AreaBoxes />

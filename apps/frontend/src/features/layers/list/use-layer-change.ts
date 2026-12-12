@@ -23,6 +23,6 @@ export function useLayerChange(canEdit: boolean): {
   };
 }
 
-function changeFailed(error: Error) {
+export function changeFailed(error: Error) {
   toast.error("Couldn't change the layer", { description: error.message });
 }

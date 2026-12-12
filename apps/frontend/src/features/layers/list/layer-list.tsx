@@ -2,10 +2,8 @@ import { nextLayerColor, type Layer } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon, LockOpenIcon } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 import { isActiveJob, jobQueries } from "@/api/jobs";
 import { layerMutations } from "@/api/layers";
-import { useLayerChange } from "@/features/layers/use-layer-change";
 import { MoreButton } from "@/components/common/more-button";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +19,7 @@ import { useAccess } from "@/features/workspace/use-open-project";
 import { ColorPicker } from "./color-picker/color-picker.tsx";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerProblem } from "./layer-status.ts";
+import { changeFailed, useLayerChange } from "./use-layer-change.ts";
 
 /** An area's layers, in the order they were added, each spinning until its job is done. */
 export function LayerList({ layers }: { layers: Layer[] }) {
@@ -99,9 +98,7 @@ function LayerItem({ layer, access: { scope, canEdit }, resetColor }: LayerItemP
                   variant="destructive"
                   disabled={remove.isPending}
                   onClick={() => {
-                    remove.mutate(layer.id, {
-                      onError: (error) => toast.error("Couldn't change the layer", { description: error.message }),
-                    });
+                    remove.mutate(layer.id, { onError: changeFailed });
                   }}
                 >
                   Delete

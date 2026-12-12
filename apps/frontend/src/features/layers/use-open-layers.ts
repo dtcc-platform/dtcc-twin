@@ -18,7 +18,7 @@ export function useOpenLayers(): Layer[] {
   const changes = useViewerChangesStore((state) => state.layers);
   const layers = useQuery({ ...areaLayers(area?.id ?? "", scope), enabled: area !== undefined });
   const saved = area ? (layers.data?.items ?? []) : [];
-  return canEdit ? saved : withViewerChanges(saved, changes);
+  return withViewerChanges(canEdit, saved, changes);
 }
 
 /** The layers the map draws: the shown layers of every shown area of the open version. */
@@ -31,7 +31,7 @@ export function useShownLayers(): Layer[] {
     queries: areas.filter((area) => area.visible).map((area) => areaLayers(area.id, scope)),
     combine: (results) => {
       const saved = results.flatMap((result) => result.data?.items ?? []);
-      return (canEdit ? saved : withViewerChanges(saved, changes)).filter((layer) => layer.visible);
+      return withViewerChanges(canEdit, saved, changes).filter((layer) => layer.visible);
     },
   });
 }
