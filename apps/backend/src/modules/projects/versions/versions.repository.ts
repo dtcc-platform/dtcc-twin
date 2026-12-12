@@ -4,7 +4,8 @@ import type { UpdateVersionBody, Version } from "@repo/contracts";
 import { and, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
 import type { Database, Transaction } from "../../../infra/database/database.js";
 import { defaultName } from "../default-name.js";
-import { projectReachableBy, touchProject, type Caller } from "../projects.repository.js";
+import type { Caller } from "../caller.js";
+import { projectReachableBy, touchProject } from "../projects.repository.js";
 import { projects } from "../projects.table.js";
 import { versions } from "./versions.table.js";
 

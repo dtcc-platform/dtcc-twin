@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import type { Area, AreaPage, CreateAreaBody, OffsetPaginationQuery, UpdateAreaBody } from "@repo/contracts";
-import type { Caller } from "../projects.repository.js";
+import type { Caller } from "../caller.js";
 import { AreasRepository } from "./areas.repository.js";
 
 @Injectable()
@@ -11,6 +11,12 @@ export class AreasService {
     const page = await this.repository.findPage(caller, versionId, limit, offset);
     if (!page) throw new NotFoundException(`Version ${versionId} not found`);
     return { ...page, limit, offset };
+  }
+
+  async get(caller: Caller, id: string): Promise<Area> {
+    const area = await this.repository.findById(caller, id);
+    if (!area) throw new NotFoundException(`Area ${id} not found`);
+    return area;
   }
 
   async create(caller: Caller, versionId: string, body: CreateAreaBody): Promise<Area> {

@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 import type { CreateLayerBody, Layer, LayerPage, OffsetPaginationQuery, UpdateLayerBody } from "@repo/contracts";
 import { JobsService } from "../../jobs/jobs.service.js";
-import type { Caller } from "../projects.repository.js";
+import type { Caller, UserCaller } from "../caller.js";
 import { LayersRepository } from "./layers.repository.js";
 
 @Injectable()
@@ -17,7 +17,8 @@ export class LayersService {
     return { ...page, limit, offset };
   }
 
-  async create(caller: Caller, areaId: string, body: CreateLayerBody): Promise<Layer> {
+  /** For a user only: the layer is of one of their own jobs. */
+  async create(caller: UserCaller, areaId: string, body: CreateLayerBody): Promise<Layer> {
     if (!(await this.jobs.exists(caller.userId, body.jobId))) {
       throw new NotFoundException(`Job ${body.jobId} not found`);
     }

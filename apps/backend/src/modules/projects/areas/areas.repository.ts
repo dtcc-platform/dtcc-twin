@@ -4,7 +4,7 @@ import type { Area, CreateAreaBody, UpdateAreaBody } from "@repo/contracts";
 import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
 import type { Database, Transaction } from "../../../infra/database/database.js";
 import { defaultName } from "../default-name.js";
-import type { Caller } from "../projects.repository.js";
+import type { Caller } from "../caller.js";
 import { touchVersion, versionReachableBy } from "../versions/versions.repository.js";
 import { versions } from "../versions/versions.table.js";
 import { areas } from "./areas.table.js";

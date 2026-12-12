@@ -6,7 +6,7 @@ import type {
   Version,
   VersionPage,
 } from "@repo/contracts";
-import type { Caller } from "../projects.repository.js";
+import type { Caller } from "../caller.js";
 import { VersionsRepository } from "./versions.repository.js";
 
 @Injectable()

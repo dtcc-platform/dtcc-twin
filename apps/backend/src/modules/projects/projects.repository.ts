@@ -1,13 +1,11 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
-import type { Project, Role, UpdateProjectBody } from "@repo/contracts";
+import type { Project, UpdateProjectBody } from "@repo/contracts";
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import type { Database, Transaction } from "../../infra/database/database.js";
+import { anyCaseStudy, type Caller } from "./caller.js";
 import { projects } from "./projects.table.js";
 import { versions } from "./versions/versions.table.js";
-
-/** Who a query is for. Without a role, it reaches only what is the user's own. */
-export type Caller = { userId: string; role?: Role };
 
 @Injectable()
 export class ProjectsRepository {
@@ -45,8 +43,7 @@ export class ProjectsRepository {
     return this.db.transaction(async (tx) => toProject(await insertProject(tx, { userId, name }, firstVersionName)));
   }
 
-  // The four below are a case study's project, which no user owns: they check no caller.
-
+  /** A project no user owns, with its first version. */
   async insertCaseStudy(name: string, firstVersionName: string): Promise<Project> {
     return this.db.transaction(async (tx) =>
       toProject(await insertProject(tx, { kind: "case_study", name }, firstVersionName)),
@@ -61,23 +58,6 @@ export class ProjectsRepository {
       .where(isCaseStudy)
       .orderBy(desc(projects.createdAt), desc(projects.id));
     return rows.map(toProject);
-  }
-
-  async findCaseStudyById(id: string): Promise<Project | undefined> {
-    const [row] = await this.db
-      .select()
-      .from(projects)
-      .where(and(eq(projects.id, id), isCaseStudy));
-    return row && toProject(row);
-  }
-
-  async renameCaseStudy(id: string, name: string): Promise<Project | undefined> {
-    const [row] = await this.db
-      .update(projects)
-      .set({ name })
-      .where(and(eq(projects.id, id), isCaseStudy))
-      .returning();
-    return row && toProject(row);
   }
 
   async update(caller: Caller, id: string, changes: UpdateProjectBody): Promise<Project | undefined> {
@@ -112,10 +92,11 @@ async function insertProject(
   return row;
 }
 
-/** The caller's own projects and, for an admin, every case study, which has no owner. */
-export function projectReachableBy({ userId, role }: Caller): SQL {
-  const own = eq(projects.userId, userId);
-  return role === "admin" ? sql`(${own} or ${isCaseStudy})` : own;
+/** A user's own projects and, for an admin, every case study, which has no owner; or the case studies alone. */
+export function projectReachableBy(caller: Caller): SQL {
+  if (caller === anyCaseStudy) return isCaseStudy;
+  const own = eq(projects.userId, caller.userId);
+  return caller.role === "admin" ? sql`(${own} or ${isCaseStudy})` : own;
 }
 
 /** Marks the project as edited now, for a change to anything in it. False when the caller doesn't reach it. */

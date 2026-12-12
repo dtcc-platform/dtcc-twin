@@ -1,8 +1,12 @@
 import type { INestApplication } from "@nestjs/common";
 import {
+  areaPageSchema,
+  areaSchema,
   caseStudyListSchema,
   caseStudySchema,
   errorResponseSchema,
+  layerPageSchema,
+  layerSchema,
   projectSchema,
   versionPageSchema,
   type CaseStudy,
@@ -16,6 +20,7 @@ import { createTestApp } from "../helpers/create-test-app.js";
 import { query, truncateAllTables } from "../helpers/database.js";
 
 const missingId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b";
+const box = { west: 11.93, south: 57.7, east: 11.95, north: 57.71 };
 
 describe("Case study tables (e2e)", () => {
   let userId: string;
@@ -310,5 +315,191 @@ describe("Case studies for admins (e2e)", () => {
 
     expect(await list()).toEqual([]);
     expect(await query("select project_id from case_studies")).toEqual([]);
+  });
+});
+
+describe("Reading a case study (e2e)", () => {
+  let app: INestApplication<App>;
+  // With a row of their own, since the layer an admin adds is of their own job.
+  let admin: Agent;
+  let adminId: string;
+  // Nobody logged in, and a logged-in user: both see only what is published.
+  let visitor: Agent;
+  let user: Agent;
+
+  beforeAll(async () => {
+    app = await createTestApp();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  beforeEach(async () => {
+    await truncateAllTables();
+    const owner = await app
+      .get(UsersService)
+      .create({ email: "root@example.com", name: "Root", password: "correct horse" });
+    adminId = owner.id;
+    admin = request.agent(app.getHttpServer()).set(await authHeader("admin", { userId: adminId }));
+    visitor = request.agent(app.getHttpServer());
+    user = request.agent(app.getHttpServer()).set(await authHeader("user"));
+  });
+
+  type Built = { id: string; versionId: string; areaId: string; layerId: string };
+
+  // A case study with one version, one area in it and one layer on that, built as an admin builds it.
+  async function build(name: string, published: boolean): Promise<Built> {
+    const created = await admin.post("/api/admin/case-studies").send({ name }).expect(201);
+    const { id } = caseStudySchema.parse(created.body);
+    const versions = await admin.get(`/api/projects/${id}/versions`).expect(200);
+    const [version] = versionPageSchema.parse(versions.body).items;
+    if (!version) throw new Error("The case study has no version");
+    const area = areaSchema.parse(
+      (await admin.post(`/api/versions/${version.id}/areas`).send({ box }).expect(201)).body,
+    );
+    const [job] = await query<{ id: string }>(
+      "insert into jobs (user_id, dataset, parameters, engine_job_id) values ($1, 'smoke', '{}', gen_random_uuid()) returning id",
+      [adminId],
+    );
+    if (!job) throw new Error("INSERT … RETURNING returned no row");
+    const layer = layerSchema.parse(
+      (await admin.post(`/api/areas/${area.id}/layers`).send({ jobId: job.id, name: "Urban heat" }).expect(201)).body,
+    );
+    if (published) await admin.put(`/api/admin/case-studies/${id}/published`).send({ published: true }).expect(200);
+    return { id, versionId: version.id, areaId: area.id, layerId: layer.id };
+  }
+
+  // The same three routes for visitors and for admins, who also see drafts.
+  function routes(prefix: string, built: Built): string[] {
+    return [
+      `${prefix}/${built.id}/versions`,
+      `${prefix}/versions/${built.versionId}/areas`,
+      `${prefix}/areas/${built.areaId}/layers`,
+    ];
+  }
+
+  describe("GET /api/case-studies", () => {
+    it("lists the published case studies to anyone, by the study's date, newest first", async () => {
+      const march = await build("March", true);
+      const may = await build("May", true);
+      await build("Draft", false);
+      await admin.patch(`/api/admin/case-studies/${march.id}`).send({ studyDate: "2026-03-01" }).expect(200);
+      await admin.patch(`/api/admin/case-studies/${may.id}`).send({ studyDate: "2026-05-20" }).expect(200);
+
+      for (const reader of [visitor, user]) {
+        const listed = caseStudyListSchema.parse((await reader.get("/api/case-studies").expect(200)).body).items;
+        expect(listed.map((caseStudy) => caseStudy.name)).toEqual(["May", "March"]);
+      }
+    });
+  });
+
+  describe("GET /api/case-studies/…", () => {
+    it("gives anyone a published case study's versions, a version's areas and an area's layers", async () => {
+      const built = await build("Lindholmen", true);
+
+      for (const reader of [visitor, user]) {
+        const [versions, areas, layers] = routes("/api/case-studies", built);
+        const versionPage = versionPageSchema.parse((await reader.get(versions ?? "").expect(200)).body);
+        expect(versionPage.items.map((version) => version.id)).toEqual([built.versionId]);
+        expect(versionPage).toMatchObject({ total: 1, limit: 20, offset: 0 });
+        const areaPage = areaPageSchema.parse((await reader.get(areas ?? "").expect(200)).body);
+        expect(areaPage.items.map((area) => area.id)).toEqual([built.areaId]);
+        const layerPage = layerPageSchema.parse((await reader.get(layers ?? "").expect(200)).body);
+        expect(layerPage.items.map((layer) => layer.id)).toEqual([built.layerId]);
+      }
+    });
+
+    it("pages like the project routes, and rejects a limit above 100", async () => {
+      const built = await build("Lindholmen", true);
+      await admin.post(`/api/projects/${built.id}/versions`).send({}).expect(201);
+
+      const page = await visitor
+        .get(`/api/case-studies/${built.id}/versions`)
+        .query({ limit: 1, offset: 1 })
+        .expect(200);
+      expect(versionPageSchema.parse(page.body)).toMatchObject({ total: 2, limit: 1, offset: 1 });
+      expect(versionPageSchema.parse(page.body).items.map((version) => version.name)).toEqual(["Version 2"]);
+      for (const route of routes("/api/case-studies", built)) {
+        const response = await visitor.get(route).query({ limit: 101 }).expect(400);
+        expect(errorResponseSchema.parse(response.body).error.code).toBe("VALIDATION_FAILED");
+      }
+    });
+
+    it("answers NOT_FOUND for a draft, as for one that does not exist, with the same message", async () => {
+      const draft = await build("Draft", false);
+      const missing = { id: missingId, versionId: missingId, areaId: missingId, layerId: missingId };
+
+      const drafts = routes("/api/case-studies", draft);
+      for (const [index, route] of routes("/api/case-studies", missing).entries()) {
+        const absent = errorResponseSchema.parse((await visitor.get(route).expect(404)).body).error;
+        const hidden = errorResponseSchema.parse((await visitor.get(drafts[index] ?? "").expect(404)).body).error;
+        expect(absent.code).toBe("NOT_FOUND");
+        expect(hidden.message.replaceAll(/[0-9a-f-]{36}/g, "id")).toBe(absent.message.replaceAll(missingId, "id"));
+      }
+    });
+
+    it("answers NOT_FOUND for a personal project, and for one unpublished again", async () => {
+      const mine = projectSchema.parse((await admin.post("/api/projects").send({}).expect(201)).body);
+      const [version] = versionPageSchema.parse(
+        (await admin.get(`/api/projects/${mine.id}/versions`).expect(200)).body,
+      ).items;
+      const area = areaSchema.parse(
+        (
+          await admin
+            .post(`/api/versions/${version?.id ?? ""}/areas`)
+            .send({ box })
+            .expect(201)
+        ).body,
+      );
+      // A row that should never be there: published, for a project that is no case study.
+      await query("insert into case_studies (project_id, published_at) values ($1, now())", [mine.id]);
+      const personal = { id: mine.id, versionId: version?.id ?? "", areaId: area.id, layerId: missingId };
+      const withdrawn = await build("Withdrawn", true);
+      await admin.put(`/api/admin/case-studies/${withdrawn.id}/published`).send({ published: false }).expect(200);
+
+      for (const route of [...routes("/api/case-studies", personal), ...routes("/api/case-studies", withdrawn)]) {
+        expect({ route, status: (await visitor.get(route)).status }).toEqual({ route, status: 404 });
+      }
+      for (const route of routes("/api/admin/case-studies", personal)) {
+        expect({ route, status: (await admin.get(route)).status }).toEqual({ route, status: 404 });
+      }
+    });
+
+    it("has no route that changes anything", async () => {
+      const built = await build("Lindholmen", true);
+
+      const added = await visitor.post(`/api/case-studies/${built.id}/versions`).send({});
+      const renamed = await visitor.patch(`/api/case-studies/${built.id}`).send({ name: "Taken" });
+      const deleted = await visitor.delete(`/api/case-studies/${built.id}`);
+
+      expect([added.status, renamed.status, deleted.status]).toEqual([404, 404, 404]);
+      expect(await query("select name from projects")).toEqual([{ name: "Lindholmen" }]);
+    });
+  });
+
+  describe("GET /api/admin/case-studies/…", () => {
+    it("gives an admin a draft's versions, a version's areas and an area's layers", async () => {
+      const draft = await build("Draft", false);
+
+      const [versions, areas, layers] = routes("/api/admin/case-studies", draft);
+      const versionPage = versionPageSchema.parse((await admin.get(versions ?? "").expect(200)).body);
+      expect(versionPage.items.map((version) => version.id)).toEqual([draft.versionId]);
+      const areaPage = areaPageSchema.parse((await admin.get(areas ?? "").expect(200)).body);
+      expect(areaPage.items.map((area) => area.id)).toEqual([draft.areaId]);
+      const layerPage = layerPageSchema.parse((await admin.get(layers ?? "").expect(200)).body);
+      expect(layerPage.items.map((layer) => layer.id)).toEqual([draft.layerId]);
+    });
+
+    it("is for admins only", async () => {
+      const built = await build("Lindholmen", true);
+
+      for (const route of routes("/api/admin/case-studies", built)) {
+        const anonymous = await visitor.get(route).expect(401);
+        expect(errorResponseSchema.parse(anonymous.body).error.code).toBe("UNAUTHORIZED");
+        const refused = await user.get(route).expect(403);
+        expect(errorResponseSchema.parse(refused.body).error.code).toBe("FORBIDDEN");
+      }
+    });
   });
 });

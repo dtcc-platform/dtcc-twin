@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, type SQL } from "drizzle-orm";
 import type { Database, Transaction } from "../../../infra/database/database.js";
 import { areaReachableBy } from "../areas/areas.repository.js";
 import { areas } from "../areas/areas.table.js";
-import type { Caller } from "../projects.repository.js";
+import type { Caller } from "../caller.js";
 import { touchVersion } from "../versions/versions.repository.js";
 import { layers } from "./layers.table.js";
 
