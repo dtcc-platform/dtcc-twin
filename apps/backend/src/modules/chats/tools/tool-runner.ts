@@ -10,10 +10,6 @@ import { turnTimings } from "../chats.constants.js";
 import type { StartedJob, Tool, ToolContext } from "./tool.js";
 import { InjectTools } from "./tools.js";
 
-// A job is asked about soon after it starts and then less often, never more than this far apart.
-const firstJobCheckMs = 250;
-const maxJobCheckMs = 3000;
-
 type Waiting = { index: number; call: ToolCall; tool: Tool; started: StartedJob };
 
 /** How long one start of a turn may still wait for jobs: set at its first wait, used up by every wait after. */
@@ -169,7 +165,11 @@ export class ToolRunner {
     if (!jobs.some(running)) return jobs;
     budget.giveUpAt ??= Date.now() + turnTimings.jobWaitLimitMs;
     const { giveUpAt } = budget;
-    for (let pause = firstJobCheckMs; jobs.some(running); pause = Math.min(pause * 2, maxJobCheckMs)) {
+    const { firstJobCheckMs, maxJobCheckMs, longJobWaitMs, maxJobCheckInLongWaitMs } = turnTimings;
+    const waitingSince = Date.now();
+    const maxPause = (): number =>
+      Date.now() - waitingSince < longJobWaitMs ? maxJobCheckMs : maxJobCheckInLongWaitMs;
+    for (let pause = firstJobCheckMs; jobs.some(running); pause = Math.min(pause * 2, maxPause())) {
       const left = giveUpAt - Date.now();
       if (left <= 0) break;
       // Rejects when the turn is stopped, so a stopped turn does not sit out its wait.
