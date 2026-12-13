@@ -35,6 +35,7 @@ export function VersionsSection() {
   return (
     <PanelSection
       title="Versions"
+      tour="versions"
       count={versions.data?.items.length}
       addLabel={canEdit ? "Add new Version" : undefined}
       onAdd={

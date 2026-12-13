@@ -23,6 +23,8 @@ type PanelSectionProps = {
   addActive?: boolean;
   /** Takes the height the panel has left, and scrolls its content inside it. */
   fill?: boolean;
+  /** The name the guided tour finds the section by. */
+  tour?: string;
   children?: ReactNode;
 };
 
@@ -35,6 +37,7 @@ export function PanelSection({
   addMenu,
   addActive = false,
   fill,
+  tour,
   children,
 }: PanelSectionProps) {
   const addButton = (
@@ -62,7 +65,7 @@ export function PanelSection({
   return (
     <Collapsible
       defaultOpen
-      render={<section aria-label={title} />}
+      render={<section aria-label={title} data-tour={tour} />}
       className={cn(
         "border-b py-2 last:border-b-0",
         // With content, it keeps room for a row of it; below that the panel scrolls instead.

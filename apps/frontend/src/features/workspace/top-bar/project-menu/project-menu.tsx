@@ -46,6 +46,8 @@ export function ProjectMenu({ anchor }: { anchor: RefObject<HTMLElement | null> 
         <DropdownMenu>
           <DropdownMenuTrigger
             aria-label={`Project: ${open.status === "open" ? open.project.name : "none"}`}
+            // Only with something open, so the tour waits for its case study to open.
+            data-tour={open.status === "open" ? "project" : undefined}
             className={projectButton}
           >
             <span className="truncate">

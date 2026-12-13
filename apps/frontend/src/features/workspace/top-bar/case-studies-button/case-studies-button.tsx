@@ -18,6 +18,8 @@ export function CaseStudiesButton() {
         <button
           type="button"
           aria-haspopup="dialog"
+          // Only with something open, so the tour waits for its case study to open.
+          data-tour={open.status === "open" ? "project" : undefined}
           className={projectButton}
           onClick={() => {
             setBrowsing(true);

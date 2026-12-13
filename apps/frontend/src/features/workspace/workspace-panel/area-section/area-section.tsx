@@ -38,6 +38,7 @@ export function AreaSection() {
   return (
     <PanelSection
       title="Areas"
+      tour="areas"
       count={areas.length}
       addLabel={canEdit ? "Add an area" : undefined}
       addActive={drawing !== null}

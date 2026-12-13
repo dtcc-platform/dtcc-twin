@@ -10,15 +10,18 @@ type FloatingCardProps = {
   onClose: () => void;
   /** Shows a back button before the title, for a card that has stepped into one of its items. */
   onBack?: () => void;
+  /** The name the guided tour finds the card by. */
+  tour?: string;
   children?: ReactNode;
   className?: string;
 };
 
 /** A panel over the right of the map, which its chevron closes towards the edge. */
-export function FloatingCard({ title, description, onClose, onBack, children, className }: FloatingCardProps) {
+export function FloatingCard({ title, description, onClose, onBack, tour, children, className }: FloatingCardProps) {
   return (
     <section
       aria-label={title}
+      data-tour={tour}
       className={cn("flex max-h-full min-h-0 flex-col rounded-xl border bg-card shadow-md", className)}
     >
       <header className={cn("mx-2 flex items-center gap-1 border-b py-2", onBack ? "pl-0" : "pl-2")}>

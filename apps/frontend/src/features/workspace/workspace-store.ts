@@ -10,11 +10,15 @@ type WorkspaceState = {
   right: RightContent | null;
   /** Whether the dialog of projects and case studies is open. */
   browsing: boolean;
+  /** Whether the guided tour is walking the visitor through the open case study. */
+  tour: "off" | "running";
   actions: {
     setPanelOpen: (open: boolean) => void;
     setRight: (content: RightContent) => void;
     closeRight: () => void;
     setBrowsing: (open: boolean) => void;
+    startTour: () => void;
+    endTour: () => void;
   };
 };
 
@@ -30,11 +34,14 @@ export function createWorkspaceStore() {
     panelOpen: true,
     right: null,
     browsing: false,
+    tour: "off",
     actions: {
       setPanelOpen: (open) => set({ panelOpen: open }),
       setRight: (content) => set({ right: content }),
       closeRight: () => set({ right: null }),
       setBrowsing: (open) => set({ browsing: open }),
+      startTour: () => set({ tour: "running", browsing: false }),
+      endTour: () => set({ tour: "off" }),
     },
   }));
 }

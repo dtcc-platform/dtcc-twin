@@ -37,6 +37,33 @@ describe("createWorkspaceStore", () => {
     setPanelOpen(true);
     expect(store.getState().panelOpen).toBe(true);
   });
+
+  it("starts with the tour off", () => {
+    expect(createWorkspaceStore().getState().tour).toBe("off");
+  });
+
+  it("runs the tour once started, with the dialog of projects and case studies closed", () => {
+    const store = createWorkspaceStore();
+    const { setBrowsing, startTour } = store.getState().actions;
+    setBrowsing(true);
+
+    startTour();
+
+    expect(store.getState().tour).toBe("running");
+    expect(store.getState().browsing).toBe(false);
+  });
+
+  it("turns the tour off when it ends, leaving the panels as the tour left them", () => {
+    const store = createWorkspaceStore();
+    const { setRight, startTour, endTour } = store.getState().actions;
+    startTour();
+    setRight("datasets");
+
+    endTour();
+
+    expect(store.getState().tour).toBe("off");
+    expect(store.getState().right).toBe("datasets");
+  });
 });
 
 describe("shownRight", () => {

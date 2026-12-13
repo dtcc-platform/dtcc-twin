@@ -11,7 +11,11 @@ export function WorkspacePanel({ onClose }: { onClose: () => void }) {
   const open = useOpenProject();
 
   return (
-    <section aria-label="Workspace" className="flex max-h-full w-80 flex-col rounded-xl border bg-card shadow-md">
+    <section
+      aria-label="Workspace"
+      data-tour="workspace"
+      className="flex max-h-full w-80 flex-col rounded-xl border bg-card shadow-md"
+    >
       <header className="mx-2 flex items-center gap-3 border-b py-2 pl-2">
         <MapIcon className="size-5 stroke-[1.5]" />
         <h2 className="flex-1 font-medium">Workspace</h2>
