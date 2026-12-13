@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
-import { chatSchema, chatTurnSchema, type Chat, type ChatTurn } from "@repo/contracts";
+import { chatTurnSchema, type ChatTurn } from "@repo/contracts";
 import request, { type Agent } from "supertest";
 import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -85,21 +85,15 @@ describe("Chat reuse of earlier runs (e2e)", () => {
     return { projectId: project.id, versionId, areaId: area.id };
   }
 
-  /** A new chat in a new project, with a question sent in it; the stream is the asker's. */
+  /** A new chat in a new project, started with the question; the stream is the asker's. */
   async function asked(agent: Agent, auth: { Authorization: string }, text: string) {
     const where = await workspace(agent);
-    const chat = chatSchema.parse(
-      (await agent.post("/api/chats").send({ projectId: where.projectId }).expect(201)).body,
-    );
-    return askedIn(agent, auth, chat, where, text);
-  }
-
-  async function askedIn(agent: Agent, auth: { Authorization: string }, chat: Chat, where: Where, text: string) {
     const response = await agent
-      .post(`/api/chats/${chat.id}/questions`)
+      .post("/api/chats")
       .send({ text, ...where })
       .expect(201);
     const turn: ChatTurn = chatTurnSchema.parse(response.body);
+    const chat = { id: turn.chatId };
     return { chat, where, turn, stream: await openStream(app, `/api/chats/turns/${turn.id}/stream`, auth) };
   }
 

@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
-import { chatSchema, chatTurnListSchema, chatTurnSchema, type Chat, type ChatTurn } from "@repo/contracts";
+import { chatPageSchema, chatTurnListSchema, chatTurnSchema, type Chat, type ChatTurn } from "@repo/contracts";
 import request, { type Agent } from "supertest";
 import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -120,13 +120,17 @@ describe("Chat tools (e2e)", () => {
     return area.id;
   }
 
-  async function createChat(agent: Agent, projectId: string | null): Promise<Chat> {
-    return chatSchema.parse((await agent.post("/api/chats").send({ projectId }).expect(201)).body);
+  /** The chat the user asked in last: one that a question has just started. */
+  async function lastChat(agent: Agent): Promise<Chat> {
+    const page = chatPageSchema.parse((await agent.get("/api/chats").query({ limit: 1 }).expect(200)).body);
+    if (!page.items[0]) throw new Error("No chat was started");
+    return page.items[0];
   }
 
-  async function ask(agent: Agent, chatId: string, text: string, where: Where): Promise<ChatTurn> {
+  /** Asks in the chat, or starts a chat with the question for `null`. */
+  async function ask(agent: Agent, chatId: string | null, text: string, where: Where): Promise<ChatTurn> {
     const response = await agent
-      .post(`/api/chats/${chatId}/questions`)
+      .post(chatId === null ? "/api/chats" : `/api/chats/${chatId}/questions`)
       .send({ text, ...where })
       .expect(201);
     return chatTurnSchema.parse(response.body);
@@ -212,10 +216,9 @@ describe("Chat tools (e2e)", () => {
 
   it("shows the model the tools and the catalogue, and answers a catalogue question in one step with no job", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script({ text: "Buildings and Trees." });
 
-    const stream = await follow(await ask(ada, chat.id, "Which Datasets do you have?", where));
+    const stream = await follow(await ask(ada, null, "Which Datasets do you have?", where));
     await stream.ended;
 
     expect(model.requests).toHaveLength(1);
@@ -253,10 +256,9 @@ describe("Chat tools (e2e)", () => {
     engine.completeJob(await submitted(1), geojsonPackage);
     await ada.get(`/api/jobs/${job.id}`).expect(200);
     await ada.post(`/api/areas/${where.areaId}/layers`).send({ jobId: job.id, name: "Small buildings" }).expect(201);
-    const chat = await createChat(ada, where.projectId);
 
     await (
-      await follow(await ask(ada, chat.id, "What is here?", where))
+      await follow(await ask(ada, null, "What is here?", where))
     ).ended;
 
     const question = model.requests[0]?.messages.at(-1)?.text ?? "";
@@ -271,11 +273,10 @@ describe("Chat tools (e2e)", () => {
   });
 
   it("says so in place of the catalogue when the Engine is not reachable", async () => {
-    const chat = await createChat(ada, null);
     engine.setReachable(false);
 
     await (
-      await follow(await ask(ada, chat.id, "Which Datasets?", { projectId: null, versionId: null, areaId: null }))
+      await follow(await ask(ada, null, "Which Datasets?", { projectId: null, versionId: null, areaId: null }))
     ).ended;
 
     expect(model.requests[0]?.system).toContain("The DTCC Engine is not reachable");
@@ -284,11 +285,10 @@ describe("Chat tools (e2e)", () => {
 
   it("looks a Dataset's parameters up without bounds and format, and runs no job for it", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script({ call: "get_dataset_parameters", input: { dataset: "buildings" } });
     model.script({ text: "It has one parameter." });
 
-    const stream = await follow(await ask(ada, chat.id, "What can I set on buildings?", where));
+    const stream = await follow(await ask(ada, null, "What can I set on buildings?", where));
     await stream.ended;
 
     const [result] = resultsIn(1);
@@ -307,11 +307,11 @@ describe("Chat tools (e2e)", () => {
 
   it("runs a Dataset on the open area as an ordinary job, waits for it, and answers from its manifest", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script({ text: "Let me look." }, { call: "run_dataset", input: { dataset: "buildings" } });
     model.script({ text: "There are 9." });
 
-    const turn = await ask(ada, chat.id, "How many buildings are here?", where);
+    const turn = await ask(ada, null, "How many buildings are here?", where);
+    const chat = await lastChat(ada);
     const stream = await follow(turn);
     const engineJobId = await submitted(1);
     await stream.waitForEvents(3);
@@ -371,10 +371,10 @@ describe("Chat tools (e2e)", () => {
 
   it("hands the earlier tool calls and their results back with the next question, and lists the chat's results", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script({ text: "Let me look." }, { call: "run_dataset", input: { dataset: "buildings" } });
     model.script({ text: "There are 9." });
-    const first = await follow(await ask(ada, chat.id, "How many buildings?", where));
+    const first = await follow(await ask(ada, null, "How many buildings?", where));
+    const chat = await lastChat(ada);
     engine.completeJob(await submitted(1), geojsonPackage);
     await first.ended;
 
@@ -396,7 +396,6 @@ describe("Chat tools (e2e)", () => {
   it("asks for an image of a raster Dataset, runs on a named area, and passes the parameters it was given", async () => {
     const where = await workspace(ada);
     await addArea(ada, where.versionId, "Haga");
-    const chat = await createChat(ada, where.projectId);
     model.script(
       { call: "run_dataset", input: { dataset: "trees", area: "haga" } },
       { call: "run_dataset", input: { dataset: "buildings", parameters: { smallest_building_size: 0 } } },
@@ -404,7 +403,7 @@ describe("Chat tools (e2e)", () => {
     );
     model.script({ text: "Done." });
 
-    const stream = await follow(await ask(ada, chat.id, "Trees in Haga, and all buildings here.", where));
+    const stream = await follow(await ask(ada, null, "Trees in Haga, and all buildings here.", where));
     await submitted(3);
     // Run one after another, in the order given, and waited on together.
     expect(engine.submissions.map(({ body }) => body)).toMatchObject([
@@ -444,7 +443,6 @@ describe("Chat tools (e2e)", () => {
 
   it("gives the model a failed run, a refused parameter, an hourly limit and a wrong input as results, and goes on", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     // One of the hour's three jobs is gone before the question: a run made by hand, of something else.
     await ada
       .post("/api/jobs")
@@ -470,7 +468,8 @@ describe("Chat tools (e2e)", () => {
     );
     model.script({ text: "Sorry about all that." });
 
-    const stream = await follow(await ask(ada, chat.id, "How many buildings?", where));
+    const stream = await follow(await ask(ada, null, "How many buildings?", where));
+    const chat = await lastChat(ada);
     const failing = await submitted(2);
     engine.rejectNextSubmit(422, "Worker paths are set by the Engine; remove the 'output_dir' parameter");
     engine.failJob(failing, "RuntimeError");
@@ -510,11 +509,11 @@ describe("Chat tools (e2e)", () => {
 
   it("reports a tool that breaks without its detail, and goes on", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script({ call: "run_dataset", input: { dataset: "buildings" } });
     model.script({ text: "That did not work." });
 
-    const stream = await follow(await ask(ada, chat.id, "How many buildings?", where));
+    const stream = await follow(await ask(ada, null, "How many buildings?", where));
+    const chat = await lastChat(ada);
     // A package the backend cannot read: the job completes, and reading its manifest throws.
     engine.completeJob(await submitted(1), Buffer.from("not a package"));
     await stream.ended;
@@ -529,7 +528,6 @@ describe("Chat tools (e2e)", () => {
     const other = (await ada.post(`/api/projects/${adas.projectId}/versions`).send({ name: "Version 2" }).expect(201))
       .body as { id: string };
     await addArea(ada, other.id, "Elsewhere");
-    const chat = await createChat(ada, adas.projectId);
     model.script(
       { call: "run_dataset", input: { dataset: "buildings" } },
       { call: "run_dataset", input: { dataset: "buildings", area: "Secret garden" } },
@@ -539,7 +537,7 @@ describe("Chat tools (e2e)", () => {
 
     // Asked with the version open and no area.
     await (
-      await follow(await ask(ada, chat.id, "Buildings?", { ...adas, areaId: null }))
+      await follow(await ask(ada, null, "Buildings?", { ...adas, areaId: null }))
     ).ended;
 
     expect(resultsIn(1).map((result) => result.output)).toEqual([
@@ -553,13 +551,13 @@ describe("Chat tools (e2e)", () => {
 
   it("starts no further job once its chat is deleted, and leaves the job already accepted running", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script(
       { call: "run_dataset", input: { dataset: "buildings" } },
       { call: "run_dataset", input: { dataset: "trees" } },
     );
     const held = engine.holdNextSubmit();
-    const stream = await follow(await ask(ada, chat.id, "Buildings and trees?", where));
+    const stream = await follow(await ask(ada, null, "Buildings and trees?", where));
+    const chat = await lastChat(ada);
     await held.arrived;
 
     // The first job is on its way to the Engine when the chat goes.
@@ -575,7 +573,6 @@ describe("Chat tools (e2e)", () => {
 
   it("ends the turn as unfinished when the model keeps calling tools, with every call answered", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     for (let step = 0; step < 10; step += 1) {
       model.script(
         { text: `Step ${String(step + 1)}.` },
@@ -584,8 +581,9 @@ describe("Chat tools (e2e)", () => {
     }
 
     await (
-      await follow(await ask(ada, chat.id, "Loop, please.", where))
+      await follow(await ask(ada, null, "Loop, please.", where))
     ).ended;
+    const chat = await lastChat(ada);
 
     expect(model.requests).toHaveLength(10);
     const messages = await stored(chat.id);
@@ -635,11 +633,11 @@ describe("Chat tools (e2e)", () => {
 
     it("is asked once more when it failed before saying anything, and the answer is finished", async () => {
       const where = await workspace(ada);
-      const chat = await createChat(ada, where.projectId);
       model.script({ error: "Too many requests" });
       model.script({ text: "There are 35 Datasets." });
 
-      const stream = await follow(await ask(ada, chat.id, "How many Datasets?", where));
+      const stream = await follow(await ask(ada, null, "How many Datasets?", where));
+      const chat = await lastChat(ada);
       await stream.ended;
 
       expect(model.requests).toHaveLength(2);
@@ -652,11 +650,11 @@ describe("Chat tools (e2e)", () => {
 
     it("ends the answer as unfinished when it fails a second time, and the chat takes the next question", async () => {
       const where = await workspace(ada);
-      const chat = await createChat(ada, where.projectId);
       model.script({ error: "Too many requests" });
       model.script({ error: "Too many requests" });
 
-      const stream = await follow(await ask(ada, chat.id, "How many Datasets?", where));
+      const stream = await follow(await ask(ada, null, "How many Datasets?", where));
+      const chat = await lastChat(ada);
       await stream.ended;
 
       expect(model.requests).toHaveLength(2);
@@ -667,12 +665,12 @@ describe("Chat tools (e2e)", () => {
 
     it("is not asked again once it has said something", async () => {
       const where = await workspace(ada);
-      const chat = await createChat(ada, where.projectId);
       model.script({ text: "There are " }, { error: "The provider went away" });
 
       await (
-        await follow(await ask(ada, chat.id, "How many Datasets?", where))
+        await follow(await ask(ada, null, "How many Datasets?", where))
       ).ended;
+      const chat = await lastChat(ada);
 
       expect(model.requests).toHaveLength(1);
       expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "There are ", ending: "unfinished" });
@@ -680,13 +678,13 @@ describe("Chat tools (e2e)", () => {
 
     it("keeps the tool calls already answered when a later step fails, and the chat takes the next question", async () => {
       const where = await workspace(ada);
-      const chat = await createChat(ada, where.projectId);
       model.script({ call: "get_dataset_parameters", input: { dataset: "trees" } });
       model.script({ text: "Trees take " }, { error: "The provider went away" });
 
       await (
-        await follow(await ask(ada, chat.id, "What can I set on trees?", where))
+        await follow(await ask(ada, null, "What can I set on trees?", where))
       ).ended;
+      const chat = await lastChat(ada);
 
       const messages = await stored(chat.id);
       expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "answer"]);
@@ -699,10 +697,10 @@ describe("Chat tools (e2e)", () => {
       turnTimings.stepLimitMs = 60;
       try {
         const where = await workspace(ada);
-        const chat = await createChat(ada, where.projectId);
         model.script({ wait: gate().wait }, { text: "Too late." });
 
-        const stream = await follow(await ask(ada, chat.id, "How many Datasets?", where));
+        const stream = await follow(await ask(ada, null, "How many Datasets?", where));
+        const chat = await lastChat(ada);
         await stream.ended;
 
         // The limit is the step's, so a try that used it all leaves none for a second.
@@ -721,15 +719,15 @@ describe("Chat tools (e2e)", () => {
       turnTimings.stepLimitMs = 900;
       try {
         const where = await workspace(ada);
-        const chat = await createChat(ada, where.projectId);
         const slow = new Promise<void>((resolve) => setTimeout(resolve, 600));
         model.script({ wait: slow }, { error: "Too many requests" });
         model.script({ wait: gate().wait });
 
         const asked = Date.now();
         await (
-          await follow(await ask(ada, chat.id, "How many Datasets?", where))
+          await follow(await ask(ada, null, "How many Datasets?", where))
         ).ended;
+        const chat = await lastChat(ada);
 
         // 600 ms went on the first try, so the second had 300; a limit of its own would end at 1500.
         expect(model.requests).toHaveLength(2);
@@ -745,12 +743,12 @@ describe("Chat tools (e2e)", () => {
       turnTimings.stepLimitMs = 60;
       try {
         const where = await workspace(ada);
-        const chat = await createChat(ada, where.projectId);
         model.script({ text: "There are " }, { wait: gate().wait });
 
         await (
-          await follow(await ask(ada, chat.id, "How many Datasets?", where))
+          await follow(await ask(ada, null, "How many Datasets?", where))
         ).ended;
+        const chat = await lastChat(ada);
 
         expect(model.requests).toHaveLength(1);
         expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "There are ", ending: "unfinished" });
@@ -762,7 +760,6 @@ describe("Chat tools (e2e)", () => {
 
   it("stores a call's result as soon as it is done, while another call of the same step still waits for its run", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     // The run is called first and ends last, so its result is kept after the other call's.
     model.script(
       { text: "Both at once." },
@@ -771,7 +768,8 @@ describe("Chat tools (e2e)", () => {
     );
     model.script({ text: "Done." });
 
-    const stream = await follow(await ask(ada, chat.id, "Run buildings, and the parameters of trees.", where));
+    const stream = await follow(await ask(ada, null, "Run buildings, and the parameters of trees.", where));
+    const chat = await lastChat(ada);
     const engineJobId = await submitted(1);
 
     // The run is still going; what the other call found is already kept, so a restart would not repeat it.
@@ -812,8 +810,8 @@ describe("Chat tools (e2e)", () => {
 
   it("hands a step that was cut off with only some of its calls kept back as those calls and their results", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
-    const turn = await ask(ada, chat.id, "Hold on.", where);
+    const turn = await ask(ada, null, "Hold on.", where);
+    const chat = await lastChat(ada);
     await (
       await follow(turn)
     ).ended;
@@ -834,8 +832,8 @@ describe("Chat tools (e2e)", () => {
 
   it("hands back no step that has none of its calls stored", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
-    const turn = await ask(ada, chat.id, "Hold on.", where);
+    const turn = await ask(ada, null, "Hold on.", where);
+    const chat = await lastChat(ada);
     await (
       await follow(turn)
     ).ended;
@@ -853,13 +851,13 @@ describe("Chat tools (e2e)", () => {
 
   it("starts again from the calls it had stored when a restart cuts a step off during its wait for a run", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script(
       { text: "Both at once." },
       { call: "run_dataset", input: { dataset: "buildings" } },
       { call: "get_dataset_parameters", input: { dataset: "trees" } },
     );
-    const turn = await ask(ada, chat.id, "Run buildings, and the parameters of trees.", where);
+    const turn = await ask(ada, null, "Run buildings, and the parameters of trees.", where);
+    const chat = await lastChat(ada);
     const engineJobId = await submitted(1);
     await vi.waitFor(async () => {
       expect((await stored(chat.id)).map((message) => message.kind)).toEqual(["question", "tools"]);
@@ -925,12 +923,12 @@ describe("Chat tools (e2e)", () => {
 
   it("stores an input that is not an object as the model sent it, and hands it back so", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script({ call: "get_dataset_parameters", input: "buildings" });
     model.script({ text: "I called it wrongly." });
     await (
-      await follow(await ask(ada, chat.id, "What can I set on buildings?", where))
+      await follow(await ask(ada, null, "What can I set on buildings?", where))
     ).ended;
+    const chat = await lastChat(ada);
 
     expect((await stored(chat.id))[1]?.tool_calls).toMatchObject([{ input: "buildings", isError: true, job: null }]);
 
@@ -942,10 +940,10 @@ describe("Chat tools (e2e)", () => {
 
   it("stores a run whose area was deleted while it ran as a result with no area, and answers", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script({ call: "run_dataset", input: { dataset: "buildings" } });
     model.script({ text: "There are 9." });
-    const stream = await follow(await ask(ada, chat.id, "How many buildings are here?", where));
+    const stream = await follow(await ask(ada, null, "How many buildings are here?", where));
+    const chat = await lastChat(ada);
     const engineJobId = await submitted(1);
 
     await ada.delete(`/api/areas/${where.areaId}`).expect(204);
@@ -961,10 +959,10 @@ describe("Chat tools (e2e)", () => {
 
   it("takes the next question in a chat whose run is no longer there, and lists it as a result no more", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script({ call: "run_dataset", input: { dataset: "buildings" } });
     model.script({ text: "There are 9." });
-    const first = await follow(await ask(ada, chat.id, "How many buildings?", where));
+    const first = await follow(await ask(ada, null, "How many buildings?", where));
+    const chat = await lastChat(ada);
     engine.completeJob(await submitted(1), geojsonPackage);
     await first.ended;
     const jobs = (await ada.get("/api/jobs").expect(200)).body as { items: { id: string }[] };
@@ -998,11 +996,11 @@ describe("Chat tools (e2e)", () => {
       turnTimings.jobWaitLimitMs = 1500;
       try {
         const where = await workspace(ada);
-        const chat = await createChat(ada, where.projectId);
         model.script({ call: "run_dataset", input: { dataset: "buildings" } });
         model.script({ call: "run_dataset", input: { dataset: "buildings", fresh: true } });
 
-        const stream = await follow(await ask(ada, chat.id, "Run it, then run it again.", where));
+        const stream = await follow(await ask(ada, null, "Run it, then run it again.", where));
+        const chat = await lastChat(ada);
         const first = await submitted(1);
         await new Promise((resolve) => setTimeout(resolve, 1000));
         engine.completeJob(first, geojsonPackage);
@@ -1024,10 +1022,10 @@ describe("Chat tools (e2e)", () => {
       turnTimings.jobWaitLimitMs = 400;
       try {
         const where = await workspace(ada);
-        const chat = await createChat(ada, where.projectId);
         model.script({ text: "Let me look." }, { call: "run_dataset", input: { dataset: "buildings" } });
 
-        const stream = await follow(await ask(ada, chat.id, "How many buildings are here?", where));
+        const stream = await follow(await ask(ada, null, "How many buildings are here?", where));
+        const chat = await lastChat(ada);
         await submitted(1);
         await stream.ended;
 

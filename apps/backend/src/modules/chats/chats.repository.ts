@@ -69,13 +69,22 @@ const maxListedTurns = 50;
 export class ChatsRepository {
   constructor(@InjectDrizzle() private readonly db: Database) {}
 
-  async insert(userId: string, project: { id: string; name: string } | null): Promise<Chat> {
-    const [row] = await this.db
-      .insert(chats)
-      .values({ userId, projectId: project?.id ?? null, projectName: project?.name ?? null })
-      .returning();
-    if (!row) throw new Error("INSERT … RETURNING returned no row");
-    return toChat(row);
+  /** Stores a chat with its first question as a queued turn, in the project the question was asked in. */
+  async insert(userId: string, question: { text: string; context: QuestionContext; title: string }): Promise<ChatTurn> {
+    return this.db.transaction(async (tx) => {
+      const { projectId, projectName } = question.context;
+      const [chat] = await tx
+        .insert(chats)
+        .values({ userId, projectId, projectName, title: question.title })
+        .returning({ id: chats.id });
+      if (!chat) throw new Error("INSERT … RETURNING returned no row");
+      const [turn] = await tx
+        .insert(chatTurns)
+        .values({ chatId: chat.id, question: question.text, context: question.context })
+        .returning();
+      if (!turn) throw new Error("INSERT … RETURNING returned no row");
+      return toTurn(turn);
+    });
   }
 
   async findById(userId: string, id: string): Promise<Chat | undefined> {
@@ -87,16 +96,12 @@ export class ChatsRepository {
     return row && toChat(row.chat, row.projectName);
   }
 
-  /** The chats that have a question, the one asked in or renamed last first; one project's, or all of the user's. */
+  /** The chats, the one asked in or renamed last first; one project's, or all of the user's. */
   async findPage(
     userId: string,
     { limit, offset, projectId }: ChatListQuery,
   ): Promise<{ items: Chat[]; total: number }> {
-    const listed = and(
-      eq(chats.userId, userId),
-      isNotNull(chats.title),
-      projectId === undefined ? undefined : eq(chats.projectId, projectId),
-    );
+    const listed = and(eq(chats.userId, userId), projectId === undefined ? undefined : eq(chats.projectId, projectId));
     const [rows, total] = await Promise.all([
       this.db
         .select(withProjectName)
@@ -151,14 +156,11 @@ export class ChatsRepository {
   }
 
   /**
-   * Stores the question as a queued turn; a chat that already has an unfinished turn conflicts. Undefined, with
+   * Stores a later question as a queued turn; a chat that already has an unfinished turn conflicts. Undefined, with
    * nothing stored, when the chat is no longer in the project the question was accepted for: the chat or its
    * project was deleted since the chat was read. The lock makes such a deletion wait its turn.
    */
-  async startTurn(
-    chatId: string,
-    question: { text: string; context: QuestionContext; title: string },
-  ): Promise<ChatTurn | undefined> {
+  async startTurn(chatId: string, question: { text: string; context: QuestionContext }): Promise<ChatTurn | undefined> {
     return this.db.transaction(async (tx) => {
       const [chat] = await tx
         .select({ projectId: chats.projectId })
@@ -171,12 +173,8 @@ export class ChatsRepository {
         .values({ chatId, question: question.text, context: question.context })
         .returning();
       if (!turn) throw new Error("INSERT … RETURNING returned no row");
-      // The first question titles the chat. Every question puts the chat first in the list and renews the
-      // project's name, which is what remains of the project once it is deleted.
-      await tx
-        .update(chats)
-        .set({ title: sql`coalesce(${chats.title}, ${question.title})`, projectName: question.context.projectName })
-        .where(eq(chats.id, chatId));
+      // Puts the chat first in the list, and renews the project's name: what remains of a deleted project.
+      await tx.update(chats).set({ projectName: question.context.projectName }).where(eq(chats.id, chatId));
       return toTurn(turn);
     });
   }
@@ -396,7 +394,7 @@ export class ChatsRepository {
 /** A chat with its project's name as it is now; the name stored on the chat is for when the project is gone. */
 const withProjectName = { chat: chats, projectName: projects.name };
 
-function toChat(row: typeof chats.$inferSelect, projectName: string | null = null): Chat {
+function toChat(row: typeof chats.$inferSelect, projectName: string | null): Chat {
   return {
     id: row.id,
     userId: row.userId,

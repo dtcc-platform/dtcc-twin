@@ -5,7 +5,6 @@ import {
   chatStreamEventSchema,
   chatTurnListSchema,
   chatTurnSchema,
-  createChatBodySchema,
   maxChatTitleLength,
   maxQuestionLength,
   offerSchema,
@@ -31,21 +30,15 @@ const turn = {
 
 describe("chatSchema", () => {
   it("strips properties the API does not declare", () => {
-    const chat = { id, userId: id, projectId: null, projectName: null, title: null, createdAt: now, updatedAt: now };
+    const chat = { id, userId: id, projectId: null, projectName: null, title: "Hi", createdAt: now, updatedAt: now };
 
     expect(chatSchema.parse({ ...chat, internalNote: "secret" })).toEqual(chat);
   });
-});
 
-describe("createChatBodySchema", () => {
-  it("names the project, or null for a chat without one", () => {
-    expect(createChatBodySchema.parse({ projectId: null })).toEqual({ projectId: null });
-    expect(createChatBodySchema.safeParse({}).success).toBe(false);
-  });
+  it("always has a title: a chat starts with its first question", () => {
+    const chat = { id, userId: id, projectId: null, projectName: null, title: null, createdAt: now, updatedAt: now };
 
-  it("takes no owner and no title", () => {
-    expect(createChatBodySchema.safeParse({ projectId: null, userId: id }).success).toBe(false);
-    expect(createChatBodySchema.safeParse({ projectId: null, title: "Mine" }).success).toBe(false);
+    expect(chatSchema.safeParse(chat).success).toBe(false);
   });
 });
 

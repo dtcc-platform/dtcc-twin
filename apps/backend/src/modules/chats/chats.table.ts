@@ -16,7 +16,7 @@ export const chats = snakeCase.table(
     // A chat outlives its project: the link empties and the name stays as text.
     projectId: uuid().references(() => projects.id, { onDelete: "set null" }),
     projectName: varchar({ length: 100 }),
-    title: varchar({ length: 100 }),
+    title: varchar({ length: 100 }).notNull(),
     ...timestamps,
   },
   (table) => [index("chats_user_id_index").on(table.userId), index("chats_project_id_index").on(table.projectId)],

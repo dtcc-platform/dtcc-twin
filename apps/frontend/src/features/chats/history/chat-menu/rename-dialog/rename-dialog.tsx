@@ -36,7 +36,7 @@ export function RenameDialog({ chat, open, onOpenChange }: RenameDialogProps) {
 
 function RenameForm({ chat, onDone }: { chat: Chat; onDone: () => void }) {
   const rename = useMutation(chatMutations.rename());
-  const form = useForm({ resolver: zodResolver(updateChatBodySchema), defaultValues: { title: chat.title ?? "" } });
+  const form = useForm({ resolver: zodResolver(updateChatBodySchema), defaultValues: { title: chat.title } });
 
   function submit({ title }: { title: string }) {
     rename.mutate(

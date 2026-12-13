@@ -13,7 +13,6 @@ import type {
   ChatTurn,
   ChatTurnList,
   ChatTurnState,
-  CreateChatBody,
   QuestionContext,
   SendQuestionBody,
   UpdateChatBody,
@@ -47,9 +46,20 @@ export class ChatsService {
     return { available: this.model !== undefined };
   }
 
-  async create(userId: string, { projectId }: CreateChatBody): Promise<Chat> {
-    const project = projectId === null ? null : await this.projects.get(userId, projectId);
-    return this.repository.insert(userId, project);
+  /** Starts a chat in the question's project, or in none, with the question as its first turn. */
+  async create(userId: string, body: SendQuestionBody): Promise<ChatTurn> {
+    await this.checkActive(userId);
+    if (!this.model) throw new ServiceUnavailableException("The agent is unavailable");
+    const project = body.projectId === null ? null : await this.projects.get(userId, body.projectId);
+    const context = await this.contextOf(
+      userId,
+      { projectId: project?.id ?? null, projectName: project?.name ?? null },
+      body,
+    );
+
+    const turn = await this.repository.insert(userId, { text: body.text, context, title: titleOf(body.text) });
+    this.queue.add(turn.id);
+    return turn;
   }
 
   async get(userId: string, id: string): Promise<Chat> {
@@ -85,8 +95,7 @@ export class ChatsService {
   }
 
   async send(userId: string, chatId: string, body: SendQuestionBody): Promise<ChatTurn> {
-    const user = await this.users.get(userId);
-    if (user.status !== "active") throw new ForbiddenException("Only active accounts can chat");
+    await this.checkActive(userId);
     const chat = await this.get(userId, chatId);
     // The link empties when a project is deleted and its name stays: such a chat is only read from then on.
     if (chat.projectId === null && chat.projectName !== null) {
@@ -96,7 +105,7 @@ export class ChatsService {
     if (body.projectId !== chat.projectId) throw new BadRequestException("This chat belongs to another project");
     const context = await this.contextOf(userId, chat, body);
 
-    const turn = await this.repository.startTurn(chat.id, { text: body.text, context, title: titleOf(body.text) });
+    const turn = await this.repository.startTurn(chat.id, { text: body.text, context });
     if (!turn) {
       // Deleted since it was read a moment ago: the chat itself, which is then not found, or its project.
       await this.get(userId, chatId);
@@ -112,8 +121,20 @@ export class ChatsService {
     return state;
   }
 
-  /** Where the question was asked, with the names as they are now. The ids must be the caller's and fit together. */
-  private async contextOf(userId: string, chat: Chat, body: SendQuestionBody): Promise<QuestionContext> {
+  private async checkActive(userId: string): Promise<void> {
+    const user = await this.users.get(userId);
+    if (user.status !== "active") throw new ForbiddenException("Only active accounts can chat");
+  }
+
+  /**
+   * Where the question was asked in the chat's project, with the names as they are now. The ids must be the
+   * caller's and fit together.
+   */
+  private async contextOf(
+    userId: string,
+    chat: Pick<Chat, "projectId" | "projectName">,
+    body: SendQuestionBody,
+  ): Promise<QuestionContext> {
     const context: QuestionContext = {
       projectId: chat.projectId,
       projectName: chat.projectName,

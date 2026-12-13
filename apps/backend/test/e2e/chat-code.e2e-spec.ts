@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
-import { chatSchema, chatTurnListSchema, chatTurnSchema, type Chat, type ChatTurn } from "@repo/contracts";
+import { chatPageSchema, chatTurnListSchema, chatTurnSchema, type Chat, type ChatTurn } from "@repo/contracts";
 import request, { type Agent } from "supertest";
 import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -89,20 +89,29 @@ describe("Chat code over results (e2e)", () => {
     return { projectId: project.id, versionId, areaId: area.id };
   }
 
-  async function createChat(projectId: string | null): Promise<Chat> {
-    return chatSchema.parse((await ada.post("/api/chats").send({ projectId }).expect(201)).body);
+  /** The chat the user asked in last: one that a question has just started. */
+  async function lastChat(): Promise<Chat> {
+    const page = chatPageSchema.parse((await ada.get("/api/chats").query({ limit: 1 }).expect(200)).body);
+    if (!page.items[0]) throw new Error("No chat was started");
+    return page.items[0];
   }
 
-  async function ask(chatId: string, text: string, where: Workspace): Promise<ChatTurn> {
+  /** Asks in the chat, or starts a chat with the question for `null`. */
+  async function ask(chatId: string | null, text: string, where: Workspace): Promise<ChatTurn> {
     const response = await ada
-      .post(`/api/chats/${chatId}/questions`)
+      .post(chatId === null ? "/api/chats" : `/api/chats/${chatId}/questions`)
       .send({ text, ...where })
       .expect(201);
     return chatTurnSchema.parse(response.body);
   }
 
   /** Asks, completes the jobs the answer starts with `packages` in order, waits for the answer, and gives its events. */
-  async function answered(chatId: string, text: string, where: Workspace, packages: Buffer[] = []): Promise<unknown[]> {
+  async function answered(
+    chatId: string | null,
+    text: string,
+    where: Workspace,
+    packages: Buffer[] = [],
+  ): Promise<unknown[]> {
     const already = engine.submissions.length;
     const stream = await openStream(app, `/api/chats/turns/${(await ask(chatId, text, where)).id}/stream`, adaAuth);
     for (const [index, content] of packages.entries()) {
@@ -132,10 +141,10 @@ describe("Chat code over results (e2e)", () => {
   /** A chat that already has the buildings of "Centrum" as a result. */
   async function chatWithBuildings(): Promise<{ where: Workspace; chat: Chat; jobId: string }> {
     const where = await workspace();
-    const chat = await createChat(where.projectId);
     model.script({ call: "run_dataset", input: { dataset: "buildings" } });
     model.script({ text: "It has run." });
-    await answered(chat.id, "Run buildings here.", where, [geojsonPackage]);
+    await answered(null, "Run buildings here.", where, [geojsonPackage]);
+    const chat = await lastChat();
     return { where, chat, jobId: await onlyJobId() };
   }
 
@@ -213,11 +222,10 @@ describe("Chat code over results (e2e)", () => {
     const { jobId } = await chatWithBuildings();
     // Another project of the same user: the job is theirs, but this chat never had it and no layer here shows it.
     const elsewhere = await workspace();
-    const second = await createChat(elsewhere.projectId);
     model.script({ call: "run_code", input: { script: "print(1)", results: [{ result: jobId, name: "buildings" }] } });
     model.script({ text: "I could not." });
 
-    await answered(second.id, "Count the buildings.", elsewhere);
+    await answered(null, "Count the buildings.", elsewhere);
 
     const [refusal] = resultsIn(model.requests.length - 1);
     expect(refusal?.isError).toBe(true);
@@ -228,11 +236,10 @@ describe("Chat code over results (e2e)", () => {
   it("reads a layer of the open area that the chat itself never ran", async () => {
     const { where, jobId } = await chatWithBuildings();
     await ada.post(`/api/areas/${where.areaId}/layers`).send({ jobId, name: "Buildings" }).expect(201);
-    const second = await createChat(where.projectId);
     model.script({ call: "run_code", input: { script: "print(1)", results: [{ result: jobId, name: "buildings" }] } });
     model.script({ text: "There are 9." });
 
-    await answered(second.id, "Count the buildings on the map.", where);
+    await answered(null, "Count the buildings on the map.", where);
 
     expect(resultsIn(1)[0]?.isError).toBe(false);
     expect([...(sandbox.sessions[0]?.files.keys() ?? [])]).toEqual(["buildings.geojson"]);

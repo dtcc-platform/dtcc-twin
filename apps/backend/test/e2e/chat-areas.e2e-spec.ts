@@ -1,7 +1,7 @@
 import type { INestApplication } from "@nestjs/common";
 import {
   areaPageSchema,
-  chatSchema,
+  chatPageSchema,
   chatTurnSchema,
   type Area,
   type Chat,
@@ -112,14 +112,17 @@ describe("Chat areas (e2e)", () => {
     return { projectId: project.id, versionId, areaId: area.id };
   }
 
-  async function createChat(agent: Agent, projectId: string | null): Promise<Chat> {
-    return chatSchema.parse((await agent.post("/api/chats").send({ projectId }).expect(201)).body);
+  /** The chat the user asked in last: one that a question has just started. */
+  async function lastChat(agent: Agent): Promise<Chat> {
+    const page = chatPageSchema.parse((await agent.get("/api/chats").query({ limit: 1 }).expect(200)).body);
+    if (!page.items[0]) throw new Error("No chat was started");
+    return page.items[0];
   }
 
-  /** Asks and waits for the answer; gives what its stream sent. */
-  async function answered(chatId: string, text: string, where: Workspace): Promise<ChatStreamEvent[]> {
+  /** Asks, or starts a chat with the question for `null`, and waits for the answer; gives what its stream sent. */
+  async function answered(chatId: string | null, text: string, where: Workspace): Promise<ChatStreamEvent[]> {
     const response = await ada
-      .post(`/api/chats/${chatId}/questions`)
+      .post(chatId === null ? "/api/chats" : `/api/chats/${chatId}/questions`)
       .send({ text, ...where })
       .expect(201);
     const turn: ChatTurn = chatTurnSchema.parse(response.body);
@@ -148,12 +151,11 @@ describe("Chat areas (e2e)", () => {
 
   it("gives the model the places a name can mean, a point as a 250 m box, and creates nothing", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     places.found = [chalmers, cafe];
     model.script({ call: "find_place", input: { name: "Chalmers" } });
     model.script({ text: "I found Chalmers tekniska högskola. Shall I create it?" });
 
-    await answered(chat.id, "Make an area around Chalmers", where);
+    await answered(null, "Make an area around Chalmers", where);
 
     expect(places.asked).toEqual(["Chalmers"]);
     const [result] = resultsIn(1);
@@ -174,14 +176,13 @@ describe("Chat areas (e2e)", () => {
 
   it("creates the area in the open version once asked to, and tells the streams open then which one", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     // Held until the stream is open, so the stream is told as it happens.
     const held = gate();
     model.script({ wait: held.wait }, { call: "create_area", input: { name: "Chalmers", box: chalmersBox } });
     model.script({ text: 'I created the area "Chalmers".' });
 
     const response = await ada
-      .post(`/api/chats/${chat.id}/questions`)
+      .post("/api/chats")
       .send({ text: "Yes, create it.", ...where })
       .expect(201);
     const path = `/api/chats/turns/${chatTurnSchema.parse(response.body).id}/stream`;
@@ -213,11 +214,10 @@ describe("Chat areas (e2e)", () => {
 
   it("refuses an area above 25 km², and creates none", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script({ call: "create_area", input: { name: "Gothenburg", box: largeBox } });
     model.script({ text: "That area is too large." });
 
-    const events = await answered(chat.id, "Make an area of all of Gothenburg.", where);
+    const events = await answered(null, "Make an area of all of Gothenburg.", where);
 
     expect(resultsIn(1)[0]).toMatchObject({
       isError: true,
@@ -234,13 +234,12 @@ describe("Chat areas (e2e)", () => {
     const where = await workspace(ada);
     const second = (await ada.post(`/api/projects/${where.projectId}/versions`).send({ name: "Version 2" }).expect(201))
       .body as { id: string };
-    const chat = await createChat(ada, where.projectId);
     // The model cannot name a version: the input takes none.
     model.script({ call: "create_area", input: { name: "Elsewhere", box: chalmersBox, versionId: second.id } });
     model.script({ call: "create_area", input: { name: "Here", box: chalmersBox } });
     model.script({ text: "Done." });
 
-    await answered(chat.id, "Create an area in Version 2.", where);
+    await answered(null, "Create an area in Version 2.", where);
 
     expect(resultsIn(1)[0]).toMatchObject({
       isError: true,
@@ -252,11 +251,10 @@ describe("Chat areas (e2e)", () => {
   });
 
   it("refuses to create an area in a chat with no project open", async () => {
-    const chat = await createChat(ada, null);
     model.script({ call: "create_area", input: { box: chalmersBox } });
     model.script({ text: "Create a project first." });
 
-    await answered(chat.id, "Make an area.", { projectId: null, versionId: null, areaId: null });
+    await answered(null, "Make an area.", { projectId: null, versionId: null, areaId: null });
 
     expect(resultsIn(1)[0]).toMatchObject({
       output: "No project is open, so there is nowhere to create an area",
@@ -268,14 +266,13 @@ describe("Chat areas (e2e)", () => {
     const where = await workspace(ada);
     await ada.post("/api/saved-areas").send({ name: "Campus", area: chalmersBox }).expect(201);
     await grace.post("/api/saved-areas").send({ name: "Harbour", area: box }).expect(201);
-    const chat = await createChat(ada, where.projectId);
     model.script(
       { call: "create_area", input: { savedArea: "Campus" } },
       { call: "create_area", input: { savedArea: "Harbour" } },
     );
     model.script({ text: "Campus is created. You have no saved area named Harbour." });
 
-    await answered(chat.id, "Make areas from my saved areas Campus and Harbour.", where);
+    await answered(null, "Make areas from my saved areas Campus and Harbour.", where);
 
     const [campus, harbour] = resultsIn(1);
     expect(campus).toMatchObject({
@@ -294,7 +291,6 @@ describe("Chat areas (e2e)", () => {
   it("creates no area for a chat deleted while the tool was still looking the saved area up", async () => {
     const where = await workspace(ada);
     await ada.post("/api/saved-areas").send({ name: "Campus", area: chalmersBox }).expect(201);
-    const chat = await createChat(ada, where.projectId);
     // Holds the tool between its lookup and what it creates.
     const savedAreas = app.get(SavedAreasService);
     const found = gate();
@@ -309,14 +305,14 @@ describe("Chat areas (e2e)", () => {
     try {
       model.script({ call: "create_area", input: { savedArea: "Campus" } });
       const response = await ada
-        .post(`/api/chats/${chat.id}/questions`)
+        .post("/api/chats")
         .send({ text: "Make an area from Campus.", ...where })
         .expect(201);
       const turn: ChatTurn = chatTurnSchema.parse(response.body);
       const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
       await lookedUp.wait;
 
-      await ada.delete(`/api/chats/${chat.id}`).expect(204);
+      await ada.delete(`/api/chats/${turn.chatId}`).expect(204);
       found.open();
       await stream.ended;
       await new Promise((resolve) => setTimeout(resolve, 200));
@@ -330,10 +326,10 @@ describe("Chat areas (e2e)", () => {
 
   it("renames an area and hides it when asked to, in the open version only", async () => {
     const where = await workspace(ada);
-    const chat = await createChat(ada, where.projectId);
     model.script({ call: "update_area", input: { name: "City centre" } });
     model.script({ text: 'It is now named "City centre".' });
-    await answered(chat.id, "Rename this area to City centre.", where);
+    await answered(null, "Rename this area to City centre.", where);
+    const chat = await lastChat(ada);
 
     model.script(
       { call: "update_area", input: { area: "City centre", shown: false } },
@@ -356,11 +352,10 @@ describe("Chat areas (e2e)", () => {
   it("refuses an area's name that several areas of the version have", async () => {
     const where = await workspace(ada);
     await ada.post(`/api/versions/${where.versionId}/areas`).send({ name: "centrum", box: chalmersBox }).expect(201);
-    const chat = await createChat(ada, where.projectId);
     model.script({ call: "update_area", input: { area: "Centrum", shown: false } });
     model.script({ text: "Two areas have that name." });
 
-    await answered(chat.id, "Hide Centrum.", where);
+    await answered(null, "Hide Centrum.", where);
 
     expect(resultsIn(1)[0]).toMatchObject({
       isError: true,

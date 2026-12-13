@@ -1,8 +1,9 @@
 import { Logger, type INestApplication } from "@nestjs/common";
-import { chatAvailabilitySchema, chatSchema, errorResponseSchema } from "@repo/contracts";
+import { chatAvailabilitySchema, errorResponseSchema } from "@repo/contracts";
 import request, { type Agent } from "supertest";
 import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { query } from "../helpers/database.js";
 
 // ConfigModule reads the environment when app.module.ts is imported. Empty, as .env.example ships them, so a
 // variable set in the shell can't configure a model here.
@@ -17,6 +18,7 @@ const { UsersService } = await import("../../src/modules/users/users.service.js"
 describe("Without a configured model (e2e)", () => {
   let app: INestApplication<App>;
   let ada: Agent;
+  let adaId: string;
 
   beforeAll(async () => {
     vi.spyOn(Logger.prototype, "warn").mockImplementation(() => undefined);
@@ -24,6 +26,7 @@ describe("Without a configured model (e2e)", () => {
     const user = await app
       .get(UsersService)
       .create({ email: "ada@example.com", name: "Ada", password: "correct horse" });
+    adaId = user.id;
     ada = request.agent(app.getHttpServer()).set(await authHeader("user", { userId: user.id }));
   });
 
@@ -43,15 +46,20 @@ describe("Without a configured model (e2e)", () => {
     expect(chatAvailabilitySchema.parse(response.body)).toEqual({ available: false });
   });
 
-  it("refuses a question with SERVICE_UNAVAILABLE", async () => {
-    const chat = chatSchema.parse((await ada.post("/api/chats").send({ projectId: null }).expect(201)).body);
+  it("refuses a question with SERVICE_UNAVAILABLE, and starts no chat with it", async () => {
+    const question = { text: "Hello", projectId: null, versionId: null, areaId: null };
+    // As a chat started while the agent was available leaves it.
+    const [chat] = await query<{ id: string }>("insert into chats (user_id, title) values ($1, 'Hello') returning id", [
+      adaId,
+    ]);
+    if (!chat) throw new Error("The chat was not stored");
 
-    const response = await ada
-      .post(`/api/chats/${chat.id}/questions`)
-      .send({ text: "Hello", projectId: null, versionId: null, areaId: null })
-      .expect(503);
+    const response = await ada.post(`/api/chats/${chat.id}/questions`).send(question).expect(503);
+    const started = await ada.post("/api/chats").send(question).expect(503);
 
     expect(errorResponseSchema.parse(response.body).error.code).toBe("SERVICE_UNAVAILABLE");
+    expect(errorResponseSchema.parse(started.body).error.code).toBe("SERVICE_UNAVAILABLE");
+    expect(await query("select id from chats where id <> $1", [chat.id])).toEqual([]);
   });
 });
 

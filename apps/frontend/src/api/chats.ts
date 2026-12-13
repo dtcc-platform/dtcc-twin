@@ -42,14 +42,11 @@ export const chatQueries = {
 };
 
 export const chatMutations = {
-  /** Sends a question, starting a chat in the question's project first when there is none to send it in. */
+  /** Sends a question to the chat, or starts a chat in the question's project with it for `null`. */
   ask: () =>
     mutationOptions({
-      mutationFn: async ({ chatId, question }: { chatId: string | null; question: SendQuestionBody }) => {
-        const id = chatId ?? (await api.post<Chat>("/chats", { projectId: question.projectId })).data.id;
-        const turn = (await api.post<ChatTurn>(`/chats/${id}/questions`, question)).data;
-        return { chatId: id, turn };
-      },
+      mutationFn: async ({ chatId, question }: { chatId: string | null; question: SendQuestionBody }) =>
+        (await api.post<ChatTurn>(chatId === null ? "/chats" : `/chats/${chatId}/questions`, question)).data,
       // Awaited, and with the chat's own queries loaded: the question then shows without a gap once this settles.
       onSuccess: async ({ chatId }, _variables, _onMutateResult, { client }) => {
         await client.invalidateQueries({ queryKey: all });

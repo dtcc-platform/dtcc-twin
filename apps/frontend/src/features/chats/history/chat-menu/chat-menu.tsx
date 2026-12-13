@@ -34,7 +34,6 @@ export function ChatMenu({ chat, onDeleted }: ChatMenuProps) {
   const [renaming, setRenaming] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const remove = useMutation(chatMutations.delete());
-  const name = chat.title ?? "this chat";
 
   // The promise, not mutate's callbacks: the list, and this menu with it, can close before the request answers.
   function deleteChat() {
@@ -53,7 +52,7 @@ export function ChatMenu({ chat, onDeleted }: ChatMenuProps) {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<MoreButton name={name} />} />
+        <DropdownMenuTrigger render={<MoreButton name={chat.title} />} />
         <DropdownMenuContent side="left" align="start" className="w-48">
           <DropdownMenuItem
             onClick={() => {
@@ -78,7 +77,7 @@ export function ChatMenu({ chat, onDeleted }: ChatMenuProps) {
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
+            <AlertDialogTitle>Delete {chat.title}?</AlertDialogTitle>
             <AlertDialogDescription>
               Its questions and answers are deleted. Layers and downloads it produced stay.
             </AlertDialogDescription>

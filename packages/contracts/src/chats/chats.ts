@@ -9,8 +9,8 @@ export const chatSchema = z.object({
   projectId: z.uuid().nullable(),
   /** Kept as text, so a deleted project's chats still say where they belonged. */
   projectName: z.string().nullable(),
-  /** The first question, cut short; null until one is asked. */
-  title: z.string().nullable(),
+  /** The first question, cut short, until the user renames the chat. */
+  title: z.string(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
@@ -28,10 +28,6 @@ export const maxChatTitleLength = 100;
 // Only the title changes: a chat stays in its project.
 export const updateChatBodySchema = z.strictObject({ title: z.string().trim().min(1).max(maxChatTitleLength) });
 export type UpdateChatBody = z.infer<typeof updateChatBodySchema>;
-
-// A chat belongs to the project open when it starts; a user with no project chats about the catalogue.
-export const createChatBodySchema = z.strictObject({ projectId: z.uuid().nullable() });
-export type CreateChatBody = z.infer<typeof createChatBodySchema>;
 
 /** Where a question was asked, by id and by name: names outlive a renamed or deleted version or area. */
 export const questionContextSchema = z.object({
@@ -102,7 +98,10 @@ export type ChatTurnList = z.infer<typeof chatTurnListSchema>;
 
 export const maxQuestionLength = 4000;
 
-/** The ids are what the workspace has open when the question is sent. */
+/**
+ * The ids are what the workspace has open when the question is sent. A chat's first question starts it, in that
+ * project or in none; a user with no project chats about the catalogue.
+ */
 export const sendQuestionBodySchema = z.strictObject({
   text: z.string().trim().min(1).max(maxQuestionLength),
   projectId: z.uuid().nullable(),

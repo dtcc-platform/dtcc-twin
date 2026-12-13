@@ -7,7 +7,6 @@ import {
   chatStreamEventSchema,
   chatTurnListSchema,
   chatTurnSchema,
-  createChatBodySchema,
   idParamsSchema,
   sendQuestionBodySchema,
   updateChatBodySchema,
@@ -17,7 +16,6 @@ import {
   type ChatPage,
   type ChatTurn,
   type ChatTurnList,
-  type CreateChatBody,
   type IdParams,
   type SendQuestionBody,
   type UpdateChatBody,
@@ -94,9 +92,13 @@ export class ChatsController {
     return this.chats.turns(user.userId, id);
   }
 
+  /** Starts a chat with its first question, and answers with the question's turn. */
   @Post()
-  @Serialize(chatSchema)
-  create(@CurrentUser() user: AuthUser, @Body({ schema: createChatBodySchema }) body: CreateChatBody): Promise<Chat> {
+  @Serialize(chatTurnSchema)
+  create(
+    @CurrentUser() user: AuthUser,
+    @Body({ schema: sendQuestionBodySchema }) body: SendQuestionBody,
+  ): Promise<ChatTurn> {
     return this.chats.create(user.userId, body);
   }
 
