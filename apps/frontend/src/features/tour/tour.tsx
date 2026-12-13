@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { EVENTS, Joyride, STATUS, type Step } from "react-joyride";
 import { Spinner } from "@/components/ui/spinner";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
@@ -11,6 +12,15 @@ const slideInMs = 250;
 /** The guided tour of the open case study: its steps while it runs, then its closing dialog. */
 export function Tour() {
   const running = useWorkspaceStore((state) => state.tour === "running");
+  const { endTour } = useWorkspaceStore((state) => state.actions);
+
+  // The browser's Back and Forward can take the case study from under the tour, so they end it.
+  useEffect(() => {
+    window.addEventListener("popstate", endTour);
+    return () => {
+      window.removeEventListener("popstate", endTour);
+    };
+  }, [endTour]);
 
   return (
     <>
