@@ -2,6 +2,7 @@ import { NotFoundException } from "@nestjs/common";
 import type { Area, CreateLayerBody, Dataset, Job, Layer, UpdateAreaBody, UpdateLayerBody } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AddLayerTool } from "./add-layer.tool.js";
+import { ChatResults } from "./chat-results.js";
 import type { ToolContext } from "./tool.js";
 
 const jobId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a80";
@@ -83,7 +84,7 @@ function setup(options: Options = {}) {
     layers as never,
     areas as never,
     datasets as never,
-    agentResults as never,
+    new ChatResults(agentResults as never, layers as never),
   );
   return { tool, context, created, updated, areaChanges };
 }

@@ -95,8 +95,8 @@ function setup(options: Options = {}) {
     },
   } as unknown as ToolContext;
   const client = { ...sandbox.client, enabled: options.enabled ?? true };
-  const results = new ChatResults(jobs as never, agentResults as never, layers as never);
-  const tool = new RunCodeTool(client as never, results, agentResults as never, config as never);
+  const results = new ChatResults(agentResults as never, layers as never);
+  const tool = new RunCodeTool(client as never, results, agentResults as never, jobs as never, config as never);
   return { tool, context, sandbox, kept, keptFor, client };
 }
 

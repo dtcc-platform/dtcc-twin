@@ -8,6 +8,7 @@ import type { Env } from "../../../config/env.schema.js";
 import { FileTooLargeError, SandboxClient } from "../../../infra/sandbox/sandbox.client.js";
 import { agentResultFormatSchema, type AgentResult, type AgentResultFormat } from "@repo/contracts";
 import { AgentResultsService } from "../../agent-results/agent-results.service.js";
+import { JobsService } from "../../jobs/jobs.service.js";
 import {
   maxKeptFileBytes,
   maxKeptGeoJsonBytes,
@@ -15,7 +16,7 @@ import {
   maxSandboxFileBytes,
   maxScriptCharacters,
 } from "../chats.constants.js";
-import { ChatResults, type ReadableResult } from "./chat-results.js";
+import { ChatResults } from "./chat-results.js";
 import { agentResultOffers } from "./result-offers.js";
 import type { Tool, ToolContext, ToolLabel, ToolResult } from "./tool.js";
 
@@ -70,6 +71,15 @@ const input = z.strictObject({
 });
 type Input = z.infer<typeof input>;
 
+/** A result a script may read: its file's format, the area it belongs to, and its file. */
+type ReadableResult = {
+  id: string;
+  format: string;
+  /** The area the result was run on, or made for; null once that area is deleted. */
+  areaId: string | null;
+  content(): Promise<Readable>;
+};
+
 /** A result as a session gets it: the result, and its file's name there. */
 type ResultFile = { result: ReadableResult; file: string };
 
@@ -100,6 +110,7 @@ export class RunCodeTool implements Tool<Input> {
     private readonly sandbox: SandboxClient,
     private readonly results: ChatResults,
     private readonly agentResults: AgentResultsService,
+    private readonly jobs: JobsService,
     config: ConfigService<Env, true>,
   ) {
     this.packagesDir = join(resolve(config.get("PACKAGE_STORAGE_DIR", { infer: true })), packagesFolder);
@@ -121,7 +132,7 @@ export class RunCodeTool implements Tool<Input> {
     // Everything that can refuse the call without reading a file comes before the sandbox is asked for anything.
     const files: ResultFile[] = [];
     for (const { result, name } of results) {
-      const readable = await this.results.readable(result, context);
+      const readable = await this.readable(result, context);
       files.push({ result: readable, file: `${name}.${readable.format}` });
     }
     if (new Set(outputs.map(({ file }) => file)).size < outputs.length) {
@@ -129,7 +140,7 @@ export class RunCodeTool implements Tool<Input> {
     }
     const wantedOutputs: Output[] = [];
     for (const { file, title, madeFrom } of outputs) {
-      wantedOutputs.push({ file, title, madeFrom: await this.results.readable(madeFrom, context) });
+      wantedOutputs.push({ file, title, madeFrom: await this.readable(madeFrom, context) });
     }
     const packages = new Map<string, string[]>();
     for (const library of wanted) packages.set(library, await this.packagesOf(library));
@@ -174,6 +185,26 @@ export class RunCodeTool implements Tool<Input> {
     if (!session) return;
     this.sessions.delete(turnId);
     await this.sandbox.stop(session.id);
+  }
+
+  /** The result with its file, or a refusal the model is told. */
+  private async readable(id: string, context: ToolContext): Promise<ReadableResult> {
+    const found = await this.results.resolve(id, context);
+    if (!found.usable) {
+      throw new BadRequestException(`${id} is not a result of this chat, nor a layer of the open area`);
+    }
+    const areaId = found.area.gone ? null : found.area.id;
+    if (found.kind === "agent-result") {
+      const content = async () => (await this.agentResults.file(context.userId, id)).content;
+      return { id, format: found.made.format, areaId, content };
+    }
+    const job = await this.jobs.get(context.userId, id);
+    if (job.state !== "completed") throw new BadRequestException(`${id} has not completed, so it has no result`);
+    if (job.artifactFormat === null) {
+      throw new BadRequestException(`${id} has no file that can be read here. Offer its package instead`);
+    }
+    const content = async () => (await this.jobs.artifact(context.userId, id)).content;
+    return { id, format: job.artifactFormat, areaId, content };
   }
 
   /** The turn's session, started at its first call. */

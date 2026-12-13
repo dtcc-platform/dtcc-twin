@@ -1,72 +1,50 @@
-import type { Readable } from "node:stream";
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { Injectable } from "@nestjs/common";
+import type { AgentResult } from "@repo/contracts";
 import { AgentResultsService } from "../../agent-results/agent-results.service.js";
-import { JobsService } from "../../jobs/jobs.service.js";
 import { LayersService } from "../../projects/layers/layers.service.js";
-import type { ToolContext } from "./tool.js";
-
-/** A result a script may read: its file's format, the area it belongs to, and its file. */
-export type ReadableResult = {
-  id: string;
-  format: string;
-  /** The area the result was run on, or made for; null once that area is deleted. */
-  areaId: string | null;
-  content(): Promise<Readable>;
-};
+import type { ResultArea, ToolContext } from "./tool.js";
 
 /**
- * Decides which results a call may read: the chat's own, a job's or one the agent made, from any version of its
- * project, and what the open area's layers show. Nothing else of the user's, and nothing of anyone else's.
+ * What a result's id names for a chat: a file the agent made, or else a job, which an id the chat may not use
+ * need not be. `usable` says whether the chat may use it, and `area` is the area it belongs to.
+ */
+export type ResolvedResult =
+  | { kind: "agent-result"; made: AgentResult; usable: boolean; area: ResultArea }
+  | { kind: "job"; usable: true; area: ResultArea }
+  | { kind: "job"; usable: false };
+
+/**
+ * Decides which results a chat may use: its own, a job it ran or a file the agent made in it, from any version of
+ * its project, and what the open area's layers show. Nothing else of the user's, and nothing of anyone else's.
  */
 @Injectable()
 export class ChatResults {
   constructor(
-    private readonly jobs: JobsService,
     private readonly agentResults: AgentResultsService,
     private readonly layers: LayersService,
   ) {}
 
-  /** The result with its file, or a refusal the model is told. */
-  async readable(id: string, context: ToolContext): Promise<ReadableResult> {
-    const made = await this.agentResults.find(context.userId, id);
+  /**
+   * What the id names for this chat, and where it belongs. A job keeps no area, and its bounds do not say: two
+   * areas can have one box. So a job the chat ran belongs to the area the chat ran it on, gone or not, and one
+   * it never ran has an area only as a layer of the open one, which is then where it is.
+   */
+  async resolve(id: string, context: ToolContext): Promise<ResolvedResult> {
+    const { userId, areaId: openAreaId } = context;
+    const made = await this.agentResults.find(userId, id);
     if (made) {
-      const ownResult = made.chatId === context.chatId;
-      const openLayer =
-        !ownResult && context.areaId !== null
-          ? await this.layers.findByAgentResult(context.userId, context.areaId, id)
-          : undefined;
-      if (!ownResult && !openLayer) throw notReadable(id);
-      return {
-        id,
-        format: made.format,
-        areaId: made.areaId,
-        content: async () => (await this.agentResults.file(context.userId, id)).content,
-      };
+      const usable =
+        made.chatId === context.chatId ||
+        (openAreaId !== null && (await this.layers.findByAgentResult(userId, openAreaId, id)) !== undefined);
+      const area: ResultArea = made.areaId === null ? { gone: true } : { gone: false, id: made.areaId };
+      return { kind: "agent-result", made, usable, area };
     }
 
     const ranOn = await context.resultArea(id);
-    const openLayer =
-      ranOn === undefined && context.areaId !== null
-        ? await this.layers.findByJob(context.userId, context.areaId, id)
-        : undefined;
-    if (ranOn === undefined && !openLayer) throw notReadable(id);
-    const job = await this.jobs.get(context.userId, id);
-    if (job.state !== "completed") throw new BadRequestException(`${id} has not completed, so it has no result`);
-    if (job.artifactFormat === null) {
-      throw new BadRequestException(`${id} has no file that can be read here. Offer its package instead`);
+    if (ranOn) return { kind: "job", usable: true, area: ranOn };
+    if (openAreaId !== null && (await this.layers.findByJob(userId, openAreaId, id))) {
+      return { kind: "job", usable: true, area: { gone: false, id: openAreaId } };
     }
-    // A result the chat never ran is a layer of the open area, and so is there. One it ran stays with the area it
-    // was run on, and has none once that area is deleted.
-    const ownAreaId = ranOn?.gone === false ? ranOn.id : null;
-    return {
-      id,
-      format: job.artifactFormat,
-      areaId: ranOn === undefined ? context.areaId : ownAreaId,
-      content: async () => (await this.jobs.artifact(context.userId, id)).content,
-    };
+    return { kind: "job", usable: false };
   }
-}
-
-function notReadable(id: string): BadRequestException {
-  return new BadRequestException(`${id} is not a result of this chat, nor a layer of the open area`);
 }

@@ -1,6 +1,7 @@
 import { NotFoundException } from "@nestjs/common";
 import type { AgentResult, Area, Dataset, Job, Layer } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
+import { ChatResults } from "./chat-results.js";
 import { OfferResultTool } from "./offer-result.tool.js";
 import type { ToolContext } from "./tool.js";
 
@@ -59,7 +60,8 @@ function setup(options: Options = {}) {
       return Promise.resolve({ gone: false, id: options.ranOn ?? centrum.id });
     },
   } as unknown as ToolContext;
-  const tool = new OfferResultTool(jobs as never, agentResults as never, layers as never, datasets as never);
+  const results = new ChatResults(agentResults as never, layers as never);
+  const tool = new OfferResultTool(jobs as never, results, layers as never, datasets as never);
   return { tool, context };
 }
 
