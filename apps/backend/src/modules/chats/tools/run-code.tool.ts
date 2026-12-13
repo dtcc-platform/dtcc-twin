@@ -13,6 +13,7 @@ import {
   maxKeptGeoJsonBytes,
   maxPrintedCharacters,
   maxSandboxFileBytes,
+  maxScriptCharacters,
 } from "../chats.constants.js";
 import { ChatResults, type ReadableResult } from "./chat-results.js";
 import { agentResultOffers } from "./result-offers.js";
@@ -31,7 +32,7 @@ const input = z.strictObject({
   script: z
     .string()
     .min(1)
-    .max(50_000)
+    .max(maxScriptCharacters)
     .describe("Python 3.12. It runs in the directory the results are written to; print what you need to know."),
   results: z
     .array(

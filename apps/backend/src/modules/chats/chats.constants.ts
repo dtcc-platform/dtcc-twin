@@ -12,6 +12,8 @@ export const maxAreaSquareKilometres = 25;
 export const placeBoxMetres = 250;
 // The most the code sandbox is sent in one call, over all the result files it names.
 export const maxSandboxFileBytes = 100 * 1024 * 1024;
+// The longest script the code sandbox is given: one the model can write within a step's output tokens.
+export const maxScriptCharacters = 20_000;
 // How much of what a script printed the model is handed.
 export const maxPrintedCharacters = 20_000;
 // How long a shutdown waits for running turns to close what they hold open; well inside the container's 30 s.

@@ -330,4 +330,11 @@ describe("run_code", () => {
     expect(tool.input.safeParse({ script: "x", libraries: ["rasterio"] }).success).toBe(false);
     expect(tool.input.safeParse({ script: "x", path: "/tmp" }).success).toBe(false);
   });
+
+  it("accepts a script of 20,000 characters and none longer", () => {
+    const { tool } = setup();
+
+    expect(tool.input.safeParse({ script: "x".repeat(20_000) }).success).toBe(true);
+    expect(tool.input.safeParse({ script: "x".repeat(20_001) }).success).toBe(false);
+  });
 });
