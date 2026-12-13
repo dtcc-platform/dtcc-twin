@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import { Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
 import type { AnswerEnding, QuestionContext } from "@repo/contracts";
 import {
@@ -74,12 +75,9 @@ export class TurnRunner implements OnApplicationShutdown {
   async onApplicationShutdown(): Promise<void> {
     const runs = [...this.running.values()];
     for (const { abort } of runs) abort.abort();
-    let timer: NodeJS.Timeout | undefined;
-    const waitedEnough = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, shutdownWaitMs);
-    });
+    // Unreferenced, so it does not keep the process alive once the turns have ended.
+    const waitedEnough = setTimeout(shutdownWaitMs, undefined, { ref: false });
     await Promise.race([Promise.allSettled(runs.map(({ ended }) => ended)), waitedEnough]);
-    clearTimeout(timer);
   }
 
   private async claimAndAnswer(turnId: string, signal: AbortSignal): Promise<void> {

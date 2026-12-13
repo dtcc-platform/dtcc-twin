@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import { HttpException, Injectable, Logger } from "@nestjs/common";
 import type { ChatStreamEvent, Job, Offer } from "@repo/contracts";
 import { z } from "zod";
@@ -171,7 +172,8 @@ export class ToolRunner {
     for (let pause = firstJobCheckMs; jobs.some(running); pause = Math.min(pause * 2, maxJobCheckMs)) {
       const left = giveUpAt - Date.now();
       if (left <= 0) break;
-      await sleep(Math.min(pause, left), context.signal);
+      // Rejects when the turn is stopped, so a stopped turn does not sit out its wait.
+      await setTimeout(Math.min(pause, left), undefined, { signal: context.signal });
       jobs = await Promise.all(
         jobs.map(async (job, position) => {
           if (!running(job)) return job;
@@ -213,20 +215,4 @@ function succeeded(call: ToolCall, output: unknown): StoredToolCall {
 
 function failed(call: ToolCall, reason: string): StoredToolCall {
   return { ...call, output: reason, isError: true };
-}
-
-/** Rejects when the signal is raised, so a stopped turn does not sit out its wait. */
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const stop = () => {
-      clearTimeout(timer);
-      reject(new Error("The turn was stopped"));
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", stop);
-      resolve();
-    }, ms);
-    if (signal.aborted) stop();
-    else signal.addEventListener("abort", stop, { once: true });
-  });
 }
