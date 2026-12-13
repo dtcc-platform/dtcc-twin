@@ -14,6 +14,7 @@ import { ConfirmBar } from "@/features/area/confirm-bar/confirm-bar";
 import { DatasetsPanel } from "@/features/datasets/datasets-panel";
 import { DownloadsPanel } from "@/features/jobs/downloads-panel";
 import { ResultLayers } from "@/features/layers/map/result-layers";
+import { Tour } from "@/features/tour/tour";
 import { AllProjectsDialog } from "@/features/workspace/all-projects-dialog/all-projects-dialog";
 import { MapControls } from "@/features/workspace/map-controls/map-controls";
 import { MapView } from "@/features/workspace/map/map-view";
@@ -39,7 +40,7 @@ export function Workspace() {
     reader !== null,
   );
   const panelOpen = useStore(store, (state) => state.panelOpen);
-  const { closeRight, setPanelOpen } = useStore(store, (state) => state.actions);
+  const { closeRight, setPanelOpen, endTour } = useStore(store, (state) => state.actions);
   // A new area's box belongs to the version it was started in: opening another drops it.
   const { version } = workspaceRoute.useSearch();
   const [areaStoreOf, setAreaStoreOf] = useState(() => ({ version, store: createAreaStore() }));
@@ -49,10 +50,14 @@ export function Workspace() {
   const drawingNumber = useStore(areaStore, (state) => state.drawingNumber);
   const { stopDrawing } = useStore(areaStore, (state) => state.actions);
 
-  // The Workspace panel stays open on Esc.
+  // The Workspace panel stays open on Esc. During the tour, Esc only ends the tour.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      if (store.getState().tour === "running") {
+        endTour();
+        return;
+      }
       closeRight();
       stopDrawing();
     }
@@ -61,7 +66,7 @@ export function Workspace() {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [closeRight, stopDrawing]);
+  }, [store, closeRight, stopDrawing, endTour]);
 
   return (
     <MapProvider>
@@ -113,6 +118,7 @@ export function Workspace() {
             <MapControls />
             <AllProjectsDialog />
             <WelcomeDialog />
+            <Tour />
           </AreaStoreContext>
         </ViewerChangesStoreContext>
       </WorkspaceStoreContext>

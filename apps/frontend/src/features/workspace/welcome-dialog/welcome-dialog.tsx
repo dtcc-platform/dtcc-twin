@@ -1,19 +1,22 @@
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { useOpenProject } from "@/features/workspace/use-open-project";
+import { tourCaseStudy } from "@/features/tour/tour-case-study";
+import { useCaseStudies, useOpenProject } from "@/features/workspace/use-open-project";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { showsWelcome } from "./shows-welcome.ts";
 
 const workspaceRoute = getRouteApi("/");
 
-/** What nobody logged in meets on the map with nothing open, on every visit: a way into the case studies. */
+/** What nobody logged in meets on the map with nothing open, on every visit: a way into the case studies, or a tour. */
 export function WelcomeDialog() {
   const project = useOpenProject();
   const { auth } = workspaceRoute.useSearch();
-  const { setBrowsing } = useWorkspaceStore((state) => state.actions);
+  const { setBrowsing, startTour } = useWorkspaceStore((state) => state.actions);
   const [dismissed, setDismissed] = useState(false);
+  const caseStudy = tourCaseStudy(useCaseStudies().data?.items);
+  const navigate = useNavigate();
 
   return (
     <Dialog
@@ -44,8 +47,17 @@ export function WelcomeDialog() {
             >
               Explore Case Studies
             </Button>
-            {/* The tour isn't built yet. */}
-            <Button size="sm" className="rounded-full px-3 text-[11px]" disabled>
+            <Button
+              size="sm"
+              className="rounded-full px-3 text-[11px]"
+              disabled={!caseStudy}
+              onClick={() => {
+                if (!caseStudy) return;
+                setDismissed(true);
+                void navigate({ to: "/", search: { project: caseStudy.id } });
+                startTour();
+              }}
+            >
               Take a tour
             </Button>
           </div>
