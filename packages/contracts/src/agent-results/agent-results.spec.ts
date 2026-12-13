@@ -20,6 +20,10 @@ describe("agentResultSchema", () => {
     expect(agentResultSchema.parse(result)).toEqual(result);
   });
 
+  it("takes a result whose chat is gone", () => {
+    expect(agentResultSchema.parse({ ...result, chatId: null })).toEqual({ ...result, chatId: null });
+  });
+
   it("takes only the formats the agent can make", () => {
     expect(agentResultFormatSchema.options).toEqual(["geojson", "csv", "pdf", "png"]);
     expect(agentResultSchema.safeParse({ ...result, format: "tif" }).success).toBe(false);

@@ -485,14 +485,17 @@ describe("Files the agent makes (e2e)", () => {
     expect(layers.items).toEqual([]);
   });
 
-  it("leaves the files in place when their chat is deleted", async () => {
+  it("leaves the files in place when their chat is deleted, with no chat", async () => {
     const { where, chat, jobId } = await chatWithBuildings();
     const result = await made(chat, where, jobId, "tall.geojson", "Buildings above 20 m");
 
     await ada.delete(`/api/chats/${chat.id}`).expect(204);
 
     const page = agentResultPageSchema.parse((await ada.get("/api/agent-results").expect(200)).body);
-    expect(page.items.map(({ id }) => id)).toEqual([result.id]);
-    await ada.get(`/api/agent-results/${result.id}/file`).expect(200);
+    expect(page.items).toMatchObject([
+      { id: result.id, chatId: null, madeFromId: jobId, title: "Buildings above 20 m" },
+    ]);
+    const file = await ada.get(`/api/agent-results/${result.id}/file`).responseType("blob").expect(200);
+    expect((file.body as Buffer).toString("utf8")).toBe(tall);
   });
 });

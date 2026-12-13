@@ -63,6 +63,7 @@ export const relations = defineRelations(
     },
     agentResults: {
       user: r.one.users({ from: r.agentResults.userId, to: r.users.id, optional: false }),
+      chat: r.one.chats({ from: r.agentResults.chatId, to: r.chats.id }),
       area: r.one.areas({ from: r.agentResults.areaId, to: r.areas.id }),
       layers: r.many.layers(),
     },
@@ -93,6 +94,7 @@ export const relations = defineRelations(
       user: r.one.users({ from: r.chats.userId, to: r.users.id, optional: false }),
       project: r.one.projects({ from: r.chats.projectId, to: r.projects.id }),
       turns: r.many.chatTurns(),
+      agentResults: r.many.agentResults(),
     },
     chatTurns: {
       chat: r.one.chats({ from: r.chatTurns.chatId, to: r.chats.id, optional: false }),

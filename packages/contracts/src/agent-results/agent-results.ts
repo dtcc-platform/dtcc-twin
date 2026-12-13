@@ -9,8 +9,8 @@ export type AgentResultFormat = z.infer<typeof agentResultFormatSchema>;
 export const agentResultSchema = z.object({
   id: z.uuid(),
   userId: z.uuid(),
-  /** The chat it was made in, which may have been deleted since. */
-  chatId: z.uuid(),
+  /** The chat it was made in; null once that chat is deleted. */
+  chatId: z.uuid().nullable(),
   /** The result it was made from: a job's id, or another agent result's. */
   madeFromId: z.uuid(),
   /** The area of the result it was made from; null once that area is deleted. */
