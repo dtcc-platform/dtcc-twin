@@ -131,10 +131,6 @@ export class ChatsRepository {
     return rows.reverse().map(toMessage);
   }
 
-  async hasUnfinishedTurn(chatId: string): Promise<boolean> {
-    return (await this.db.$count(chatTurns, and(eq(chatTurns.chatId, chatId), unfinished))) > 0;
-  }
-
   /**
    * Stores the question and its queued turn together; a chat that already has an unfinished turn conflicts.
    * Undefined, with nothing stored, when the chat is no longer in the project the question was accepted for:

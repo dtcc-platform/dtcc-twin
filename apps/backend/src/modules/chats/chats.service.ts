@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -95,9 +94,6 @@ export class ChatsService {
     if (!this.model) throw new ServiceUnavailableException("The agent is unavailable");
     if (body.projectId !== chat.projectId) throw new BadRequestException("This chat belongs to another project");
     const context = await this.contextOf(userId, chat, body);
-    if (await this.repository.hasUnfinishedTurn(chat.id)) {
-      throw new ConflictException("An answer is still being written in this chat");
-    }
 
     const turn = await this.repository.startTurn(chat.id, { text: body.text, context, title: titleOf(body.text) });
     if (!turn) {
