@@ -5,10 +5,13 @@ import { createStore, useStore } from "zustand";
 export type RightContent = "datasets" | "downloads";
 
 type WorkspaceState = {
+  /** Whether the Workspace panel on the left is open, or folded to its button. */
+  panelOpen: boolean;
   right: RightContent | null;
   /** Whether the dialog of projects and case studies is open. */
   browsing: boolean;
   actions: {
+    setPanelOpen: (open: boolean) => void;
     setRight: (content: RightContent) => void;
     closeRight: () => void;
     setBrowsing: (open: boolean) => void;
@@ -24,9 +27,11 @@ export type WorkspaceStore = ReturnType<typeof createWorkspaceStore>;
 
 export function createWorkspaceStore() {
   return createStore<WorkspaceState>()((set) => ({
+    panelOpen: true,
     right: null,
     browsing: false,
     actions: {
+      setPanelOpen: (open) => set({ panelOpen: open }),
       setRight: (content) => set({ right: content }),
       closeRight: () => set({ right: null }),
       setBrowsing: (open) => set({ browsing: open }),

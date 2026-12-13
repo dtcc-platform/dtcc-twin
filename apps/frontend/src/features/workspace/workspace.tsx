@@ -38,8 +38,8 @@ export function Workspace() {
     useStore(store, (state) => state.right),
     reader !== null,
   );
-  const { closeRight } = useStore(store, (state) => state.actions);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const panelOpen = useStore(store, (state) => state.panelOpen);
+  const { closeRight, setPanelOpen } = useStore(store, (state) => state.actions);
   // A new area's box belongs to the version it was started in: opening another drops it.
   const { version } = workspaceRoute.useSearch();
   const [areaStoreOf, setAreaStoreOf] = useState(() => ({ version, store: createAreaStore() }));

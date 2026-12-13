@@ -25,6 +25,18 @@ describe("createWorkspaceStore", () => {
 
     expect(store.getState().right).toBeNull();
   });
+
+  it("starts with the Workspace panel open, and closes and opens it", () => {
+    const store = createWorkspaceStore();
+    const { setPanelOpen } = store.getState().actions;
+    expect(store.getState().panelOpen).toBe(true);
+
+    setPanelOpen(false);
+    expect(store.getState().panelOpen).toBe(false);
+
+    setPanelOpen(true);
+    expect(store.getState().panelOpen).toBe(true);
+  });
 });
 
 describe("shownRight", () => {
