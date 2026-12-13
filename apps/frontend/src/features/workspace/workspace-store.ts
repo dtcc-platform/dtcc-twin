@@ -41,8 +41,8 @@ export function createWorkspaceStore() {
       setRight: (content) => set({ right: content }),
       closeRight: () => set({ right: null }),
       setBrowsing: (open) => set({ browsing: open }),
-      startTour: () => set({ tour: "running", browsing: false }),
-      finishTour: () => set({ tour: "finished" }),
+      startTour: () => set({ tour: "running", browsing: false, right: null }),
+      finishTour: () => set((state) => (state.tour === "running" ? { tour: "finished" } : state)),
       endTour: () => set({ tour: "off" }),
     },
   }));

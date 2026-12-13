@@ -36,14 +36,14 @@ export const tourSteps: TourStep[] = [
     target: "versions",
     title: "Try ideas as versions",
     text: "Each version is a different idea for the same area. Click + to add one and compare them later.",
-    placement: "right",
+    placement: "right-start",
     opens: "workspace",
   },
   {
     target: "areas",
     title: "Your study area",
     text: "Click + to draw a rectangle or enter coordinates. One project studies one area.",
-    placement: "right",
+    placement: "right-start",
     opens: "workspace",
   },
   {

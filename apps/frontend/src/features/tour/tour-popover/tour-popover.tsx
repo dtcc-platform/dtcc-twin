@@ -14,6 +14,7 @@ export function TourPopover({
   backProps,
   primaryProps,
 }: TooltipRenderProps) {
+  const stepId = useId();
   const titleId = useId();
   const textId = useId();
 
@@ -21,13 +22,19 @@ export function TourPopover({
     <div
       {...tooltipProps}
       aria-labelledby={titleId}
-      aria-describedby={textId}
+      aria-describedby={`${stepId} ${textId}`}
       className="relative w-70 rounded-lg bg-popover p-4 text-popover-foreground ring-1 ring-foreground/10"
     >
-      <p className="text-[10px] leading-4 font-medium tracking-wide text-primary uppercase">
+      <p id={stepId} className="text-[10px] leading-4 font-medium tracking-wide text-primary uppercase">
         Step {index + 1} of {size}
       </p>
-      <Button {...closeProps} variant="ghost" size="icon-xs" className="absolute top-3 right-3 text-muted-foreground">
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="absolute top-3 right-3 text-muted-foreground"
+        aria-label="Close"
+        onClick={closeProps.onClick}
+      >
         <XIcon />
       </Button>
       <h2 id={titleId} className="mt-1.5 text-sm font-semibold">
@@ -38,15 +45,15 @@ export function TourPopover({
       </p>
       <div className="mt-3 flex items-center justify-between">
         <Button
-          {...backProps}
           variant="outline"
           size="sm"
           className="rounded-full px-2.5 text-[10px]"
           disabled={index === 0}
           // Joyride's focus trap stops at any tabindex but -1, and Base UI leaves a disabled button its 0.
           tabIndex={index === 0 ? -1 : undefined}
+          onClick={backProps.onClick}
         >
-          {backProps.title}
+          Back
         </Button>
         <span aria-hidden className="flex items-center gap-0.75">
           {Array.from({ length: size }, (_, dot) => (
@@ -60,8 +67,14 @@ export function TourPopover({
             />
           ))}
         </span>
-        <Button {...primaryProps} size="sm" className="rounded-full px-2.5 text-[10px]">
-          {primaryProps.title}
+        {/* Joyride puts the focus on the step's primary action. */}
+        <Button
+          size="sm"
+          className="rounded-full px-2.5 text-[10px]"
+          data-action={primaryProps["data-action"]}
+          onClick={primaryProps.onClick}
+        >
+          Next
         </Button>
       </div>
     </div>

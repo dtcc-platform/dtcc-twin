@@ -31,7 +31,7 @@ export function Tour() {
   );
 }
 
-/** One part of the page highlighted at a time, with a popover beside it. */
+// One part of the page highlighted at a time, with a popover beside it.
 function TourSteps() {
   const { setPanelOpen, setRight, finishTour, endTour } = useWorkspaceStore((state) => state.actions);
 
@@ -43,7 +43,7 @@ function TourSteps() {
     },
     datasets: () => {
       setRight("datasets");
-      // Joyride measures the panel only once, so not before it has slid into place.
+      // Joyride doesn't follow an element that slides, so not before the panel is in place.
       return new Promise((resolve) => setTimeout(resolve, slideInMs));
     },
   };
@@ -61,10 +61,10 @@ function TourSteps() {
       steps={steps}
       tooltipComponent={TourPopover}
       loaderComponent={TourLoader}
-      // The last step's button leads on too, to the closing dialog.
-      locale={{ last: "Next" }}
       options={{
         skipBeacon: true,
+        // Nothing on the map page scrolls; Joyride would scroll the page itself once the window has shrunk.
+        skipScroll: true,
         blockTargetInteraction: true,
         overlayClickAction: false,
         // Esc ends the tour from the workspace's own key handler; Joyride's would only close the step.
@@ -84,7 +84,7 @@ function TourSteps() {
         floater: { filter: "drop-shadow(0 4px 12px rgb(0 0 0 / 0.15))" },
       }}
       onEvent={({ type, status }) => {
-        // Finished is past the last step, where only its Next leads: the X skips, and Esc ends the tour itself.
+        // Only Next on the last step finishes a tour: the X skips it.
         if (type === EVENTS.TOUR_END && status === STATUS.FINISHED) finishTour();
         // Joyride would skip a step whose element never appears; the tour ends there instead.
         else if (type === EVENTS.TOUR_END || type === EVENTS.TARGET_NOT_FOUND) endTour();
@@ -93,7 +93,7 @@ function TourSteps() {
   );
 }
 
-/** What shows over the dimmed page while Joyride waits for a step's element. */
+// What shows over the dimmed page while Joyride waits for a step's element.
 function TourLoader() {
   return <Spinner className="size-8 text-white" />;
 }
