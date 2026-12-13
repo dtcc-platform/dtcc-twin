@@ -1,18 +1,29 @@
-import { EVENTS, Joyride, type Step } from "react-joyride";
+import { EVENTS, Joyride, STATUS, type Step } from "react-joyride";
 import { Spinner } from "@/components/ui/spinner";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
+import { AllSetDialog } from "./all-set-dialog/all-set-dialog";
 import { TourPopover } from "./tour-popover/tour-popover";
 import { tourSteps, type TourPanel } from "./tour-steps.ts";
 
 // A little longer than the panels on the right take to slide in.
 const slideInMs = 250;
 
-/** The guided tour of the open case study: one part of the page highlighted at a time, with a popover beside it. */
+/** The guided tour of the open case study: its steps while it runs, then its closing dialog. */
 export function Tour() {
   const running = useWorkspaceStore((state) => state.tour === "running");
-  const { setPanelOpen, setRight, endTour } = useWorkspaceStore((state) => state.actions);
-  // Joyride is mounted only while the tour runs, so every run starts at the first step.
-  if (!running) return null;
+
+  return (
+    <>
+      {/* Mounted only while the tour runs, so every run starts at the first step. */}
+      {running && <TourSteps />}
+      <AllSetDialog />
+    </>
+  );
+}
+
+/** One part of the page highlighted at a time, with a popover beside it. */
+function TourSteps() {
+  const { setPanelOpen, setRight, finishTour, endTour } = useWorkspaceStore((state) => state.actions);
 
   // Joyride shows a step once its `before` resolves, without waiting for the element as it does for other steps.
   const open: Record<TourPanel, () => Promise<void>> = {
@@ -62,9 +73,11 @@ export function Tour() {
         spotlight: { className: "stroke-primary stroke-2 drop-shadow-[0_0_3px_var(--primary)]" },
         floater: { filter: "drop-shadow(0 4px 12px rgb(0 0 0 / 0.15))" },
       }}
-      onEvent={({ type }) => {
+      onEvent={({ type, status }) => {
+        // Finished is past the last step, where only its Next leads: the X skips, and Esc ends the tour itself.
+        if (type === EVENTS.TOUR_END && status === STATUS.FINISHED) finishTour();
         // Joyride would skip a step whose element never appears; the tour ends there instead.
-        if (type === EVENTS.TOUR_END || type === EVENTS.TARGET_NOT_FOUND) endTour();
+        else if (type === EVENTS.TOUR_END || type === EVENTS.TARGET_NOT_FOUND) endTour();
       }}
     />
   );

@@ -64,6 +64,22 @@ describe("createWorkspaceStore", () => {
     expect(store.getState().tour).toBe("off");
     expect(store.getState().right).toBe("datasets");
   });
+
+  it("finishes the tour after its last step, and from there runs it again or turns it off", () => {
+    const store = createWorkspaceStore();
+    const { startTour, finishTour, endTour } = store.getState().actions;
+    startTour();
+
+    finishTour();
+    expect(store.getState().tour).toBe("finished");
+
+    startTour();
+    expect(store.getState().tour).toBe("running");
+
+    finishTour();
+    endTour();
+    expect(store.getState().tour).toBe("off");
+  });
 });
 
 describe("shownRight", () => {
