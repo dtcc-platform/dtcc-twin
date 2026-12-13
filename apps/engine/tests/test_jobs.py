@@ -1258,3 +1258,28 @@ def test_artifact_format_the_dataset_does_not_offer_is_rejected_before_submissio
         f"Dataset 'calibration_grid' offers no '{artifact_format}' artifact; it offers: geojson"
     )
     assert job_count(jobs) == before
+
+
+def test_job_with_a_glb_artifact_packages_a_placed_glb(served_client: TestClient, served_jobs: Jobs) -> None:
+    # Of smoke's products, only streamlines offers GLB.
+    streamlines = {"dataset": "smoke", "parameters": {"bounds": BOUNDS, "product": "streamlines"}}
+    job_id = submit(served_client, {**streamlines, "artifact_format": "glb"})
+    wait_until(served_client, job_id, lambda job: job["state"] == "completed")
+    package = served_jobs.package_path(job_id)
+    [artifact] = derived_artifacts(package)
+    assert artifact["format"] == "glb"
+    # Core records the GLB's CRS and origin here; its positions are relative to that origin.
+    assert artifact["placement"] is not None
+    assert type(load_model_package(package)).__name__ == "StreamlineCollection"
+
+
+def test_glb_the_chosen_product_does_not_offer_fails_the_job_without_a_package(
+    served_client: TestClient, served_jobs: Jobs
+) -> None:
+    # Engine accepts a format any of the Dataset's products offers; smoke's default product, field, offers no GLB, which
+    # Core refuses when the worker exports the result.
+    job_id = submit(served_client, {**SMOKE, "artifact_format": "glb"})
+    job = wait_until(served_client, job_id, lambda job: job["state"] in FINISHED)
+    assert (job["state"], job["error"], job["package"]) == ("failed", {"type": "ValueError"}, None)
+    assert not served_jobs.package_path(job_id).exists()
+    assert served_client.get(f"/api/v1/jobs/{job_id}/package", headers=AUTHORIZED).status_code == 409
