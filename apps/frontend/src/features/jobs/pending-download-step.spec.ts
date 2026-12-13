@@ -25,7 +25,6 @@ describe("pendingDownloadStep", () => {
     expect(pendingDownloadStep(job("running"))).toBe("wait");
   });
 
-  // The file the user asked for when they chose a format; the whole package when there was none to choose.
   it("downloads a completed job's artifact, or its package when it has no format", () => {
     expect(pendingDownloadStep(job("completed"))).toBe("artifact");
     expect(pendingDownloadStep(job("completed", null))).toBe("package");

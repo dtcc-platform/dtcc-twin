@@ -1,10 +1,13 @@
 import type { Dataset } from "@repo/contracts";
 import { z } from "zod";
-import { mapFormats } from "@/lib/artifact-formats";
+import { drawsOnMap, mapFormats } from "@/lib/artifact-formats";
 import { humanize } from "@/lib/humanize";
 
 /** A format the job's product offers, with why the job's parameters rule it out, or null when they don't. */
 export type FormatChoice = { format: string; unavailable: string | null };
+
+/** The format field's value for the package alone, without a file of the result. */
+export const packageOnly = "";
 
 const argsSchemaSchema = z.object({
   properties: z
@@ -32,11 +35,15 @@ export function formatChoices(
   return choices.toSorted((a, b) => rank(a.format) - rank(b.format));
 }
 
-/** The format the job sends: the chosen one while it's available, or else the first available one. */
+/**
+ * The format the job sends, or null for the package alone: the chosen one while it's available, or else the first
+ * available one the map draws. A format the map can't draw is sent only when chosen.
+ */
 export function jobFormat(choices: FormatChoice[], chosen: string | null): string | null {
+  if (chosen === packageOnly) return null;
   const available = choices.filter((choice) => choice.unavailable === null).map((choice) => choice.format);
   if (chosen !== null && available.includes(chosen)) return chosen;
-  return available[0] ?? null;
+  return available.find(drawsOnMap) ?? null;
 }
 
 function rank(format: string): number {
