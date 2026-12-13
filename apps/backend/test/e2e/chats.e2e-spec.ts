@@ -217,6 +217,7 @@ describe("Chats (e2e)", () => {
         userId: adaId,
         projectId: null,
         projectName: null,
+        projectDeleted: false,
         title: "Which Datasets do you have?",
       });
       expect((await messagesOf(turn.chatId)).map((message) => message.text)).toEqual([
@@ -236,7 +237,11 @@ describe("Chats (e2e)", () => {
       await answered(turn);
 
       const chat = await ada.get(`/api/chats/${turn.chatId}`).expect(200);
-      expect(chatSchema.parse(chat.body)).toMatchObject({ projectId: project.id, projectName: "Gothenburg centre" });
+      expect(chatSchema.parse(chat.body)).toMatchObject({
+        projectId: project.id,
+        projectName: "Gothenburg centre",
+        projectDeleted: false,
+      });
       expect(turn.context).toEqual({
         projectId: project.id,
         projectName: "Gothenburg centre",
@@ -403,7 +408,11 @@ describe("Chats (e2e)", () => {
 
       const page = await listed(ada);
 
-      expect(page.items).toMatchObject([{ id: chat.id, projectId: null, projectName: "Gothenburg centre" }]);
+      expect(page.items).toMatchObject([
+        { id: chat.id, projectId: null, projectName: "Gothenburg centre", projectDeleted: true },
+      ]);
+      const one = await ada.get(`/api/chats/${chat.id}`).expect(200);
+      expect(chatSchema.parse(one.body).projectDeleted).toBe(true);
       expect(await listed(ada, { projectId: project.id })).toMatchObject({ items: [], total: 0 });
     });
 

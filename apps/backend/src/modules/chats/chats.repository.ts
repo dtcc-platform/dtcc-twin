@@ -400,6 +400,8 @@ function toChat(row: typeof chats.$inferSelect, projectName: string | null): Cha
     userId: row.userId,
     projectId: row.projectId,
     projectName: projectName ?? row.projectName,
+    // The link empties when a project is deleted and its name stays; a chat that never had one has neither.
+    projectDeleted: row.projectId === null && row.projectName !== null,
     title: row.title,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

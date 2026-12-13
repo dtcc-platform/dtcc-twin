@@ -9,6 +9,8 @@ export const chatSchema = z.object({
   projectId: z.uuid().nullable(),
   /** Kept as text, so a deleted project's chats still say where they belonged. */
   projectName: z.string().nullable(),
+  /** The chat's project was deleted: the chat can be read, and takes no question. */
+  projectDeleted: z.boolean(),
   /** The first question, cut short, until the user renames the chat. */
   title: z.string(),
   createdAt: z.iso.datetime(),

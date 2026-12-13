@@ -30,13 +30,31 @@ const turn = {
 
 describe("chatSchema", () => {
   it("strips properties the API does not declare", () => {
-    const chat = { id, userId: id, projectId: null, projectName: null, title: "Hi", createdAt: now, updatedAt: now };
+    const chat = {
+      id,
+      userId: id,
+      projectId: null,
+      projectName: null,
+      projectDeleted: false,
+      title: "Hi",
+      createdAt: now,
+      updatedAt: now,
+    };
 
     expect(chatSchema.parse({ ...chat, internalNote: "secret" })).toEqual(chat);
   });
 
   it("always has a title: a chat starts with its first question", () => {
-    const chat = { id, userId: id, projectId: null, projectName: null, title: null, createdAt: now, updatedAt: now };
+    const chat = {
+      id,
+      userId: id,
+      projectId: null,
+      projectName: null,
+      projectDeleted: false,
+      title: null,
+      createdAt: now,
+      updatedAt: now,
+    };
 
     expect(chatSchema.safeParse(chat).success).toBe(false);
   });

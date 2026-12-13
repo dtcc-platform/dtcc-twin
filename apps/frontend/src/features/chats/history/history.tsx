@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatRelativeTime } from "@/lib/relative-time";
-import { projectDeleted } from "../project-deleted.ts";
 import { ChatMenu } from "./chat-menu/chat-menu.tsx";
 
 type HistoryProps = {
@@ -73,7 +72,7 @@ export function History({ projectId, onOpen, onDeleted }: HistoryProps) {
                 <span className="truncate text-xs text-muted-foreground">
                   {formatRelativeTime(chat.updatedAt)}
                   {all && chat.projectName !== null && ` · ${chat.projectName}`}
-                  {projectDeleted(chat) && " · project deleted, read-only"}
+                  {chat.projectDeleted && " · project deleted, read-only"}
                 </span>
               </button>
               <ChatMenu chat={chat} onDeleted={onDeleted} />

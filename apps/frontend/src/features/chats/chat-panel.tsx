@@ -16,7 +16,6 @@ import { AreaChip } from "./area-chip/area-chip.tsx";
 import { Composer } from "./composer/composer.tsx";
 import { History } from "./history/history.tsx";
 import { MessageList } from "./messages/message-list.tsx";
-import { projectDeleted } from "./project-deleted.ts";
 import { Suggestions } from "./suggestions/suggestions.tsx";
 import { useTurnStream } from "./use-turn-stream.ts";
 
@@ -191,7 +190,7 @@ function Chat({ active, chat, loading }: ChatProps) {
       setNotSent(error instanceof Error ? error.message : "The question could not be sent.");
     });
   }
-  const readOnly = chat !== undefined && projectDeleted(chat);
+  const readOnly = chat?.projectDeleted === true;
 
   return (
     <div className="flex h-full min-h-0 flex-col">

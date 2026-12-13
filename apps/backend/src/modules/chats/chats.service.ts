@@ -97,10 +97,7 @@ export class ChatsService {
   async send(userId: string, chatId: string, body: SendQuestionBody): Promise<ChatTurn> {
     await this.checkActive(userId);
     const chat = await this.get(userId, chatId);
-    // The link empties when a project is deleted and its name stays: such a chat is only read from then on.
-    if (chat.projectId === null && chat.projectName !== null) {
-      throw new ForbiddenException("This chat's project was deleted");
-    }
+    if (chat.projectDeleted) throw new ForbiddenException("This chat's project was deleted");
     if (!this.model) throw new ServiceUnavailableException("The agent is unavailable");
     if (body.projectId !== chat.projectId) throw new BadRequestException("This chat belongs to another project");
     const context = await this.contextOf(userId, chat, body);
