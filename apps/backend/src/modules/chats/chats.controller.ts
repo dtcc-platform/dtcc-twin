@@ -2,10 +2,10 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post
 import {
   chatAvailabilitySchema,
   chatListQuerySchema,
-  chatMessageListSchema,
   chatPageSchema,
   chatSchema,
   chatStreamEventSchema,
+  chatTurnListSchema,
   chatTurnSchema,
   createChatBodySchema,
   idParamsSchema,
@@ -14,9 +14,9 @@ import {
   type Chat,
   type ChatAvailability,
   type ChatListQuery,
-  type ChatMessageList,
   type ChatPage,
   type ChatTurn,
+  type ChatTurnList,
   type CreateChatBody,
   type IdParams,
   type SendQuestionBody,
@@ -59,17 +59,17 @@ export class ChatsController {
     @Param({ schema: idParamsSchema }) { id }: IdParams,
     @Res() response: Response,
   ): Promise<void> {
-    const turn = await this.chats.getTurn(user.userId, id);
+    const state = await this.chats.getTurnState(user.userId, id);
     const stream = openEventStream(response, chatStreamEventSchema);
 
     // Ended long enough ago that its events are gone: the stored answer is what the client reads.
-    if ((turn.state === "done" || turn.state === "failed") && !this.streams.has(turn.id)) {
-      stream.send({ type: "finished", outcome: turn.state });
+    if ((state === "done" || state === "failed") && !this.streams.has(id)) {
+      stream.send({ type: "finished", outcome: state });
       stream.end();
       return;
     }
 
-    const stopFollowing = this.streams.follow(turn.id, {
+    const stopFollowing = this.streams.follow(id, {
       onEvent: (event) => {
         stream.send(event);
         if (event.type === "finished") stream.end();
@@ -88,13 +88,10 @@ export class ChatsController {
   }
 
   /** Questions and answers only: what the tools did is stored for the model, and not returned. */
-  @Get(":id/messages")
-  @Serialize(chatMessageListSchema)
-  messages(
-    @CurrentUser() user: AuthUser,
-    @Param({ schema: idParamsSchema }) { id }: IdParams,
-  ): Promise<ChatMessageList> {
-    return this.chats.messages(user.userId, id);
+  @Get(":id/turns")
+  @Serialize(chatTurnListSchema)
+  turns(@CurrentUser() user: AuthUser, @Param({ schema: idParamsSchema }) { id }: IdParams): Promise<ChatTurnList> {
+    return this.chats.turns(user.userId, id);
   }
 
   @Post()
@@ -113,7 +110,7 @@ export class ChatsController {
     return this.chats.update(user.userId, id, body);
   }
 
-  /** Removes the chat with its messages. What it produced, such as jobs and layers, is not the chat's and stays. */
+  /** Removes the chat with its turns. What it produced, such as jobs and layers, is not the chat's and stays. */
   @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@CurrentUser() user: AuthUser, @Param({ schema: idParamsSchema }) { id }: IdParams): Promise<void> {

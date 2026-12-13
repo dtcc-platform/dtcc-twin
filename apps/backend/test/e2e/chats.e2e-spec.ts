@@ -1,9 +1,9 @@
 import type { INestApplication } from "@nestjs/common";
 import {
   chatAvailabilitySchema,
-  chatMessageListSchema,
   chatPageSchema,
   chatSchema,
+  chatTurnListSchema,
   chatTurnSchema,
   errorResponseSchema,
   maxQuestionLength,
@@ -30,6 +30,8 @@ import { waitForValkey } from "../helpers/valkey.js";
 
 const missingId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b";
 const nowhere: Where = { projectId: null, versionId: null, areaId: null };
+// Where a question asked with nothing open is stored as asked.
+const storedNowhere = { ...nowhere, projectName: null, versionName: null, areaName: null };
 
 type Where = { projectId: string | null; versionId: string | null; areaId: string | null };
 type StoredMessage = { kind: string; text: string; ending: string | null; context: unknown; turn_id: string };
@@ -87,11 +89,29 @@ describe("Chats (e2e)", () => {
     return stream;
   }
 
-  function messagesOf(chatId: string): Promise<StoredMessage[]> {
-    return query<StoredMessage>(
-      "select kind, text, ending, context, turn_id from chat_messages where chat_id = $1 order by id",
+  /**
+   * The chat's questions and answers as its turns store them, oldest first: every turn's question, then its
+   * answer once the turn has ended. How an answer ended is not stored; it follows from its turn's state.
+   */
+  async function messagesOf(chatId: string): Promise<StoredMessage[]> {
+    const turns = await query<{ id: string; state: string; question: string; context: unknown; answer: string | null }>(
+      "select id, state, question, context, answer from chat_turns where chat_id = $1 order by id",
       [chatId],
     );
+    return turns.flatMap(({ id, state, question, context, answer }) => [
+      { kind: "question", text: question, ending: null, context, turn_id: id },
+      ...(answer === null
+        ? []
+        : [
+            {
+              kind: "answer",
+              text: answer,
+              ending: state === "done" ? "finished" : "unfinished",
+              context: null,
+              turn_id: id,
+            },
+          ]),
+    ]);
   }
 
   async function turnOf(id: string): Promise<StoredTurn> {
@@ -119,11 +139,11 @@ describe("Chats (e2e)", () => {
     expect(await messagesOf(chat.id)).toEqual([]);
   });
 
-  it("needs a logged-in user to read a chat and its messages", async () => {
+  it("needs a logged-in user to read a chat and its turns", async () => {
     const chat = await createChat(ada);
 
     await request(app.getHttpServer()).get(`/api/chats/${chat.id}`).expect(401);
-    await request(app.getHttpServer()).get(`/api/chats/${chat.id}/messages`).expect(401);
+    await request(app.getHttpServer()).get(`/api/chats/${chat.id}/turns`).expect(401);
   });
 
   it("needs a logged-in user to list, rename and delete chats", async () => {
@@ -425,13 +445,13 @@ describe("Chats (e2e)", () => {
     });
   });
 
-  describe("GET /api/chats/:id/messages", () => {
+  describe("GET /api/chats/:id/turns", () => {
     async function listed(agent: Agent, chatId: string) {
-      const response = await agent.get(`/api/chats/${chatId}/messages`).expect(200);
-      return chatMessageListSchema.parse(response.body).items;
+      const response = await agent.get(`/api/chats/${chatId}/turns`).expect(200);
+      return chatTurnListSchema.parse(response.body).items;
     }
 
-    it("returns the chat's questions and answers, oldest first", async () => {
+    it("returns the chat's turns, oldest first, each with its question and its answer", async () => {
       const chat = await createChat(ada);
       model.script({ text: "There are 35 Datasets." });
       const first = await ask(ada, chat.id, "Which Datasets do you have?");
@@ -440,41 +460,64 @@ describe("Chats (e2e)", () => {
       await answered(second);
 
       expect(await listed(ada, chat.id)).toMatchObject([
-        { kind: "question", chatId: chat.id, turnId: first.id, text: "Which Datasets do you have?" },
-        { kind: "answer", chatId: chat.id, turnId: first.id, text: "There are 35 Datasets.", ending: "finished" },
-        { kind: "question", chatId: chat.id, turnId: second.id, text: "And simulations?" },
-        { kind: "answer", chatId: chat.id, turnId: second.id, text: "ok", ending: "finished" },
+        {
+          id: first.id,
+          chatId: chat.id,
+          state: "done",
+          question: "Which Datasets do you have?",
+          context: storedNowhere,
+          answer: "There are 35 Datasets.",
+          offers: [],
+        },
+        { id: second.id, chatId: chat.id, state: "done", question: "And simulations?", answer: "ok", offers: [] },
       ]);
     });
 
-    it("ends with a question that has no answer while its answer is being written", async () => {
+    it("ends with a turn that has no answer while its answer is being written", async () => {
       const chat = await createChat(ada);
       const hold = gate();
       model.script({ text: "Thinking" }, { wait: hold.wait });
       const turn = await ask(ada, chat.id, "Hello");
 
-      expect(await listed(ada, chat.id)).toMatchObject([{ kind: "question", turnId: turn.id, text: "Hello" }]);
+      const [unended] = await listed(ada, chat.id);
+      expect(unended).toMatchObject({ id: turn.id, question: "Hello", answer: null, offers: [] });
+      expect(["queued", "running"]).toContain(unended?.state);
 
       hold.open();
       await answered(turn);
-      expect((await listed(ada, chat.id)).map((message) => message.kind)).toEqual(["question", "answer"]);
+      expect(await listed(ada, chat.id)).toMatchObject([{ id: turn.id, state: "done", answer: "Thinking" }]);
     });
 
-    it("returns the latest hundred of a long chat, still oldest first", async () => {
+    it("returns a turn that ended unfinished as failed, with the text it had, which can be none", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
       const chat = await createChat(ada);
-      const turn = await ask(ada, chat.id, "Hello");
-      await answered(turn);
+      model.script({ text: "There are " }, { error: "The provider went away" });
+      await answered(await ask(ada, chat.id, "How many?"));
+      // Asked once more while it has said nothing, so it takes two failures to end with no text.
+      model.script({ error: "The provider went away" });
+      model.script({ error: "The provider went away" });
+      await answered(await ask(ada, chat.id, "Again?"));
+
+      expect(await listed(ada, chat.id)).toMatchObject([
+        { state: "failed", question: "How many?", answer: "There are ", offers: [] },
+        { state: "failed", question: "Again?", answer: "", offers: [] },
+      ]);
+    });
+
+    it("returns the latest fifty of a long chat, still oldest first", async () => {
+      const chat = await createChat(ada);
       await query(
-        `insert into chat_messages (chat_id, turn_id, kind, text, ending)
-         select $1, $2, 'answer', 'Later ' || n, 'finished' from generate_series(1, 100) as n`,
-        [chat.id, turn.id],
+        `insert into chat_turns (chat_id, state, question, context, answer, created_at)
+         select $1::uuid, 'done', 'Question ' || n, $2::jsonb, 'Answer ' || n, now() + n * interval '1 second'
+         from generate_series(1, 51) as n`,
+        [chat.id, storedNowhere],
       );
 
       const items = await listed(ada, chat.id);
 
-      expect(items).toHaveLength(100);
-      expect(items[0]?.text).toBe("Later 1");
-      expect(items.at(-1)?.text).toBe("Later 100");
+      expect(items).toHaveLength(50);
+      expect(items[0]).toMatchObject({ question: "Question 2", answer: "Answer 2" });
+      expect(items.at(-1)).toMatchObject({ question: "Question 51", answer: "Answer 51" });
     });
 
     it("returns an empty list for a chat with no question yet", async () => {
@@ -485,15 +528,16 @@ describe("Chats (e2e)", () => {
 
     it("answers NOT_FOUND for another user's chat, as for one that does not exist", async () => {
       const graces = await createChat(grace);
+      await answered(await ask(grace, graces.id, "Hers"), graceAuth);
 
-      const other = await ada.get(`/api/chats/${graces.id}/messages`).expect(404);
-      await ada.get(`/api/chats/${missingId}/messages`).expect(404);
+      const other = await ada.get(`/api/chats/${graces.id}/turns`).expect(404);
+      await ada.get(`/api/chats/${missingId}/turns`).expect(404);
 
       expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
     });
 
     it("rejects an id that is not a UUID", async () => {
-      const response = await ada.get("/api/chats/not-a-uuid/messages").expect(400);
+      const response = await ada.get("/api/chats/not-a-uuid/turns").expect(400);
 
       expect(errorResponseSchema.parse(response.body).error.code).toBe("VALIDATION_FAILED");
     });
@@ -505,7 +549,14 @@ describe("Chats (e2e)", () => {
       model.script({ text: "There are " }, { text: "35 Datasets." });
 
       const turn = await ask(ada, chat.id, "  Which Datasets do you have?  ");
-      expect(turn).toMatchObject({ chatId: chat.id, state: "queued" });
+      expect(turn).toMatchObject({
+        chatId: chat.id,
+        state: "queued",
+        question: "Which Datasets do you have?",
+        context: storedNowhere,
+        answer: null,
+        offers: [],
+      });
       await answered(turn);
 
       expect(await messagesOf(chat.id)).toEqual([
@@ -514,14 +565,7 @@ describe("Chats (e2e)", () => {
           text: "Which Datasets do you have?",
           ending: null,
           turn_id: turn.id,
-          context: {
-            projectId: null,
-            projectName: null,
-            versionId: null,
-            versionName: null,
-            areaId: null,
-            areaName: null,
-          },
+          context: storedNowhere,
         },
         { kind: "answer", text: "There are 35 Datasets.", ending: "finished", turn_id: turn.id, context: null },
       ]);
@@ -629,20 +673,14 @@ describe("Chats (e2e)", () => {
       }
 
       expect(await messagesOf(chat.id)).toHaveLength(2);
-      const messages = await ada.get(`/api/chats/${chat.id}/messages`).expect(200);
-      expect(chatMessageListSchema.parse(messages.body).items).toHaveLength(2);
+      const turns = await ada.get(`/api/chats/${chat.id}/turns`).expect(200);
+      expect(chatTurnListSchema.parse(turns.body).items).toHaveLength(1);
     });
 
     it("takes no question when the project was deleted after the chat was read", async () => {
       const project = await app.get(ProjectsService).create(adaId, { name: "Gothenburg centre" });
       const chat = await createChat(ada, project.id);
-      const context = {
-        ...nowhere,
-        projectId: project.id,
-        projectName: project.name,
-        versionName: null,
-        areaName: null,
-      };
+      const context = { ...storedNowhere, projectId: project.id, projectName: project.name };
       await ada.delete(`/api/projects/${project.id}`).expect(204);
 
       // As the service calls it with the chat it read a moment before the project went.
@@ -779,6 +817,27 @@ describe("Chats (e2e)", () => {
     });
   });
 
+  describe("a stored turn", () => {
+    it("is refused by the database when it has ended without an answer, or has an answer before it has ended", async () => {
+      const chat = await createChat(ada);
+      // Never started, so nothing ends the turn meanwhile.
+      vi.spyOn(app.get(TurnQueue), "add").mockImplementationOnce(() => undefined);
+      const turn = await ask(ada, chat.id, "Hello");
+      const refused = { code: "23514", constraint: "chat_turns_answer_when_ended_check" };
+
+      for (const state of ["done", "failed"]) {
+        await expect(query("update chat_turns set state = $2 where id = $1", [turn.id, state])).rejects.toMatchObject(
+          refused,
+        );
+      }
+      await expect(query("update chat_turns set answer = 'Early.' where id = $1", [turn.id])).rejects.toMatchObject(
+        refused,
+      );
+      await query("update chat_turns set state = 'failed', answer = '' where id = $1", [turn.id]);
+      expect(await turnOf(turn.id)).toMatchObject({ state: "failed" });
+    });
+  });
+
   describe("a turn whose run breaks off", () => {
     /** What the queue does by itself within a minute: starts again every turn that has not ended. */
     function sweep(): Promise<void> {
@@ -844,11 +903,11 @@ describe("Chats (e2e)", () => {
       });
 
       // As another run of the same turn would have left it.
-      await query("update chat_turns set state = 'done' where id = $1", [turn.id]);
+      await query("update chat_turns set state = 'done', answer = 'Earlier.' where id = $1", [turn.id]);
       hold.open();
       await answered(await ask(ada, chat.id, "Next"));
 
-      expect((await messagesOf(chat.id)).map((message) => message.text)).toEqual(["Hello", "Next", "ok"]);
+      expect((await messagesOf(chat.id)).map((message) => message.text)).toEqual(["Hello", "Earlier.", "Next", "ok"]);
     });
   });
 
@@ -872,17 +931,14 @@ describe("Chats (e2e)", () => {
   });
 
   describe("a turn left unfinished by an earlier process", () => {
-    /** Stores a question and its turn as a process that died mid-answer would leave them. */
+    /** Stores a turn with its question as a process that died mid-answer would leave it. */
     async function leftBehind(chatId: string, attempts: number): Promise<string> {
       const [turn] = await query<{ id: string }>(
-        "insert into chat_turns (chat_id, state, attempts) values ($1, 'running', $2) returning id",
-        [chatId, attempts],
+        `insert into chat_turns (chat_id, state, attempts, question, context)
+         values ($1, 'running', $2, 'Hello', $3) returning id`,
+        [chatId, attempts, storedNowhere],
       );
       if (!turn) throw new Error("The turn was not stored");
-      await query("insert into chat_messages (chat_id, turn_id, kind, text) values ($1, $2, 'question', 'Hello')", [
-        chatId,
-        turn.id,
-      ]);
       return turn.id;
     }
 

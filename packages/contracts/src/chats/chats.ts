@@ -44,10 +44,6 @@ export const questionContextSchema = z.object({
 });
 export type QuestionContext = z.infer<typeof questionContextSchema>;
 
-/** How an answer ended. The sentence shown for an unfinished one is the frontend's. */
-export const answerEndingSchema = z.enum(["finished", "unfinished"]);
-export type AnswerEnding = z.infer<typeof answerEndingSchema>;
-
 /**
  * Something an answer lets the user do with one click, on a result named by `title`. The kinds are fixed: a tool
  * attaches them to its result, and nothing the model writes makes one.
@@ -81,33 +77,6 @@ export const offerSchema = z.discriminatedUnion("kind", [
 ]);
 export type Offer = z.infer<typeof offerSchema>;
 
-export const chatMessageSchema = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("question"),
-    id: z.uuid(),
-    chatId: z.uuid(),
-    turnId: z.uuid(),
-    text: z.string(),
-    context: questionContextSchema,
-    createdAt: z.iso.datetime(),
-  }),
-  z.object({
-    kind: z.literal("answer"),
-    id: z.uuid(),
-    chatId: z.uuid(),
-    turnId: z.uuid(),
-    text: z.string(),
-    ending: answerEndingSchema,
-    offers: z.array(offerSchema),
-    createdAt: z.iso.datetime(),
-  }),
-]);
-export type ChatMessage = z.infer<typeof chatMessageSchema>;
-
-/** A chat's questions and answers, oldest first: the latest ones, which is what the panel shows. */
-export const chatMessageListSchema = z.object({ items: z.array(chatMessageSchema) });
-export type ChatMessageList = z.infer<typeof chatMessageListSchema>;
-
 export const chatTurnStateSchema = z.enum(["queued", "running", "done", "failed"]);
 export type ChatTurnState = z.infer<typeof chatTurnStateSchema>;
 
@@ -116,10 +85,20 @@ export const chatTurnSchema = z.object({
   id: z.uuid(),
   chatId: z.uuid(),
   state: chatTurnStateSchema,
+  question: z.string(),
+  context: questionContextSchema,
+  /** Null until the turn has ended. A `failed` turn's is unfinished: the text it had, which can be none. */
+  answer: z.string().nullable(),
+  /** What the turn's results let the user do; none until the turn has ended. */
+  offers: z.array(offerSchema),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
 export type ChatTurn = z.infer<typeof chatTurnSchema>;
+
+/** A chat's turns, oldest first: the latest ones, which is what the panel shows. */
+export const chatTurnListSchema = z.object({ items: z.array(chatTurnSchema) });
+export type ChatTurnList = z.infer<typeof chatTurnListSchema>;
 
 export const maxQuestionLength = 4000;
 

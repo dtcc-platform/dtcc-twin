@@ -9,9 +9,10 @@ import type {
   Chat,
   ChatAvailability,
   ChatListQuery,
-  ChatMessageList,
   ChatPage,
   ChatTurn,
+  ChatTurnList,
+  ChatTurnState,
   CreateChatBody,
   QuestionContext,
   SendQuestionBody,
@@ -78,9 +79,9 @@ export class ChatsService {
     }
   }
 
-  async messages(userId: string, chatId: string): Promise<ChatMessageList> {
+  async turns(userId: string, chatId: string): Promise<ChatTurnList> {
     const chat = await this.get(userId, chatId);
-    return { items: await this.repository.listMessages(chat.id) };
+    return { items: await this.repository.listTurns(chat.id) };
   }
 
   async send(userId: string, chatId: string, body: SendQuestionBody): Promise<ChatTurn> {
@@ -105,10 +106,10 @@ export class ChatsService {
     return turn;
   }
 
-  async getTurn(userId: string, id: string): Promise<ChatTurn> {
-    const turn = await this.repository.findTurn(userId, id);
-    if (!turn) throw new NotFoundException(`Turn ${id} not found`);
-    return turn;
+  async getTurnState(userId: string, id: string): Promise<ChatTurnState> {
+    const state = await this.repository.findTurnState(userId, id);
+    if (state === undefined) throw new NotFoundException(`Turn ${id} not found`);
+    return state;
   }
 
   /** Where the question was asked, with the names as they are now. The ids must be the caller's and fit together. */

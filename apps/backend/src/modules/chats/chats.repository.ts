@@ -1,11 +1,10 @@
 import { Injectable } from "@nestjs/common";
 import { InjectDrizzle } from "@nestjs/drizzle";
 import type {
-  AnswerEnding,
   Chat,
   ChatListQuery,
-  ChatMessage,
   ChatTurn,
+  ChatTurnState,
   Offer,
   QuestionContext,
   UpdateChatBody,
@@ -15,7 +14,6 @@ import type { Database } from "../../infra/database/database.js";
 import type { ToolCall, ToolResult } from "../../infra/model/model.client.js";
 import { areas } from "../projects/areas/areas.table.js";
 import { projects } from "../projects/projects.table.js";
-import { chatMessages } from "./chat-messages.table.js";
 import { chatSteps } from "./chat-steps.table.js";
 import { chatToolCalls } from "./chat-tool-calls.table.js";
 import { chatTurns, type ModelRequest, type StartedByTurn } from "./chat-turns.table.js";
@@ -23,8 +21,8 @@ import { chats } from "./chats.table.js";
 import type { ResultArea } from "./tools/tool.js";
 import type { ChatResult } from "./workspace-description.js";
 
-/** A turn the worker has taken: `attempts` counts this start. */
-export type ClaimedTurn = { id: string; chatId: string; attempts: number };
+/** A turn the worker has taken: `attempts` counts this start, and `context` is where its question was asked. */
+export type ClaimedTurn = { id: string; chatId: string; attempts: number; context: QuestionContext };
 
 /** A call the model made with what it got back: what the model reads of it again. */
 export type AnsweredToolCall = ToolCall & Omit<ToolResult, "toolCallId">;
@@ -42,32 +40,29 @@ export type StoredToolCall = AnsweredToolCall & {
 };
 
 /** One request to the model that called tools: what it wrote before its calls, and the calls that were stored. */
-export type StoredStep = { kind: "step"; text: string; toolCalls: AnsweredToolCall[] };
+export type StoredStep = { text: string; toolCalls: AnsweredToolCall[] };
 
-/** What the loop reads of the chat so far: each question, the steps taken to answer it, and its answer. */
-export type StoredMessage =
-  | { kind: "question"; turnId: string; text: string; context: QuestionContext }
-  | { kind: "answer"; text: string }
-  | StoredStep;
+/** What the loop reads of a turn: its question, the steps taken to answer it, and its answer once it has ended. */
+export type StoredTurn = {
+  id: string;
+  question: string;
+  context: QuestionContext;
+  steps: StoredStep[];
+  answer: string | null;
+};
 
+/** How a turn ends: `failed` is an unfinished answer, with the text it had. */
 export type TurnEnding = {
   state: "done" | "failed";
-  answer: { text: string; ending: AnswerEnding; offers: Offer[] };
+  answer: string;
+  offers: Offer[];
   modelRequests: ModelRequest[];
 };
 
 const unfinished = inArray(chatTurns.state, ["queued", "running"]);
 // Steps in the order they were stored, and each step's calls in the order the model made them.
 const callOrder = [asc(chatSteps.createdAt), asc(chatSteps.id), asc(chatToolCalls.position)];
-const maxListedMessages = 100;
-const nowhere: QuestionContext = {
-  projectId: null,
-  projectName: null,
-  versionId: null,
-  versionName: null,
-  areaId: null,
-  areaName: null,
-};
+const maxListedTurns = 50;
 
 // Every query a route makes names the owner, so another user's chat matches no row.
 @Injectable()
@@ -126,8 +121,8 @@ export class ChatsRepository {
   }
 
   /**
-   * The chat's messages and turns go with it; jobs and layers are not the chat's, and stay. Returns the turns
-   * that had not ended, for whoever runs or shows them to stop; undefined when the chat is not the user's.
+   * The chat's turns go with it; jobs and layers are not the chat's, and stay. Returns the turns that had not
+   * ended, for whoever runs or shows them to stop; undefined when the chat is not the user's.
    */
   async delete(userId: string, id: string): Promise<string[] | undefined> {
     return this.db.transaction(async (tx) => {
@@ -144,21 +139,21 @@ export class ChatsRepository {
     });
   }
 
-  /** The chat's latest questions and answers, oldest first: what its panel shows. */
-  async listMessages(chatId: string): Promise<ChatMessage[]> {
+  /** The chat's latest turns, oldest first: what its panel shows. */
+  async listTurns(chatId: string): Promise<ChatTurn[]> {
     const rows = await this.db
       .select()
-      .from(chatMessages)
-      .where(eq(chatMessages.chatId, chatId))
-      .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
-      .limit(maxListedMessages);
-    return rows.reverse().map(toMessage);
+      .from(chatTurns)
+      .where(eq(chatTurns.chatId, chatId))
+      .orderBy(desc(chatTurns.createdAt), desc(chatTurns.id))
+      .limit(maxListedTurns);
+    return rows.reverse().map(toTurn);
   }
 
   /**
-   * Stores the question and its queued turn together; a chat that already has an unfinished turn conflicts.
-   * Undefined, with nothing stored, when the chat is no longer in the project the question was accepted for:
-   * the chat or its project was deleted since the chat was read. The lock makes such a deletion wait its turn.
+   * Stores the question as a queued turn; a chat that already has an unfinished turn conflicts. Undefined, with
+   * nothing stored, when the chat is no longer in the project the question was accepted for: the chat or its
+   * project was deleted since the chat was read. The lock makes such a deletion wait its turn.
    */
   async startTurn(
     chatId: string,
@@ -171,11 +166,11 @@ export class ChatsRepository {
         .where(eq(chats.id, chatId))
         .for("update");
       if (chat?.projectId !== question.context.projectId) return undefined;
-      const [turn] = await tx.insert(chatTurns).values({ chatId }).returning();
+      const [turn] = await tx
+        .insert(chatTurns)
+        .values({ chatId, question: question.text, context: question.context })
+        .returning();
       if (!turn) throw new Error("INSERT … RETURNING returned no row");
-      await tx
-        .insert(chatMessages)
-        .values({ chatId, turnId: turn.id, kind: "question", text: question.text, context: question.context });
       // The first question titles the chat. Every question puts the chat first in the list and renews the
       // project's name, which is what remains of the project once it is deleted.
       await tx
@@ -186,13 +181,14 @@ export class ChatsRepository {
     });
   }
 
-  async findTurn(userId: string, id: string): Promise<ChatTurn | undefined> {
+  /** The state of the user's turn, and nothing else of it: what its stream needs before it opens. */
+  async findTurnState(userId: string, id: string): Promise<ChatTurnState | undefined> {
     const [row] = await this.db
-      .select({ turn: chatTurns })
+      .select({ state: chatTurns.state })
       .from(chatTurns)
       .innerJoin(chats, eq(chats.id, chatTurns.chatId))
       .where(and(eq(chats.userId, userId), eq(chatTurns.id, id)));
-    return row && toTurn(row.turn);
+    return row?.state;
   }
 
   /** Takes a queued turn for this process to run; undefined when another start already has it. */
@@ -201,7 +197,12 @@ export class ChatsRepository {
       .update(chatTurns)
       .set({ state: "running", attempts: sql`${chatTurns.attempts} + 1` })
       .where(and(eq(chatTurns.id, id), eq(chatTurns.state, "queued")))
-      .returning({ id: chatTurns.id, chatId: chatTurns.chatId, attempts: chatTurns.attempts });
+      .returning({
+        id: chatTurns.id,
+        chatId: chatTurns.chatId,
+        attempts: chatTurns.attempts,
+        context: chatTurns.context,
+      });
     return row;
   }
 
@@ -211,26 +212,22 @@ export class ChatsRepository {
     return row?.userId;
   }
 
-  /** The chat as the loop sends it to the model, oldest first: each question, its turn's steps, then its answer. */
-  async findMessages(chatId: string): Promise<StoredMessage[]> {
+  /** The chat as the loop sends it to the model: its turns, oldest first, each with its steps. */
+  async findTurnsWithSteps(chatId: string): Promise<StoredTurn[]> {
     const [rows, steps] = await Promise.all([
       this.db
-        .select()
-        .from(chatMessages)
-        .where(eq(chatMessages.chatId, chatId))
-        .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id)),
+        .select({
+          id: chatTurns.id,
+          question: chatTurns.question,
+          context: chatTurns.context,
+          answer: chatTurns.answer,
+        })
+        .from(chatTurns)
+        .where(eq(chatTurns.chatId, chatId))
+        .orderBy(asc(chatTurns.createdAt), asc(chatTurns.id)),
       this.findSteps(chatId),
     ]);
-    return rows.flatMap((row): StoredMessage[] => {
-      if (row.kind === "answer") return [{ kind: "answer", text: row.text }];
-      const question = {
-        kind: "question" as const,
-        turnId: row.turnId,
-        text: row.text,
-        context: row.context ?? nowhere,
-      };
-      return [question, ...(steps.get(row.turnId) ?? [])];
-    });
+    return rows.map((row) => ({ ...row, steps: steps.get(row.id) ?? [] }));
   }
 
   /** The chat's steps by turn. Read from their calls, so a step that has none stored is not among them. */
@@ -255,7 +252,7 @@ export class ChatsRepository {
     let last: { id: string; step: StoredStep } | undefined;
     for (const { stepId, turnId, text, ...call } of rows) {
       if (last?.id !== stepId) {
-        last = { id: stepId, step: { kind: "step", text, toolCalls: [] } };
+        last = { id: stepId, step: { text, toolCalls: [] } };
         byTurn.set(turnId, [...(byTurn.get(turnId) ?? []), last.step]);
       }
       last.step.toolCalls.push(call);
@@ -365,20 +362,16 @@ export class ChatsRepository {
   }
 
   /**
-   * Stores the answer and ends the turn together, so a chat never shows an ended turn without its answer. False,
-   * with nothing stored, when the turn is no longer running: another run of it got there first.
+   * Ends the turn with its answer. False, with nothing stored, when the turn is no longer running: another run of
+   * it got there first, or its chat is gone.
    */
-  async endTurn(turn: ClaimedTurn, { state, answer, modelRequests }: TurnEnding): Promise<boolean> {
-    return this.db.transaction(async (tx) => {
-      const ended = await tx
-        .update(chatTurns)
-        .set({ state, modelRequests })
-        .where(and(eq(chatTurns.id, turn.id), eq(chatTurns.state, "running")))
-        .returning({ id: chatTurns.id });
-      if (ended.length === 0) return false;
-      await tx.insert(chatMessages).values({ chatId: turn.chatId, turnId: turn.id, kind: "answer", ...answer });
-      return true;
-    });
+  async endTurn(turnId: string, ending: TurnEnding): Promise<boolean> {
+    const ended = await this.db
+      .update(chatTurns)
+      .set(ending)
+      .where(and(eq(chatTurns.id, turnId), eq(chatTurns.state, "running")))
+      .returning({ id: chatTurns.id });
+    return ended.length > 0;
   }
 
   /**
@@ -415,24 +408,15 @@ function toChat(row: typeof chats.$inferSelect, projectName: string | null = nul
   };
 }
 
-function toMessage(row: typeof chatMessages.$inferSelect): ChatMessage {
-  const base = {
-    id: row.id,
-    chatId: row.chatId,
-    turnId: row.turnId,
-    text: row.text,
-    createdAt: row.createdAt.toISOString(),
-  };
-  return row.kind === "question"
-    ? { ...base, kind: "question", context: row.context ?? nowhere }
-    : { ...base, kind: "answer", ending: row.ending ?? "unfinished", offers: row.offers ?? [] };
-}
-
 function toTurn(row: typeof chatTurns.$inferSelect): ChatTurn {
   return {
     id: row.id,
     chatId: row.chatId,
     state: row.state,
+    question: row.question,
+    context: row.context,
+    answer: row.answer,
+    offers: row.offers,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

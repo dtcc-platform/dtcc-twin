@@ -1,4 +1,4 @@
-import type { ChatMessage, QuestionContext } from "@repo/contracts";
+import type { ChatTurn, QuestionContext } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { AreaChip } from "../area-chip/area-chip.tsx";
@@ -8,7 +8,7 @@ import { Offers } from "./offers/offers.tsx";
 import { RunningLine } from "./running-line/running-line.tsx";
 
 type MessageListProps = {
-  messages: ChatMessage[];
+  turns: ChatTurn[];
   /** A question on its way to the chat, shown at once, with the area it is asked about. */
   sending: { text: string; areaName: string | null; inProject: boolean } | undefined;
   /** The answer being written to the last question, if one is. */
@@ -18,39 +18,31 @@ type MessageListProps = {
 };
 
 /** A chat's questions and answers, oldest first, ending with the answer that is still being written. */
-export function MessageList({ messages, sending, stream, onTryAgain }: MessageListProps) {
-  // An answer is about the area its question was asked in.
-  const asked = new Map<string, QuestionContext>();
-  const questions = new Map<string, string>();
-  for (const message of messages) {
-    if (message.kind !== "question") continue;
-    asked.set(message.turnId, message.context);
-    questions.set(message.turnId, message.text);
-  }
+export function MessageList({ turns, sending, stream, onTryAgain }: MessageListProps) {
   // Only the last answer can be tried again: a new question after it has moved the chat on.
-  const last = sending === undefined ? messages.at(-1) : undefined;
+  const last = sending === undefined ? turns.at(-1) : undefined;
   const [running] = stream?.tools ?? [];
 
   return (
     <ol className="flex flex-col gap-3.5" aria-live="polite">
-      {messages.map((message) => (
-        <li key={message.id} className="contents">
-          {message.kind === "question" ? (
-            <Question text={message.text} area={areaOf(message.context)} />
-          ) : (
+      {turns.map((turn) => (
+        <li key={turn.id} className="contents">
+          <Question text={turn.question} area={areaOf(turn.context)} />
+          {turn.answer !== null && (
             <div className="flex flex-col gap-2">
-              <Chip area={areaOf(asked.get(message.turnId))} />
-              {message.text !== "" && <AnswerText text={message.text} />}
-              {message.ending === "unfinished" && (
+              {/* An answer is about the area its question was asked in. */}
+              <Chip area={areaOf(turn.context)} />
+              {turn.answer !== "" && <AnswerText text={turn.answer} />}
+              {turn.state === "failed" && (
                 <div className="flex items-center gap-2">
                   <FixedLine>Lurkie could not finish this answer.</FixedLine>
-                  {message === last && onTryAgain && questions.has(message.turnId) && (
+                  {turn === last && onTryAgain && (
                     <Button
                       variant="outline"
                       size="sm"
                       className="h-6 rounded-full px-2.5 text-xs"
                       onClick={() => {
-                        onTryAgain(questions.get(message.turnId) ?? "");
+                        onTryAgain(turn.question);
                       }}
                     >
                       Try again
@@ -58,7 +50,7 @@ export function MessageList({ messages, sending, stream, onTryAgain }: MessageLi
                   )}
                 </div>
               )}
-              {message.offers.length > 0 && <Offers offers={message.offers} askedIn={asked.get(message.turnId)} />}
+              {turn.offers.length > 0 && <Offers offers={turn.offers} askedIn={turn.context} />}
             </div>
           )}
         </li>
@@ -84,9 +76,8 @@ export function MessageList({ messages, sending, stream, onTryAgain }: MessageLi
 }
 
 /** The area to show for a question asked there: none for a chat about the catalogue, which has no project. */
-function areaOf(context: QuestionContext | undefined): { name: string | null } | undefined {
-  if (!context?.projectId) return undefined;
-  return { name: context.areaName };
+function areaOf(context: QuestionContext): { name: string | null } | undefined {
+  return context.projectId === null ? undefined : { name: context.areaName };
 }
 
 function Chip({ area }: { area: { name: string | null } | undefined }) {

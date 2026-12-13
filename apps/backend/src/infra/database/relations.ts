@@ -1,7 +1,6 @@
 import { defineRelations } from "drizzle-orm";
 import { agentResults } from "../../modules/agent-results/agent-results.table.js";
 import { sessions } from "../../modules/auth/sessions.table.js";
-import { chatMessages } from "../../modules/chats/chat-messages.table.js";
 import { chatSteps } from "../../modules/chats/chat-steps.table.js";
 import { chatToolCalls } from "../../modules/chats/chat-tool-calls.table.js";
 import { chatTurns } from "../../modules/chats/chat-turns.table.js";
@@ -34,7 +33,6 @@ export const relations = defineRelations(
     layers,
     chats,
     chatTurns,
-    chatMessages,
     chatSteps,
     chatToolCalls,
   },
@@ -95,16 +93,10 @@ export const relations = defineRelations(
       user: r.one.users({ from: r.chats.userId, to: r.users.id, optional: false }),
       project: r.one.projects({ from: r.chats.projectId, to: r.projects.id }),
       turns: r.many.chatTurns(),
-      messages: r.many.chatMessages(),
     },
     chatTurns: {
       chat: r.one.chats({ from: r.chatTurns.chatId, to: r.chats.id, optional: false }),
-      messages: r.many.chatMessages(),
       steps: r.many.chatSteps(),
-    },
-    chatMessages: {
-      chat: r.one.chats({ from: r.chatMessages.chatId, to: r.chats.id, optional: false }),
-      turn: r.one.chatTurns({ from: r.chatMessages.turnId, to: r.chatTurns.id, optional: false }),
     },
     chatSteps: {
       turn: r.one.chatTurns({ from: r.chatSteps.turnId, to: r.chatTurns.id, optional: false }),

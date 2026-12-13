@@ -18,7 +18,7 @@ const workspaceRoute = getRouteApi("/");
 type OffersProps = {
   offers: Offer[];
   /** Where the answer's question was asked: its results' areas are in that version. */
-  askedIn: QuestionContext | undefined;
+  askedIn: QuestionContext;
 };
 
 type MapOffer = Extract<Offer, { kind: "show-on-map" | "show-agent-result-on-map" }>;
@@ -49,7 +49,7 @@ export function Offers({ offers, askedIn }: OffersProps) {
   );
 }
 
-function OfferButton({ offer, askedIn }: { offer: Offer; askedIn: QuestionContext | undefined }) {
+function OfferButton({ offer, askedIn }: { offer: Offer; askedIn: QuestionContext }) {
   switch (offer.kind) {
     case "show-on-map":
     case "show-agent-result-on-map":
@@ -63,12 +63,11 @@ function OfferButton({ offer, askedIn }: { offer: Offer; askedIn: QuestionContex
   }
 }
 
-type ShowOnMapButtonProps = { offer: MapOffer; askedIn: QuestionContext | undefined };
+type ShowOnMapButtonProps = { offer: MapOffer; askedIn: QuestionContext };
 
 function ShowOnMapButton({ offer, askedIn }: ShowOnMapButtonProps) {
   const navigate = workspaceRoute.useNavigate();
-  const projectId = askedIn?.projectId ?? null;
-  const versionId = askedIn?.versionId ?? null;
+  const { projectId, versionId } = askedIn;
   // Whether the area is still there is read from what its project and version have now, not from what was once
   // read of the area itself: a deleted version or area leaves the button off.
   const versions = useQuery({ ...projectVersions(projectId ?? ""), enabled: projectId !== null });

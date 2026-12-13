@@ -352,10 +352,7 @@ describe("Chat reuse of earlier runs (e2e)", () => {
     const jobs = (await ada.get("/api/jobs").expect(200)).body as { items: { id: string }[] };
     expect(jobs.items).toHaveLength(1);
     expect(outputIn(2).result).toBe(jobs.items[0]?.id);
-    const answers = await query<{ text: string }>(
-      "select text from chat_messages where chat_id = $1 and kind = 'answer'",
-      [chat.id],
-    );
-    expect(answers).toEqual([{ text: "There are 9." }]);
+    const answers = await query<{ answer: string }>("select answer from chat_turns where chat_id = $1", [chat.id]);
+    expect(answers).toEqual([{ answer: "There are 9." }]);
   });
 });

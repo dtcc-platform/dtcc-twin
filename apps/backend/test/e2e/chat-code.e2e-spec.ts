@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
-import { chatMessageListSchema, chatSchema, chatTurnSchema, type Chat, type ChatTurn } from "@repo/contracts";
+import { chatSchema, chatTurnListSchema, chatTurnSchema, type Chat, type ChatTurn } from "@repo/contracts";
 import request, { type Agent } from "supertest";
 import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -249,8 +249,8 @@ describe("Chat code over results (e2e)", () => {
     const [result] = resultsIn(3);
     expect(result?.isError).toBe(true);
     expect(result?.output).toContain("NameError");
-    const { items } = chatMessageListSchema.parse((await ada.get(`/api/chats/${chat.id}/messages`).expect(200)).body);
-    expect(items.at(-1)).toMatchObject({ kind: "answer", text: "The script failed.", ending: "finished" });
+    const { items } = chatTurnListSchema.parse((await ada.get(`/api/chats/${chat.id}/turns`).expect(200)).body);
+    expect(items.at(-1)).toMatchObject({ answer: "The script failed.", state: "done" });
   });
 
   it("tells the model when the sandbox cannot be reached, and the answer goes on", async () => {
@@ -264,8 +264,8 @@ describe("Chat code over results (e2e)", () => {
     const [result] = resultsIn(3);
     expect(result?.isError).toBe(true);
     expect(result?.output).toContain("not reachable");
-    const { items } = chatMessageListSchema.parse((await ada.get(`/api/chats/${chat.id}/messages`).expect(200)).body);
-    expect(items.at(-1)).toMatchObject({ kind: "answer", ending: "finished" });
+    const { items } = chatTurnListSchema.parse((await ada.get(`/api/chats/${chat.id}/turns`).expect(200)).body);
+    expect(items.at(-1)).toMatchObject({ state: "done" });
   });
 
   it("never sends a script or what it printed to the browser", async () => {
@@ -277,8 +277,8 @@ describe("Chat code over results (e2e)", () => {
 
     const events = await answered(chat.id, "Count them.", where);
 
-    const messages = (await ada.get(`/api/chats/${chat.id}/messages`).expect(200)).body as unknown;
-    for (const sent of [JSON.stringify(events), JSON.stringify(messages)]) {
+    const turns = (await ada.get(`/api/chats/${chat.id}/turns`).expect(200)).body as unknown;
+    for (const sent of [JSON.stringify(events), JSON.stringify(turns)]) {
       expect(sent).not.toContain("SECRET-OUTPUT");
       expect(sent).not.toContain("print(");
     }

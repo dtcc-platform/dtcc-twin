@@ -1,6 +1,6 @@
 import { setTimeout } from "node:timers/promises";
 import { Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
-import type { AnswerEnding, QuestionContext } from "@repo/contracts";
+import type { QuestionContext } from "@repo/contracts";
 import {
   InjectModelClient,
   type FinishReason,
@@ -19,7 +19,13 @@ import {
   shutdownWaitMs,
   turnTimings,
 } from "./chats.constants.js";
-import { ChatsRepository, type AnsweredToolCall, type ClaimedTurn, type StoredMessage } from "./chats.repository.js";
+import {
+  ChatsRepository,
+  type AnsweredToolCall,
+  type ClaimedTurn,
+  type StoredTurn,
+  type TurnEnding,
+} from "./chats.repository.js";
 import { fixedText } from "./fixed-text.js";
 import { ToolContexts } from "./tools/tool-contexts.js";
 import { ToolRunner, type WaitBudget } from "./tools/tool-runner.js";
@@ -91,14 +97,14 @@ export class TurnRunner implements OnApplicationShutdown {
   private async answer(turn: ClaimedTurn, signal: AbortSignal): Promise<void> {
     this.streams.startOver(turn.id);
     if (!this.model || turn.attempts > maxAttemptsPerTurn) {
-      await this.end(turn, "", "unfinished", []);
+      await this.end(turn, "", "failed", []);
       return;
     }
 
     // The answer is what the last step says. What a step says before it calls a tool is the model's note to
     // itself: kept with the step's calls for the model to read again, and never part of the answer.
     let text = "";
-    let ending: AnswerEnding = "unfinished";
+    let state: TurnEnding["state"] = "failed";
     const modelRequests: ModelRequest[] = [];
     const waitBudget: WaitBudget = {};
     try {
@@ -122,7 +128,7 @@ export class TurnRunner implements OnApplicationShutdown {
           break;
         }
         if (reason !== "tool-calls" || calls.length === 0) {
-          if (reason === "end" && text !== "") ending = "finished";
+          if (reason === "end" && text !== "") state = "done";
           else this.logger.warn(`Turn ${turn.id} ended unfinished: the model stopped with "${reason ?? "nothing"}"`);
           break;
         }
@@ -166,7 +172,7 @@ export class TurnRunner implements OnApplicationShutdown {
       this.streams.close(turn.id);
       return;
     }
-    await this.end(turn, text, ending, modelRequests);
+    await this.end(turn, text, state, modelRequests);
   }
 
   /**
@@ -216,16 +222,15 @@ export class TurnRunner implements OnApplicationShutdown {
     turn: ClaimedTurn,
     signal: AbortSignal,
   ): Promise<{ system: string; messages: ModelMessage[]; context: ToolContext }> {
-    const [stored, results, userId, catalogue] = await Promise.all([
-      this.repository.findMessages(turn.chatId),
+    const [turns, results, userId, catalogue] = await Promise.all([
+      this.repository.findTurnsWithSteps(turn.chatId),
       this.repository.findResults(turn.chatId),
       this.repository.findOwnerId(turn.chatId),
       this.workspace.catalogue(),
     ]);
-    const question = stored.findLast((message) => message.kind === "question" && message.turnId === turn.id);
-    if (userId === undefined || question?.kind !== "question") throw new Error(`Turn ${turn.id} has no question`);
+    if (userId === undefined) throw new Error(`The chat of turn ${turn.id} is gone`);
 
-    const where = question.context;
+    const where = turn.context;
     const description = await this.workspace.describe(userId, turn.chatId, where, results);
     const context = this.contexts.create({
       userId,
@@ -243,21 +248,20 @@ export class TurnRunner implements OnApplicationShutdown {
     });
     return {
       system: `${fixedText}\n\n${catalogue}`,
-      messages: toModelMessages(stored, { turnId: turn.id, description }),
+      messages: toModelMessages(turns, { turnId: turn.id, description }),
       context,
     };
   }
 
   private async end(
     turn: ClaimedTurn,
-    text: string,
-    ending: AnswerEnding,
+    answer: string,
+    state: TurnEnding["state"],
     modelRequests: ModelRequest[],
   ): Promise<void> {
-    const state = ending === "finished" ? "done" : "failed";
     // Read from what is stored, so an answer written after a restart offers what its earlier start ran too.
     const offers = answerOffers(await this.repository.findOffered(turn.id));
-    const ended = await this.repository.endTurn(turn, { state, answer: { text, ending, offers }, modelRequests });
+    const ended = await this.repository.endTurn(turn.id, { state, answer, offers, modelRequests });
     if (ended) this.streams.add(turn.id, { type: "finished", outcome: state });
     // Not this run's to end: its chat was deleted meanwhile, or it was already ended. Nothing more will come.
     else this.streams.close(turn.id);
@@ -269,10 +273,7 @@ export class TurnRunner implements OnApplicationShutdown {
  * role join, and an answer with no text is left out. The turn's own question carries the workspace description;
  * an earlier one says only where it was asked.
  */
-export function toModelMessages(
-  stored: StoredMessage[],
-  current: { turnId: string; description: string },
-): ModelMessage[] {
+export function toModelMessages(turns: StoredTurn[], current: { turnId: string; description: string }): ModelMessage[] {
   const messages: ModelMessage[] = [];
   const add = (message: ModelMessage): void => {
     const last = messages.at(-1);
@@ -286,16 +287,14 @@ export function toModelMessages(
     }
   };
 
-  for (const message of stored) {
-    if (message.kind === "step") {
-      messages.push({ role: "assistant", text: message.text, toolCalls: message.toolCalls.map(toToolCall) });
-      add({ role: "user", text: "", toolResults: message.toolCalls.map(toToolResult) });
-    } else if (message.kind === "question") {
-      const note = message.turnId === current.turnId ? current.description : askedIn(message.context);
-      add({ role: "user", text: `${message.text}\n\n${note}` });
-    } else if (message.text !== "") {
-      add({ role: "assistant", text: message.text });
+  for (const turn of turns) {
+    const note = turn.id === current.turnId ? current.description : askedIn(turn.context);
+    add({ role: "user", text: `${turn.question}\n\n${note}` });
+    for (const step of turn.steps) {
+      messages.push({ role: "assistant", text: step.text, toolCalls: step.toolCalls.map(toToolCall) });
+      add({ role: "user", text: "", toolResults: step.toolCalls.map(toToolResult) });
     }
+    if (turn.answer !== null && turn.answer !== "") add({ role: "assistant", text: turn.answer });
   }
   return messages;
 }

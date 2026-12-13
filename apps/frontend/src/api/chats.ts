@@ -2,9 +2,9 @@ import {
   chatStreamEventSchema,
   type Chat,
   type ChatAvailability,
-  type ChatMessageList,
   type ChatPage,
   type ChatTurn,
+  type ChatTurnList,
   type SendQuestionBody,
   type UpdateChatBody,
 } from "@repo/contracts";
@@ -33,11 +33,11 @@ export const chatQueries = {
       queryKey: [...all, "detail", id],
       queryFn: async ({ signal }) => (await api.get<Chat>(`/chats/${id}`, { signal })).data,
     }),
-  /** A chat's questions and answers, oldest first. A last question with no answer is still being answered. */
-  messages: (chatId: string) =>
+  /** A chat's turns, oldest first: each question with its answer. A last turn that has not ended has none yet. */
+  turns: (chatId: string) =>
     queryOptions({
-      queryKey: [...all, "messages", chatId],
-      queryFn: async ({ signal }) => (await api.get<ChatMessageList>(`/chats/${chatId}/messages`, { signal })).data,
+      queryKey: [...all, "turns", chatId],
+      queryFn: async ({ signal }) => (await api.get<ChatTurnList>(`/chats/${chatId}/turns`, { signal })).data,
     }),
 };
 
@@ -55,7 +55,7 @@ export const chatMutations = {
         await client.invalidateQueries({ queryKey: all });
         await Promise.all([
           client.query({ ...chatQueries.detail(chatId), staleTime: "static" }),
-          client.query({ ...chatQueries.messages(chatId), staleTime: "static" }),
+          client.query({ ...chatQueries.turns(chatId), staleTime: "static" }),
         ]);
       },
     }),

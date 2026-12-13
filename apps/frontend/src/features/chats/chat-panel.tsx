@@ -1,4 +1,4 @@
-import type { Chat as ChatRecord, ChatMessage } from "@repo/contracts";
+import type { Chat as ChatRecord } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { HistoryIcon, PlusIcon } from "lucide-react";
@@ -153,11 +153,13 @@ function Chat({ active, chat, loading }: ChatProps) {
   const inProject = projectId !== null && chat?.projectId !== null;
 
   const availability = useQuery(chatQueries.availability());
-  const messages = useQuery({ ...chatQueries.messages(chat?.id ?? ""), enabled: chat !== undefined });
-  const items = messages.data?.items ?? [];
+  const turns = useQuery({ ...chatQueries.turns(chat?.id ?? ""), enabled: chat !== undefined });
+  const items = turns.data?.items ?? [];
   const ask = useMutation(chatMutations.ask());
 
-  const answeringTurnId = unansweredTurnId(items);
+  // The turn still being answered: the chat's last one, until it has ended.
+  const last = items.at(-1);
+  const answeringTurnId = last?.state === "queued" || last?.state === "running" ? last.id : null;
   const stream = useTurnStream(chat?.id ?? "", answeringTurnId);
   const answering = answeringTurnId !== null || ask.isPending;
   const unavailable = unavailableLine(active, availability.data?.available);
@@ -174,7 +176,7 @@ function Chat({ active, chat, loading }: ChatProps) {
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) {
         // Another tab got there first: its question and the answer being written show here too.
-        void messages.refetch();
+        void turns.refetch();
         throw new Error("Lurkie is still answering in this chat.", { cause: error });
       }
       if (error instanceof ApiError && error.status === 503) void availability.refetch();
@@ -196,7 +198,7 @@ function Chat({ active, chat, loading }: ChatProps) {
       {/* Reversed, so the view stays at the newest text while an answer grows, unless the user has scrolled up. */}
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-4 py-3">
         <div className="mb-auto">
-          {loading || (chat !== undefined && messages.isPending) ? (
+          {loading || (chat !== undefined && turns.isPending) ? (
             <Spinner className="mx-auto my-4" />
           ) : items.length === 0 && !ask.isPending ? (
             <div className="flex flex-col gap-3">
@@ -212,7 +214,7 @@ function Chat({ active, chat, loading }: ChatProps) {
             </div>
           ) : (
             <MessageList
-              messages={items}
+              turns={items}
               sending={
                 ask.isPending
                   ? { text: ask.variables.question.text, areaName: area?.name ?? null, inProject }
@@ -245,12 +247,6 @@ function Chat({ active, chat, loading }: ChatProps) {
 function areaLabel(areaName: string | undefined, version: OpenVersion): string | null {
   if (areaName === undefined) return null;
   return version.status === "open" ? `${areaName} · ${version.version.name}` : areaName;
-}
-
-/** The turn still being answered: a chat's last question has no answer until its turn has ended. */
-function unansweredTurnId(messages: ChatMessage[]): string | null {
-  const last = messages.at(-1);
-  return last?.kind === "question" ? last.turnId : null;
 }
 
 function unavailableLine(active: boolean, available: boolean | undefined): string | undefined {

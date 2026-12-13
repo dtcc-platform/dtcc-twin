@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
-import { chatMessageListSchema, chatSchema, chatTurnSchema, type Chat, type ChatTurn } from "@repo/contracts";
+import { chatSchema, chatTurnListSchema, chatTurnSchema, type Chat, type ChatTurn } from "@repo/contracts";
 import request, { type Agent } from "supertest";
 import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -137,28 +137,37 @@ describe("Chat tools (e2e)", () => {
   }
 
   /**
-   * Everything stored in the chat, oldest first: its questions and answers, and between them each model step
-   * that called tools, as a "tools" entry with the step's text and its calls in the order the model made them.
+   * Everything stored in the chat, oldest first, turn by turn: the turn's question, each model step that called
+   * tools, as a "tools" entry with the step's text and its calls in the order the model made them, and the
+   * turn's answer once it has ended. How an answer ended is not stored; it follows from its turn's state.
    */
   function stored(chatId: string): Promise<StoredMessage[]> {
     return query<StoredMessage>(
-      `select kind, text, ending, null::jsonb as tool_calls, created_at, id from chat_messages where chat_id = $1
-       union all
-       select 'tools', step.text, null, calls.tool_calls, step.created_at, step.id
-       from chat_steps step
-       join chat_turns turn on turn.id = step.turn_id
-       left join lateral (
-         select jsonb_agg(
-           jsonb_build_object(
-             'id', call.call_id, 'name', call.name, 'input', call.input, 'output', call.output,
-             'isError', call.is_error, 'position', call.position,
-             'job', case when call.job_id is not null then jsonb_build_object('id', call.job_id, 'areaId', call.area_id) end
-           ) order by call.position
-         ) as tool_calls
-         from chat_tool_calls call where call.step_id = step.id
-       ) calls on true
-       where turn.chat_id = $1
-       order by created_at, id`,
+      `select kind, text, ending, tool_calls
+       from (
+         select 'question' as kind, question as text, null as ending, null::jsonb as tool_calls,
+           id as turn_id, 0 as part, created_at, id
+         from chat_turns where chat_id = $1
+         union all
+         select 'tools', step.text, null, calls.tool_calls, turn.id, 1, step.created_at, step.id
+         from chat_steps step
+         join chat_turns turn on turn.id = step.turn_id
+         left join lateral (
+           select jsonb_agg(
+             jsonb_build_object(
+               'id', call.call_id, 'name', call.name, 'input', call.input, 'output', call.output,
+               'isError', call.is_error, 'position', call.position,
+               'job', case when call.job_id is not null then jsonb_build_object('id', call.job_id, 'areaId', call.area_id) end
+             ) order by call.position
+           ) as tool_calls
+           from chat_tool_calls call where call.step_id = step.id
+         ) calls on true
+         where turn.chat_id = $1
+         union all
+         select 'answer', answer, case state when 'done' then 'finished' else 'unfinished' end, null, id, 2, created_at, id
+         from chat_turns where chat_id = $1 and answer is not null
+       ) entries
+       order by turn_id, part, created_at, id`,
       [chatId],
     );
   }
@@ -354,9 +363,10 @@ describe("Chat tools (e2e)", () => {
     // The answer is what the last step said. What an earlier step said is kept with its calls, for the model.
     expect(messages[1]?.text).toBe("Let me look.");
     expect(messages[2]).toMatchObject({ text: "There are 9.", ending: "finished" });
-    // The chat shows its questions and answers; a step's tool calls never leave the backend.
-    const shown = chatMessageListSchema.parse((await ada.get(`/api/chats/${chat.id}/messages`).expect(200)).body);
-    expect(shown.items.map((message) => message.kind)).toEqual(["question", "answer"]);
+    // The chat shows its question and answer; a step's text and tool calls never leave the backend.
+    const shown = (await ada.get(`/api/chats/${chat.id}/turns`).expect(200)).body as unknown;
+    expect(chatTurnListSchema.parse(shown).items).toMatchObject([{ state: "done", answer: "There are 9." }]);
+    expect(JSON.stringify(shown)).not.toContain("Let me look.");
   });
 
   it("hands the earlier tool calls and their results back with the next question, and lists the chat's results", async () => {
@@ -891,10 +901,9 @@ describe("Chat tools (e2e)", () => {
     expect(messages[1]?.tool_calls).toMatchObject([{ name: "get_dataset_parameters", position: 1 }]);
     expect(messages[2]?.tool_calls).toMatchObject([{ name: "run_dataset", isError: false, position: 0 }]);
     // The answer offers what the turn ran, whichever start of it stored the call.
-    const shown = chatMessageListSchema.parse((await ada.get(`/api/chats/${chat.id}/messages`).expect(200)).body);
+    const shown = chatTurnListSchema.parse((await ada.get(`/api/chats/${chat.id}/turns`).expect(200)).body);
     expect(shown.items.at(-1)).toMatchObject({
-      kind: "answer",
-      text: "Done.",
+      answer: "Done.",
       offers: [{ kind: "show-on-map" }, { kind: "download-package" }, { kind: "download-artifact" }],
     });
 

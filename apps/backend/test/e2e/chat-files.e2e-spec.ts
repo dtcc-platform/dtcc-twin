@@ -4,8 +4,8 @@ import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
 import {
   agentResultPageSchema,
-  chatMessageListSchema,
   chatSchema,
+  chatTurnListSchema,
   chatTurnSchema,
   layerPageSchema,
   type AgentResult,
@@ -168,11 +168,12 @@ describe("Files the agent makes (e2e)", () => {
     return result;
   }
 
+  /** The chat's last turn, which has ended, as the panel gets it. */
   async function lastAnswer(chatId: string) {
-    const { items } = chatMessageListSchema.parse((await ada.get(`/api/chats/${chatId}/messages`).expect(200)).body);
-    const answer = items.at(-1);
-    if (answer?.kind !== "answer") throw new Error("The chat's last message is not an answer");
-    return answer;
+    const { items } = chatTurnListSchema.parse((await ada.get(`/api/chats/${chatId}/turns`).expect(200)).body);
+    const turn = items.at(-1);
+    if (typeof turn?.answer !== "string") throw new Error("The chat's last turn has no answer");
+    return turn;
   }
 
   async function grace(): Promise<Agent> {

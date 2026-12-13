@@ -1,5 +1,6 @@
+import type { Offer, QuestionContext } from "@repo/contracts";
 import { sql } from "drizzle-orm";
-import { index, integer, jsonb, snakeCase, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, snakeCase, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { timestamps } from "../../infra/database/columns.js";
 import type { Usage } from "../../infra/model/model.client.js";
 import { chats } from "./chats.table.js";
@@ -27,6 +28,13 @@ export const chatTurns = snakeCase.table(
     modelRequests: jsonb().$type<ModelRequest[]>().notNull().default([]),
     // The jobs the turn itself started, so a turn that starts again goes back to them and counts them once.
     startedJobs: jsonb().$type<StartedByTurn[]>().notNull().default([]),
+    question: text().notNull(),
+    // Where the question was asked.
+    context: jsonb().$type<QuestionContext>().notNull(),
+    // Null until the turn ends; empty when it ended with no text.
+    answer: text(),
+    // What the turn's results let the user do, written with the answer.
+    offers: jsonb().$type<Offer[]>().notNull().default([]),
     ...timestamps,
   },
   (table) => [
@@ -35,5 +43,9 @@ export const chatTurns = snakeCase.table(
     uniqueIndex("chat_turns_one_unfinished_per_chat_index")
       .on(table.chatId)
       .where(sql`${table.state} in ('queued', 'running')`),
+    check(
+      "chat_turns_answer_when_ended_check",
+      sql`(${table.answer} is not null) = (${table.state} in ('done', 'failed'))`,
+    ),
   ],
 );

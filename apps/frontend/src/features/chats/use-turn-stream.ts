@@ -23,7 +23,7 @@ const maxWaitMs = 10_000;
 
 /**
  * Follows the answer being written for `turnId`. The text is held here only while the stream is open and never
- * enters the query cache: when the turn has finished, the chat's messages are fetched again and the text is dropped.
+ * enters the query cache: when the turn has finished, the chat's turns are fetched again and the text is dropped.
  * An area Lurkie creates in the answer is opened: the panel is open, since this is what follows the answer in it.
  */
 export function useTurnStream(chatId: string, turnId: string | null): TurnStream {
@@ -82,7 +82,7 @@ export function useTurnStream(chatId: string, turnId: string | null): TurnStream
             }
           }
         } catch (error) {
-          // A refusal is final: the turn is not there to follow, and the stored messages say what became of it.
+          // A refusal is final: the turn is not there to follow, and the stored turns say what became of it.
           if (error instanceof ApiError && error.status < 500) return;
         }
         if (left()) return;
@@ -94,11 +94,11 @@ export function useTurnStream(chatId: string, turnId: string | null): TurnStream
     }
 
     // The answer is stored once the turn has finished. The streamed text stays on screen until the stored
-    // messages have really loaded; a failed load is tried again, or the answer would be lost from view.
+    // turns have really loaded; a failed load is tried again, or the answer would be lost from view.
     async function showStored(): Promise<void> {
       for (let failures = 0; !left(); failures += 1) {
         try {
-          await client.query({ ...chatQueries.messages(chatId), staleTime: 0 });
+          await client.query({ ...chatQueries.turns(chatId), staleTime: 0 });
           if (!left()) setStream(undefined);
           return;
         } catch {

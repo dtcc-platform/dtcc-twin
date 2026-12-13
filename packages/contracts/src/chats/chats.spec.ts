@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   chatListQuerySchema,
-  chatMessageListSchema,
-  chatMessageSchema,
   chatSchema,
   chatStreamEventSchema,
+  chatTurnListSchema,
   chatTurnSchema,
   createChatBodySchema,
   maxChatTitleLength,
@@ -17,6 +16,18 @@ import {
 const id = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b";
 const now = "2026-12-12T10:00:00.000Z";
 const nowhere = { projectId: null, versionId: null, areaId: null };
+// A turn whose answer is still being written.
+const turn = {
+  id,
+  chatId: id,
+  state: "queued",
+  question: "Hi",
+  context: { ...nowhere, projectName: null, versionName: null, areaName: null },
+  answer: null,
+  offers: [],
+  createdAt: now,
+  updatedAt: now,
+};
 
 describe("chatSchema", () => {
   it("strips properties the API does not declare", () => {
@@ -82,27 +93,6 @@ describe("sendQuestionBodySchema", () => {
   });
 });
 
-describe("chatMessageSchema", () => {
-  it("tells a question from an answer by its kind", () => {
-    const context = { ...nowhere, projectName: null, versionName: null, areaName: null };
-    const question = { kind: "question", id, chatId: id, turnId: id, text: "Hi", context, createdAt: now };
-    const answer = {
-      kind: "answer",
-      id,
-      chatId: id,
-      turnId: id,
-      text: "Hello",
-      ending: "finished",
-      offers: [{ kind: "download-package", jobId: id, title: "Buildings on Centrum" }],
-      createdAt: now,
-    };
-
-    expect(chatMessageSchema.parse(question)).toEqual(question);
-    expect(chatMessageSchema.parse(answer)).toEqual(answer);
-    expect(chatMessageSchema.safeParse({ ...answer, ending: "stopped" }).success).toBe(false);
-  });
-});
-
 describe("offerSchema", () => {
   const title = "Buildings on Centrum";
 
@@ -127,31 +117,27 @@ describe("offerSchema", () => {
   });
 });
 
-describe("chatMessageListSchema", () => {
-  it("strips what a stored message has beyond a question or an answer", () => {
-    const answer = {
-      kind: "answer",
-      id,
-      chatId: id,
-      turnId: id,
-      text: "Hello",
-      ending: "finished",
-      offers: [],
-      createdAt: now,
-    };
+describe("chatTurnSchema", () => {
+  it("has no stopped state: an answer cannot be stopped", () => {
+    expect(chatTurnSchema.parse(turn)).toEqual(turn);
+    expect(chatTurnSchema.safeParse({ ...turn, state: "stopped" }).success).toBe(false);
+  });
 
-    expect(chatMessageListSchema.parse({ items: [{ ...answer, context: null, modelRequests: [] }] })).toEqual({
-      items: [answer],
-    });
+  it("carries the answer and its offers once the turn has ended, and says so when there is none yet", () => {
+    const offers = [{ kind: "download-package", jobId: id, title: "Buildings on Centrum" }];
+    const ended = { ...turn, state: "done", answer: "Hello", offers };
+    const { answer: _answer, ...unsaid } = turn;
+
+    expect(chatTurnSchema.parse(ended)).toEqual(ended);
+    expect(chatTurnSchema.safeParse(unsaid).success).toBe(false);
   });
 });
 
-describe("chatTurnSchema", () => {
-  it("has no stopped state: an answer cannot be stopped", () => {
-    const turn = { id, chatId: id, state: "queued", createdAt: now, updatedAt: now };
+describe("chatTurnListSchema", () => {
+  it("strips what a stored turn has beyond its question and answer", () => {
+    const stored = { ...turn, attempts: 1, modelRequests: [], startedJobs: [] };
 
-    expect(chatTurnSchema.parse(turn)).toEqual(turn);
-    expect(chatTurnSchema.safeParse({ ...turn, state: "stopped" }).success).toBe(false);
+    expect(chatTurnListSchema.parse({ items: [stored] })).toEqual({ items: [turn] });
   });
 });
 

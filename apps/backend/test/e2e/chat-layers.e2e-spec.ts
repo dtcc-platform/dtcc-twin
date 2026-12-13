@@ -3,12 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { INestApplication } from "@nestjs/common";
 import {
-  chatMessageListSchema,
   chatSchema,
+  chatTurnListSchema,
   chatTurnSchema,
   layerPageSchema,
   type Chat,
-  type ChatMessage,
   type ChatTurn,
   type Layer,
 } from "@repo/contracts";
@@ -127,10 +126,10 @@ describe("Chat results on the map and as downloads (e2e)", () => {
     await stream.ended;
   }
 
-  /** The chat's answers as the panel gets them, oldest first. */
-  async function answers(chatId: string): Promise<Extract<ChatMessage, { kind: "answer" }>[]> {
-    const { items } = chatMessageListSchema.parse((await ada.get(`/api/chats/${chatId}/messages`).expect(200)).body);
-    return items.filter((message) => message.kind === "answer");
+  /** The chat's answered turns as the panel gets them, oldest first. */
+  async function answers(chatId: string): Promise<ChatTurn[]> {
+    const { items } = chatTurnListSchema.parse((await ada.get(`/api/chats/${chatId}/turns`).expect(200)).body);
+    return items.filter((turn) => turn.answer !== null);
   }
 
   async function layersOf(agent: Agent, areaId: string): Promise<Layer[]> {
