@@ -12,19 +12,43 @@ import type {
 } from "@repo/contracts";
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../../infra/database/database.js";
+import type { ToolCall, ToolResult } from "../../infra/model/model.client.js";
+import { areas } from "../projects/areas/areas.table.js";
 import { projects } from "../projects/projects.table.js";
-import { chatMessages, type StoredToolCall } from "./chat-messages.table.js";
+import { chatMessages } from "./chat-messages.table.js";
+import { chatSteps } from "./chat-steps.table.js";
+import { chatToolCalls } from "./chat-tool-calls.table.js";
 import { chatTurns, type ModelRequest, type StartedByTurn } from "./chat-turns.table.js";
 import { chats } from "./chats.table.js";
+import type { ResultArea } from "./tools/tool.js";
+import type { ChatResult } from "./workspace-description.js";
 
 /** A turn the worker has taken: `attempts` counts this start. */
 export type ClaimedTurn = { id: string; chatId: string; attempts: number };
 
-/** What the loop reads of the chat so far: its questions and answers, and each step's tool calls in between. */
+/** A call the model made with what it got back: what the model reads of it again. */
+export type AnsweredToolCall = ToolCall & Omit<ToolResult, "toolCallId">;
+
+/** An answered call as it is stored. */
+export type StoredToolCall = AnsweredToolCall & {
+  /** The call's index among its step's calls, as the model made them. */
+  position: number;
+  /** The job the call started or used, what it holds in a few words, and the area it was run on. */
+  job?: { id: string; about: string; areaId: string };
+  /** What the call's result lets the user do: buttons for the turn's answer. */
+  offers?: Offer[];
+  /** The id of a result the call put on the map: a job's, or an agent result's. */
+  drawn?: string;
+};
+
+/** One request to the model that called tools: what it wrote before its calls, and the calls that were stored. */
+export type StoredStep = { kind: "step"; text: string; toolCalls: AnsweredToolCall[] };
+
+/** What the loop reads of the chat so far: each question, the steps taken to answer it, and its answer. */
 export type StoredMessage =
   | { kind: "question"; turnId: string; text: string; context: QuestionContext }
   | { kind: "answer"; text: string }
-  | { kind: "tools"; text: string; toolCalls: StoredToolCall[] };
+  | StoredStep;
 
 export type TurnEnding = {
   state: "done" | "failed";
@@ -33,8 +57,8 @@ export type TurnEnding = {
 };
 
 const unfinished = inArray(chatTurns.state, ["queued", "running"]);
-// What a chat shows. A step's tool calls are stored beside them for the model, and never leave the backend.
-const shown = inArray(chatMessages.kind, ["question", "answer"]);
+// Steps in the order they were stored, and each step's calls in the order the model made them.
+const callOrder = [asc(chatSteps.createdAt), asc(chatSteps.id), asc(chatToolCalls.position)];
 const maxListedMessages = 100;
 const nowhere: QuestionContext = {
   projectId: null,
@@ -125,7 +149,7 @@ export class ChatsRepository {
     const rows = await this.db
       .select()
       .from(chatMessages)
-      .where(and(eq(chatMessages.chatId, chatId), shown))
+      .where(eq(chatMessages.chatId, chatId))
       .orderBy(desc(chatMessages.createdAt), desc(chatMessages.id))
       .limit(maxListedMessages);
     return rows.reverse().map(toMessage);
@@ -187,18 +211,56 @@ export class ChatsRepository {
     return row?.userId;
   }
 
-  /** Everything stored in the chat, oldest first, as the loop sends it to the model. */
+  /** The chat as the loop sends it to the model, oldest first: each question, its turn's steps, then its answer. */
   async findMessages(chatId: string): Promise<StoredMessage[]> {
-    const rows = await this.db
-      .select()
-      .from(chatMessages)
-      .where(eq(chatMessages.chatId, chatId))
-      .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
-    return rows.map((row): StoredMessage => {
-      if (row.kind === "tools") return { kind: "tools", text: row.text, toolCalls: row.toolCalls ?? [] };
-      if (row.kind === "answer") return { kind: "answer", text: row.text };
-      return { kind: "question", turnId: row.turnId, text: row.text, context: row.context ?? nowhere };
+    const [rows, steps] = await Promise.all([
+      this.db
+        .select()
+        .from(chatMessages)
+        .where(eq(chatMessages.chatId, chatId))
+        .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id)),
+      this.findSteps(chatId),
+    ]);
+    return rows.flatMap((row): StoredMessage[] => {
+      if (row.kind === "answer") return [{ kind: "answer", text: row.text }];
+      const question = {
+        kind: "question" as const,
+        turnId: row.turnId,
+        text: row.text,
+        context: row.context ?? nowhere,
+      };
+      return [question, ...(steps.get(row.turnId) ?? [])];
     });
+  }
+
+  /** The chat's steps by turn. Read from their calls, so a step that has none stored is not among them. */
+  private async findSteps(chatId: string): Promise<Map<string, StoredStep[]>> {
+    const rows = await this.db
+      .select({
+        stepId: chatSteps.id,
+        turnId: chatSteps.turnId,
+        text: chatSteps.text,
+        id: chatToolCalls.callId,
+        name: chatToolCalls.name,
+        input: chatToolCalls.input,
+        output: chatToolCalls.output,
+        isError: chatToolCalls.isError,
+      })
+      .from(chatToolCalls)
+      .innerJoin(chatSteps, eq(chatSteps.id, chatToolCalls.stepId))
+      .innerJoin(chatTurns, eq(chatTurns.id, chatSteps.turnId))
+      .where(eq(chatTurns.chatId, chatId))
+      .orderBy(...callOrder);
+    const byTurn = new Map<string, StoredStep[]>();
+    let last: { id: string; step: StoredStep } | undefined;
+    for (const { stepId, turnId, text, ...call } of rows) {
+      if (last?.id !== stepId) {
+        last = { id: stepId, step: { kind: "step", text, toolCalls: [] } };
+        byTurn.set(turnId, [...(byTurn.get(turnId) ?? []), last.step]);
+      }
+      last.step.toolCalls.push(call);
+    }
+    return byTurn;
   }
 
   /** The jobs the turn has started so far; none once its chat is gone. */
@@ -220,32 +282,86 @@ export class ChatsRepository {
       .where(eq(chatTurns.id, turn.id));
   }
 
-  /** The area the chat last ran the job on or used it for, as its tool calls recorded it. */
-  async findResultAreaId(chatId: string, jobId: string): Promise<string | undefined> {
+  /** The jobs the chat's tool calls started or used, each once, oldest first, as its latest call describes it. */
+  async findResults(chatId: string): Promise<ChatResult[]> {
     const rows = await this.db
-      .select({ toolCalls: chatMessages.toolCalls })
-      .from(chatMessages)
-      .where(and(eq(chatMessages.chatId, chatId), eq(chatMessages.kind, "tools")))
-      .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
-    return rows.flatMap((row) => row.toolCalls ?? []).findLast(({ job }) => job?.id === jobId)?.job?.areaId;
+      .select({ id: chatToolCalls.jobId, about: chatToolCalls.jobAbout })
+      .from(chatToolCalls)
+      .innerJoin(chatSteps, eq(chatSteps.id, chatToolCalls.stepId))
+      .innerJoin(chatTurns, eq(chatTurns.id, chatSteps.turnId))
+      .where(and(eq(chatTurns.chatId, chatId), isNotNull(chatToolCalls.jobId)))
+      .orderBy(...callOrder);
+    const results = new Map<string, ChatResult>();
+    for (const { id, about } of rows) if (id !== null) results.set(id, { id, about: about ?? "" });
+    return [...results.values()];
   }
 
-  /** Every tool call the turn has made with its result, oldest first, whichever start of the turn made it. */
-  async findToolCalls(turnId: string): Promise<StoredToolCall[]> {
-    const rows = await this.db
-      .select({ toolCalls: chatMessages.toolCalls })
-      .from(chatMessages)
-      .where(and(eq(chatMessages.turnId, turnId), eq(chatMessages.kind, "tools")))
-      .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
-    return rows.flatMap((row) => row.toolCalls ?? []);
+  /** The area the chat last ran the job on, as its tool calls recorded it; undefined when it never ran the job. */
+  async findResultArea(chatId: string, jobId: string): Promise<ResultArea | undefined> {
+    const [row] = await this.db
+      .select({ areaId: chatToolCalls.areaId })
+      .from(chatToolCalls)
+      .innerJoin(chatSteps, eq(chatSteps.id, chatToolCalls.stepId))
+      .innerJoin(chatTurns, eq(chatTurns.id, chatSteps.turnId))
+      .where(and(eq(chatTurns.chatId, chatId), eq(chatToolCalls.jobId, jobId)))
+      .orderBy(desc(chatSteps.createdAt), desc(chatSteps.id), desc(chatToolCalls.position))
+      .limit(1);
+    if (!row) return undefined;
+    // A call with a job is stored with its area, so none means the area was deleted since.
+    return row.areaId === null ? { gone: true } : { gone: false, id: row.areaId };
   }
 
   /**
-   * Stores tool calls of one step, each with its result, for the steps and questions that follow to read.
-   * `text` is what the model said in that step before it called them: its own to read again, never shown.
+   * What each call of the turn offered and put on the map, in the order the calls were made, whichever start of
+   * the turn made them.
    */
-  async insertToolCalls(turn: ClaimedTurn, toolCalls: StoredToolCall[], text = ""): Promise<void> {
-    await this.db.insert(chatMessages).values({ chatId: turn.chatId, turnId: turn.id, kind: "tools", text, toolCalls });
+  async findOffered(turnId: string): Promise<Pick<StoredToolCall, "offers" | "drawn">[]> {
+    const rows = await this.db
+      .select({ offers: chatToolCalls.offers, drawn: chatToolCalls.drawnId })
+      .from(chatToolCalls)
+      .innerJoin(chatSteps, eq(chatSteps.id, chatToolCalls.stepId))
+      .where(eq(chatSteps.turnId, turnId))
+      .orderBy(...callOrder);
+    return rows.map(({ offers, drawn }) => ({ ...(offers && { offers }), ...(drawn && { drawn }) }));
+  }
+
+  /**
+   * Stores calls of one step, each with its result, for the steps and questions that follow to read. The first
+   * of a step's calls bring its row with them, so no step is stored without a call: `step` is then the text the
+   * model wrote before its calls, its own to read again and never shown, and for later calls the id this returned.
+   */
+  async insertToolCalls(
+    turnId: string,
+    step: { id: string } | { text: string },
+    toolCalls: StoredToolCall[],
+  ): Promise<string> {
+    return this.db.transaction(async (tx) => {
+      let stepId: string;
+      if ("id" in step) stepId = step.id;
+      else {
+        const [row] = await tx.insert(chatSteps).values({ turnId, text: step.text }).returning({ id: chatSteps.id });
+        if (!row) throw new Error("INSERT … RETURNING returned no row");
+        stepId = row.id;
+      }
+      await tx.insert(chatToolCalls).values(
+        toolCalls.map(({ id, name, input, output, isError, position, job, offers, drawn }) => ({
+          stepId,
+          position,
+          callId: id,
+          name,
+          input,
+          output,
+          isError,
+          jobId: job?.id,
+          // An area deleted while its job ran is stored as gone: the reference would refuse its id.
+          areaId: job && sql`(select ${areas.id} from ${areas} where ${areas.id} = ${job.areaId})`,
+          jobAbout: job?.about,
+          offers,
+          drawnId: drawn,
+        })),
+      );
+      return stepId;
+    });
   }
 
   /**

@@ -5,12 +5,15 @@ import { z } from "zod";
 import { ValidationException } from "../../../common/errors/validation.exception.js";
 import type { ToolCall, ToolDefinition } from "../../../infra/model/model.client.js";
 import { JobsService } from "../../jobs/jobs.service.js";
-import type { StoredToolCall } from "../chat-messages.table.js";
 import { turnTimings } from "../chats.constants.js";
+import type { StoredToolCall } from "../chats.repository.js";
 import type { StartedJob, Tool, ToolContext } from "./tool.js";
 import { InjectTools } from "./tools.js";
 
 type Waiting = { index: number; call: ToolCall; tool: Tool; started: StartedJob };
+
+/** A call with its result. Its place among its step's calls is its index in the list of them. */
+type Answered = Omit<StoredToolCall, "position">;
 
 /** How long one start of a turn may still wait for jobs: set at its first wait, used up by every wait after. */
 export type WaitBudget = { giveUpAt?: number };
@@ -40,16 +43,17 @@ export class ToolRunner {
    * call gets a result: a wrong input, a refusal and a failure are results the model reads. Only a stop throws.
    * `waitedOut` says a job was still running when the wait reached its limit; that job is left running.
    * `keep` stores calls with their results, each call once: those that are done before the wait for the others'
-   * jobs begins, so what they did is kept even if that wait is cut off, and the rest after it.
+   * jobs begins, so what they did is kept even if that wait is cut off, and those that waited after it.
    */
   async run(
     calls: ToolCall[],
     context: ToolContext,
     emit: (event: ChatStreamEvent) => void,
     budget: WaitBudget,
-    keep: (results: StoredToolCall[]) => Promise<void>,
-  ): Promise<{ results: StoredToolCall[]; waitedOut: boolean }> {
-    const results: StoredToolCall[] = [];
+    keep: (answered: StoredToolCall[]) => Promise<void>,
+  ): Promise<{ results: Answered[]; waitedOut: boolean }> {
+    // Sparse until the end: a call has no entry while it waits for its job.
+    const results: Answered[] = [];
     const waiting: Waiting[] = [];
 
     for (const [index, call] of calls.entries()) {
@@ -92,10 +96,11 @@ export class ToolRunner {
       emit({ type: "tool-finished", id: call.id, ...(createdAreaId !== undefined && { createdAreaId }) });
     }
 
-    // `results` has holes where a call still waits for its job.
-    const done = calls.flatMap((_call, index) => results[index] ?? []);
-    const keptBeforeTheWait = waiting.length > 0 && done.length > 0;
-    if (keptBeforeTheWait) await keep(done);
+    const done = calls.flatMap((_call, position) => {
+      const result = results[position];
+      return result ? [{ ...result, position }] : [];
+    });
+    if (done.length > 0) await keep(done);
     const jobs = await this.wait(
       context,
       budget,
@@ -106,12 +111,15 @@ export class ToolRunner {
         if (ended) emit({ type: "tool-finished", id: ended.call.id });
       },
     );
+    const waited: StoredToolCall[] = [];
     for (const [position, { index, call, tool, started }] of waiting.entries()) {
       const job = jobs[position] ?? started.job;
       const about = { job: { id: job.id, about: started.about, areaId: started.areaId } };
-      results[index] = { ...(await this.ended(job, call, tool, started, context)), ...about };
+      const result = { ...(await this.ended(job, call, tool, started, context)), ...about };
+      results[index] = result;
+      waited.push({ ...result, position: index });
     }
-    await keep(keptBeforeTheWait ? waiting.flatMap(({ index }) => results[index] ?? []) : results);
+    if (waited.length > 0) await keep(waited);
     return { results, waitedOut: jobs.some(running) };
   }
 
@@ -132,7 +140,7 @@ export class ToolRunner {
     tool: Tool,
     started: StartedJob,
     context: ToolContext,
-  ): Promise<StoredToolCall> {
+  ): Promise<Answered> {
     if (running(job))
       return failed(call, "The run had not ended when the wait for it was given up. It was left running.");
     if (job.state === "cancelled") return failed(call, "The run was cancelled.");
@@ -209,10 +217,10 @@ function running(job: Job): boolean {
   return job.state === "queued" || job.state === "running";
 }
 
-function succeeded(call: ToolCall, output: unknown): StoredToolCall {
+function succeeded(call: ToolCall, output: unknown): Answered {
   return { ...call, output: typeof output === "string" ? output : JSON.stringify(output), isError: false };
 }
 
-function failed(call: ToolCall, reason: string): StoredToolCall {
+function failed(call: ToolCall, reason: string): Answered {
   return { ...call, output: reason, isError: true };
 }

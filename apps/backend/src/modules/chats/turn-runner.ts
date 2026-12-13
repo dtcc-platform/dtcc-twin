@@ -11,7 +11,6 @@ import {
   type ToolResult,
 } from "../../infra/model/model.client.js";
 import { answerOffers } from "./answer-offers.js";
-import type { StoredToolCall } from "./chat-messages.table.js";
 import type { ModelRequest } from "./chat-turns.table.js";
 import {
   maxAttemptsPerTurn,
@@ -20,13 +19,13 @@ import {
   shutdownWaitMs,
   turnTimings,
 } from "./chats.constants.js";
-import { ChatsRepository, type ClaimedTurn, type StoredMessage } from "./chats.repository.js";
+import { ChatsRepository, type AnsweredToolCall, type ClaimedTurn, type StoredMessage } from "./chats.repository.js";
 import { fixedText } from "./fixed-text.js";
 import { ToolContexts } from "./tools/tool-contexts.js";
 import { ToolRunner, type WaitBudget } from "./tools/tool-runner.js";
 import type { ToolContext } from "./tools/tool.js";
 import { TurnStreams } from "./turn-streams.js";
-import { WorkspaceDescriptions, type ChatResult } from "./workspace-description.js";
+import { WorkspaceDescriptions } from "./workspace-description.js";
 
 /**
  * Runs one turn: asks the model step by step, runs the tools it calls in between, passes what it says to the
@@ -130,8 +129,8 @@ export class TurnRunner implements OnApplicationShutdown {
         // The step called tools, so what it said was not the answer: the streams drop it.
         text = "";
         if (asked.said !== "") this.streams.startOver(turn.id);
-        // Stored with the first of the step's calls to be kept: a step's calls can be kept in two parts.
-        let said = asked.said;
+        // The step's row is stored with the first of its calls to have results, and the rest of them join it.
+        let storedStep: { id: string } | { text: string } = { text: asked.said };
         const { results, waitedOut } = await this.tools.run(
           calls,
           context,
@@ -140,10 +139,8 @@ export class TurnRunner implements OnApplicationShutdown {
           },
           waitBudget,
           // Always calls and results together: a call is never in the chat without its result.
-          (done) => {
-            const withCalls = said;
-            said = "";
-            return this.repository.insertToolCalls(turn, inStep(done, calls), withCalls);
+          async (answered) => {
+            storedStep = { id: await this.repository.insertToolCalls(turn.id, storedStep, answered) };
           },
         );
         if (waitedOut) {
@@ -219,8 +216,9 @@ export class TurnRunner implements OnApplicationShutdown {
     turn: ClaimedTurn,
     signal: AbortSignal,
   ): Promise<{ system: string; messages: ModelMessage[]; context: ToolContext }> {
-    const [stored, userId, catalogue] = await Promise.all([
+    const [stored, results, userId, catalogue] = await Promise.all([
       this.repository.findMessages(turn.chatId),
+      this.repository.findResults(turn.chatId),
       this.repository.findOwnerId(turn.chatId),
       this.workspace.catalogue(),
     ]);
@@ -228,7 +226,7 @@ export class TurnRunner implements OnApplicationShutdown {
     if (userId === undefined || question?.kind !== "question") throw new Error(`Turn ${turn.id} has no question`);
 
     const where = question.context;
-    const description = await this.workspace.describe(userId, turn.chatId, where, resultsOf(stored));
+    const description = await this.workspace.describe(userId, turn.chatId, where, results);
     const context = this.contexts.create({
       userId,
       chatId: turn.chatId,
@@ -241,7 +239,7 @@ export class TurnRunner implements OnApplicationShutdown {
       attempt: turn.attempts,
       startedJobs: () => this.repository.findStartedJobs(turn.id),
       jobStarted: (jobId) => this.repository.saveStartedJob(turn, jobId),
-      resultAreaId: (jobId) => this.repository.findResultAreaId(turn.chatId, jobId),
+      resultArea: (jobId) => this.repository.findResultArea(turn.chatId, jobId),
     });
     return {
       system: `${fixedText}\n\n${catalogue}`,
@@ -258,7 +256,7 @@ export class TurnRunner implements OnApplicationShutdown {
   ): Promise<void> {
     const state = ending === "finished" ? "done" : "failed";
     // Read from what is stored, so an answer written after a restart offers what its earlier start ran too.
-    const offers = answerOffers(await this.repository.findToolCalls(turn.id));
+    const offers = answerOffers(await this.repository.findOffered(turn.id));
     const ended = await this.repository.endTurn(turn, { state, answer: { text, ending, offers }, modelRequests });
     if (ended) this.streams.add(turn.id, { type: "finished", outcome: state });
     // Not this run's to end: its chat was deleted meanwhile, or it was already ended. Nothing more will come.
@@ -288,8 +286,8 @@ export function toModelMessages(
     }
   };
 
-  for (const message of stepsWhole(stored)) {
-    if (message.kind === "tools") {
+  for (const message of stored) {
+    if (message.kind === "step") {
       messages.push({ role: "assistant", text: message.text, toolCalls: message.toolCalls.map(toToolCall) });
       add({ role: "user", text: "", toolResults: message.toolCalls.map(toToolResult) });
     } else if (message.kind === "question") {
@@ -302,52 +300,16 @@ export function toModelMessages(
   return messages;
 }
 
-/** Marks each call with the step it belongs to and its place among that step's calls. */
-function inStep(done: StoredToolCall[], calls: ToolCall[]): StoredToolCall[] {
-  const step = calls[0]?.id ?? "";
-  return done.map((call) => ({ ...call, step, position: calls.findIndex(({ id }) => id === call.id) }));
-}
-
-/**
- * A step's calls can be kept in two rows, those done before the wait for the others' jobs and then the rest.
- * Here they are one step again: its text, and its calls in the order the model made them. A step cut off with
- * only some of its calls kept stays those calls, each with its result, which is all a provider asks for.
- */
-function stepsWhole(stored: StoredMessage[]): StoredMessage[] {
-  const whole: StoredMessage[] = [];
-  for (const message of stored) {
-    const last = whole.at(-1);
-    const step = message.kind === "tools" ? message.toolCalls[0]?.step : undefined;
-    if (message.kind === "tools" && last?.kind === "tools" && step !== undefined && last.toolCalls[0]?.step === step) {
-      const toolCalls = [...last.toolCalls, ...message.toolCalls].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
-      whole[whole.length - 1] = { kind: "tools", text: last.text || message.text, toolCalls };
-    } else {
-      whole.push(message);
-    }
-  }
-  return whole;
-}
-
 function askedIn({ projectName, versionName, areaName }: QuestionContext): string {
   if (projectName === null) return "(Asked with no project open.)";
   const area = areaName === null ? "no area open" : `area "${areaName}" open`;
   return `(Asked in project "${projectName}", version "${versionName ?? ""}", with ${area}.)`;
 }
 
-function toToolCall({ id, name, input }: StoredToolCall): ToolCall {
+function toToolCall({ id, name, input }: AnsweredToolCall): ToolCall {
   return { id, name, input };
 }
 
-function toToolResult({ id, output, isError }: StoredToolCall): ToolResult {
+function toToolResult({ id, output, isError }: AnsweredToolCall): ToolResult {
   return { toolCallId: id, output, isError };
-}
-
-/** The jobs the chat's tool calls started or used, each once, oldest first. */
-function resultsOf(stored: StoredMessage[]): ChatResult[] {
-  const results = new Map<string, ChatResult>();
-  for (const message of stored) {
-    if (message.kind !== "tools") continue;
-    for (const { job } of message.toolCalls) if (job) results.set(job.id, job);
-  }
-  return [...results.values()];
 }

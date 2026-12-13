@@ -29,9 +29,12 @@ export type ToolContext = {
   area(name?: string): Promise<Area>;
   /** The open version's areas, the only ones a tool acts on; none when no version is open. */
   areas(): Promise<Area[]>;
-  /** The area this chat last ran the job on or used it for; undefined for a job the chat has no result of. */
-  resultAreaId(jobId: string): Promise<string | undefined>;
+  /** The area this chat last ran the job on; undefined for a job the chat has no result of. */
+  resultArea(jobId: string): Promise<ResultArea | undefined>;
 };
+
+/** The area a result belongs to: the one it was run on or made for, or none any more once that area is deleted. */
+export type ResultArea = { gone: false; id: string } | { gone: true };
 
 /** The line shown while the tool runs. `subject` names a run the user may have to wait for, such as "Buildings". */
 export type ToolLabel = { text: string; subject?: string };

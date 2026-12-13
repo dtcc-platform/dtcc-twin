@@ -34,6 +34,8 @@ type Options = {
   job?: Partial<Job>;
   /** Whether the chat has the job as a result; it does unless said. */
   chatHasIt?: boolean;
+  /** Whether the area the chat ran the job on was deleted since. */
+  areaGone?: boolean;
   /** Whether the open area has the job as a layer. */
   layerOfOpenArea?: boolean;
   /** The file's size in bytes, when it is to be larger than what is there. */
@@ -69,11 +71,13 @@ function setup(options: Options = {}) {
   };
   // None of these results is one the agent made; what a call keeps is noted.
   const kept: string[] = [];
+  const keptFor: (string | null)[] = [];
   const agentResults = {
     find: () => Promise.resolve(undefined),
-    create: (_userId: string, values: { title: string; format: string }) => {
+    create: (_userId: string, values: { title: string; format: string; areaId: string | null }) => {
       kept.push(values.title);
-      return Promise.resolve({ id: "made-1", areaId: "area-1", ...values });
+      keptFor.push(values.areaId);
+      return Promise.resolve({ id: "made-1", ...values });
     },
   };
   const config = {
@@ -85,12 +89,15 @@ function setup(options: Options = {}) {
     areaId: "area-1",
     chatId: "chat-1",
     signal: options.signal ?? new AbortController().signal,
-    resultAreaId: () => Promise.resolve(options.chatHasIt === false ? undefined : "area-1"),
+    resultArea: () => {
+      if (options.chatHasIt === false) return Promise.resolve(undefined);
+      return Promise.resolve(options.areaGone ? { gone: true } : { gone: false, id: "area-0" });
+    },
   } as unknown as ToolContext;
   const client = { ...sandbox.client, enabled: options.enabled ?? true };
   const results = new ChatResults(jobs as never, agentResults as never, layers as never);
   const tool = new RunCodeTool(client as never, results, agentResults as never, config as never);
-  return { tool, context, sandbox, kept, client };
+  return { tool, context, sandbox, kept, keptFor, client };
 }
 
 /** A stream of `bytes` zeros, in pieces, never held whole. */
@@ -185,6 +192,30 @@ describe("run_code", () => {
       /not a result of this chat/,
     );
     expect(neither.sandbox.sessions).toEqual([]);
+  });
+
+  it("keeps a file for the area its result was run on: the open area's only for a layer the chat never ran", async () => {
+    const own = setup();
+    own.sandbox.next({ writes: { "tall.geojson": geojson } });
+    await own.tool.execute({ script: "write()", outputs: [tallOutput] }, own.context);
+    expect(own.keptFor).toEqual(["area-0"]);
+
+    const asLayer = setup({ chatHasIt: false, layerOfOpenArea: true });
+    asLayer.sandbox.next({ writes: { "tall.geojson": geojson } });
+    await asLayer.tool.execute({ script: "write()", outputs: [tallOutput] }, asLayer.context);
+    expect(asLayer.keptFor).toEqual(["area-1"]);
+  });
+
+  it("reads a result whose area was deleted, and keeps a file made from it with no area", async () => {
+    const { tool, context, sandbox, kept, keptFor } = setup({ areaGone: true });
+    sandbox.next({ writes: { "tall.geojson": geojson } });
+
+    await tool.execute({ script: "write()", results: named, outputs: [tallOutput] }, context);
+
+    expect(sandbox.sessions[0]?.files.get("buildings.geojson")?.toString("utf8")).toBe(geojson);
+    expect(kept).toEqual(["Tall"]);
+    // Not the open area's: the result was never run there.
+    expect(keptFor).toEqual([null]);
   });
 
   it("refuses a result that has not completed, one with no file, and two results under one name", async () => {

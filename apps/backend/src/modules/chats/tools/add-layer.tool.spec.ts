@@ -25,7 +25,7 @@ type Options = {
   job?: Partial<Job>;
   /** The layer "Centrum" already has for the job. */
   layer?: Partial<Layer>;
-  /** The area the chat ran the job on; "Centrum" unless said, and null for a job the chat never ran. */
+  /** The area the chat ran the job on; "Centrum" unless said, "gone" once deleted, null for a job it never ran. */
   ranOn?: string | null;
   /** The open version's areas; "Haga", which is open, and "Centrum" unless said. */
   areas?: Area[];
@@ -70,7 +70,11 @@ function setup(options: Options = {}) {
     userId: "user-1",
     areaId: haga.id,
     areas: () => Promise.resolve(options.areas ?? [haga, centrum]),
-    resultAreaId: () => Promise.resolve(options.ranOn === null ? undefined : (options.ranOn ?? centrum.id)),
+    resultArea: () => {
+      if (options.ranOn === null) return Promise.resolve(undefined);
+      if (options.ranOn === "gone") return Promise.resolve({ gone: true });
+      return Promise.resolve({ gone: false, id: options.ranOn ?? centrum.id });
+    },
   } as unknown as ToolContext;
   // None of these results is one the agent made.
   const agentResults = { find: () => Promise.resolve(undefined) };
@@ -156,6 +160,16 @@ describe("add_layer", () => {
       "The area this result was run on is not in the open version any more, so it cannot go on its map",
     );
     expect(created).toEqual([]);
+  });
+
+  it("refuses a result whose area was deleted, and puts it on no other area", async () => {
+    const { tool, context, created, updated } = setup({ ranOn: "gone" });
+
+    await expect(tool.execute({ result: jobId }, context)).rejects.toThrow(
+      "The area this result was run on is gone, so it cannot go on a map",
+    );
+    expect(created).toEqual([]);
+    expect(updated).toEqual([]);
   });
 
   it("refuses a result the chat never ran, unless it is a layer of the open area already", async () => {

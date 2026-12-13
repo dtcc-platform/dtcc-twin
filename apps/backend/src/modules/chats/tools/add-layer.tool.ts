@@ -8,7 +8,7 @@ import { AreasService } from "../../projects/areas/areas.service.js";
 import { LayersService } from "../../projects/layers/layers.service.js";
 import { drawsOnMap } from "./drawable-formats.js";
 import { humanize } from "./humanize.js";
-import type { Tool, ToolContext, ToolLabel, ToolResult } from "./tool.js";
+import type { ResultArea, Tool, ToolContext, ToolLabel, ToolResult } from "./tool.js";
 
 const input = z.strictObject({
   result: z.uuid().describe("The result's id, as run_dataset and the workspace description give it."),
@@ -43,11 +43,12 @@ export class AddLayerTool implements Tool<Input> {
     const job = await this.jobs.get(context.userId, result);
     if (job.state !== "completed") throw new BadRequestException("This run has not completed, so it has no result");
     if (!drawsOnMap(job.artifactFormat)) throw new BadRequestException("This result has no file the map can draw");
-    const areaId = await this.areaIdOf(job.id, context);
-    if (areaId === undefined) {
+    const ranOn = await this.areaOf(job.id, context);
+    if (ranOn === undefined) {
       throw new BadRequestException("This is not a result of this chat, so the area it was run on is not known");
     }
-    const area = await this.shownArea(areaId, context);
+    if (ranOn.gone) throw new BadRequestException("The area this result was run on is gone, so it cannot go on a map");
+    const area = await this.shownArea(ranOn.id, context);
     const existing = await this.layers.findByJob(context.userId, area.id, job.id);
     if (existing) return this.showAgain(existing, area, job.id, context);
     const name = await this.titleOf(job.dataset);
@@ -116,10 +117,11 @@ export class AddLayerTool implements Tool<Input> {
    * The area the chat ran the result on. A job keeps none, and its bounds do not say: two areas can have one
    * box. A result the chat never ran has an area only as a layer of the open one, which is then where it is.
    */
-  private async areaIdOf(jobId: string, context: ToolContext): Promise<string | undefined> {
-    const ranOn = await context.resultAreaId(jobId);
+  private async areaOf(jobId: string, context: ToolContext): Promise<ResultArea | undefined> {
+    const ranOn = await context.resultArea(jobId);
     if (ranOn !== undefined || context.areaId === null) return ranOn;
-    return (await this.layers.findByJob(context.userId, context.areaId, jobId)) ? context.areaId : undefined;
+    const openLayer = await this.layers.findByJob(context.userId, context.areaId, jobId);
+    return openLayer ? { gone: false, id: context.areaId } : undefined;
   }
 
   /** The Dataset's title, as the Datasets form names a layer; its name in words while the catalogue is away. */

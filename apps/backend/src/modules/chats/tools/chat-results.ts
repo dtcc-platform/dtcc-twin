@@ -9,7 +9,7 @@ import type { ToolContext } from "./tool.js";
 export type ReadableResult = {
   id: string;
   format: string;
-  /** The area the result was run on, or made for; null when that is not known any more. */
+  /** The area the result was run on, or made for; null once that area is deleted. */
   areaId: string | null;
   content(): Promise<Readable>;
 };
@@ -44,7 +44,7 @@ export class ChatResults {
       };
     }
 
-    const ranOn = await context.resultAreaId(id);
+    const ranOn = await context.resultArea(id);
     const openLayer =
       ranOn === undefined && context.areaId !== null
         ? await this.layers.findByJob(context.userId, context.areaId, id)
@@ -55,10 +55,13 @@ export class ChatResults {
     if (job.artifactFormat === null) {
       throw new BadRequestException(`${id} has no file that can be read here. Offer its package instead`);
     }
+    // A result the chat never ran is a layer of the open area, and so is there. One it ran stays with the area it
+    // was run on, and has none once that area is deleted.
+    const ownAreaId = ranOn?.gone === false ? ranOn.id : null;
     return {
       id,
       format: job.artifactFormat,
-      areaId: ranOn ?? context.areaId,
+      areaId: ranOn === undefined ? context.areaId : ownAreaId,
       content: async () => (await this.jobs.artifact(context.userId, id)).content,
     };
   }

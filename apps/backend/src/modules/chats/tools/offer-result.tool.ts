@@ -52,7 +52,7 @@ export class OfferResultTool implements Tool<Input> {
     }
 
     // The same rule as for reading a result: one this chat ran or used, or a layer of the open area.
-    const ranOn = await context.resultAreaId(result);
+    const ranOn = await context.resultArea(result);
     const openLayer =
       ranOn === undefined && context.areaId !== null
         ? await this.layers.findByJob(context.userId, context.areaId, result)
@@ -61,7 +61,10 @@ export class OfferResultTool implements Tool<Input> {
     const job = await this.jobs.get(context.userId, result);
     if (job.state !== "completed") throw new BadRequestException("This run has not completed, so it has no files");
 
-    const areaId = ranOn ?? context.areaId;
+    // A result the chat never ran is a layer of the open area, and so is there. One it ran stays with the area it
+    // was run on, and has none once that area is deleted.
+    const ownAreaId = ranOn?.gone === false ? ranOn.id : null;
+    const areaId = ranOn === undefined ? context.areaId : ownAreaId;
     // Only an area of the open version is offered for the map; the downloads need none.
     const area = (await context.areas()).find((candidate) => candidate.id === areaId);
     const onMap = area && (await this.layers.findByJob(context.userId, area.id, job.id));

@@ -1,14 +1,14 @@
 import type { Offer } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { answerOffers } from "./answer-offers.js";
-import type { StoredToolCall } from "./chat-messages.table.js";
+import type { StoredToolCall } from "./chats.repository.js";
 
 const jobA = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a80";
 const jobB = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a81";
 const areaId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a82";
 
 function call(extra: Partial<StoredToolCall>): StoredToolCall {
-  return { id: "call", name: "run_dataset", input: {}, output: "", isError: false, ...extra };
+  return { id: "call", name: "run_dataset", input: {}, output: "", isError: false, position: 0, ...extra };
 }
 
 function offersOf(jobId: string): Offer[] {

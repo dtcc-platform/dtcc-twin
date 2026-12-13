@@ -225,6 +225,32 @@ describe("Chat results on the map and as downloads (e2e)", () => {
     ]);
   });
 
+  it("offers what a step's calls offered in the order the model made them, though a run among them ended last", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ text: "There are 9." });
+    await answered(chat.id, "How many buildings are here?", where, [geojsonPackage]);
+    const jobId = await onlyJobId();
+
+    // The run waits for its job, so the other call's result is stored first.
+    model.script(
+      { call: "run_dataset", input: { dataset: "wind" } },
+      { call: "offer_result", input: { result: jobId } },
+    );
+    model.script({ text: "Here they are." });
+    await answered(chat.id, "Run the wind simulation, and give me the buildings file.", where, [plainPackage]);
+
+    const offers = (await answers(chat.id))[1]?.offers ?? [];
+    expect(offers.map((offer) => offer.kind)).toEqual([
+      "download-package",
+      "show-on-map",
+      "download-package",
+      "download-artifact",
+    ]);
+    expect(offers[0]).toMatchObject({ title: 'Wind on "Centrum"' });
+  });
+
   it("offers no result the chat does not have, and none of another user", async () => {
     const where = await workspace(ada);
     const chat = await createChat(ada, where.projectId);
@@ -384,7 +410,7 @@ describe("Chat results on the map and as downloads (e2e)", () => {
 
     const [refusal] = resultsIn(model.requests.length - 1);
     expect(refusal?.isError).toBe(true);
-    expect(refusal?.output).toContain("not in the open version any more");
+    expect(refusal?.output).toBe("The area this result was run on is gone, so it cannot go on a map");
     expect(await layersOf(ada, twinId)).toEqual([]);
   });
 

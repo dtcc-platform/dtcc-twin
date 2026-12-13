@@ -23,6 +23,8 @@ const { openStream } = await import("../helpers/event-stream.js");
 const { waitForValkey } = await import("../helpers/valkey.js");
 const { MODEL_CLIENT } = await import("../../src/infra/model/model.client.js");
 const { turnTimings } = await import("../../src/modules/chats/chats.constants.js");
+const { TurnQueue } = await import("../../src/modules/chats/turn-queue.js");
+const { TurnRunner } = await import("../../src/modules/chats/turn-runner.js");
 const { UsersService } = await import("../../src/modules/users/users.service.js");
 
 // About 200 m across, in central Gothenburg.
@@ -30,7 +32,15 @@ const box = { west: 11.965, south: 57.7, east: 11.9684, north: 57.7018 };
 
 type Where = { projectId: string | null; versionId: string | null; areaId: string | null };
 type Workspace = Where & { projectId: string; versionId: string; areaId: string };
-type StoredCall = { id: string; name: string; input: unknown; output: string; isError: boolean; job?: { id: string } };
+type StoredCall = {
+  id: string;
+  name: string;
+  input: unknown;
+  output: string;
+  isError: boolean;
+  position: number;
+  job: { id: string; areaId: string | null } | null;
+};
 type StoredMessage = { kind: string; text: string; ending: string | null; tool_calls: StoredCall[] | null };
 
 describe("Chat tools (e2e)", () => {
@@ -126,11 +136,51 @@ describe("Chat tools (e2e)", () => {
     return openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
   }
 
+  /**
+   * Everything stored in the chat, oldest first: its questions and answers, and between them each model step
+   * that called tools, as a "tools" entry with the step's text and its calls in the order the model made them.
+   */
   function stored(chatId: string): Promise<StoredMessage[]> {
     return query<StoredMessage>(
-      "select kind, text, ending, tool_calls from chat_messages where chat_id = $1 order by created_at, id",
+      `select kind, text, ending, null::jsonb as tool_calls, created_at, id from chat_messages where chat_id = $1
+       union all
+       select 'tools', step.text, null, calls.tool_calls, step.created_at, step.id
+       from chat_steps step
+       join chat_turns turn on turn.id = step.turn_id
+       left join lateral (
+         select jsonb_agg(
+           jsonb_build_object(
+             'id', call.call_id, 'name', call.name, 'input', call.input, 'output', call.output,
+             'isError', call.is_error, 'position', call.position,
+             'job', case when call.job_id is not null then jsonb_build_object('id', call.job_id, 'areaId', call.area_id) end
+           ) order by call.position
+         ) as tool_calls
+         from chat_tool_calls call where call.step_id = step.id
+       ) calls on true
+       where turn.chat_id = $1
+       order by created_at, id`,
       [chatId],
     );
+  }
+
+  /** Stores a step of the turn as a run that was cut off would leave it: its text, and the calls it had stored. */
+  async function leftStep(turnId: string, text: string, calls: Pick<StoredCall, "id" | "position">[]): Promise<void> {
+    const [step] = await query<{ id: string }>("insert into chat_steps (turn_id, text) values ($1, $2) returning id", [
+      turnId,
+      text,
+    ]);
+    for (const { id, position } of calls) {
+      await query(
+        `insert into chat_tool_calls (step_id, position, call_id, name, input, output, is_error)
+         values ($1, $2, $3, 'get_dataset_parameters', '{}', '{}', false)`,
+        [step?.id, position, id],
+      );
+    }
+  }
+
+  async function turnState(turnId: string): Promise<string | undefined> {
+    const [turn] = await query<{ state: string }>("select state from chat_turns where id = $1", [turnId]);
+    return turn?.state;
   }
 
   /** Waits until the stub engine has been sent `count` jobs, and returns the engine's id of the last one. */
@@ -722,9 +772,16 @@ describe("Chat tools (e2e)", () => {
     engine.completeJob(engineJobId, geojsonPackage);
     await stream.ended;
 
+    // One step however its calls were stored: the run's call joins the other's, in the order the model made them.
     const messages = await stored(chat.id);
-    expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "tools", "answer"]);
-    expect(messages[2]?.tool_calls).toMatchObject([{ name: "run_dataset", isError: false }]);
+    expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "answer"]);
+    expect(messages[1]).toMatchObject({
+      text: "Both at once.",
+      tool_calls: [
+        { name: "run_dataset", isError: false, position: 0 },
+        { name: "get_dataset_parameters", isError: false, position: 1 },
+      ],
+    });
     // The model was handed both results in the order it called.
     expect(resultsIn(1)).toHaveLength(2);
 
@@ -732,7 +789,7 @@ describe("Chat tools (e2e)", () => {
     await (
       await follow(await ask(ada, chat.id, "Still there?", where))
     ).ended;
-    // Kept in two parts, the step is still one step to the model: its text and both calls in the order it made
+    // Stored in two parts, the step is still one step to the model: its text and both calls in the order it made
     // them, then both results in that order.
     const sent = model.requests.at(-1)?.messages ?? [];
     expect(sent.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
@@ -751,16 +808,7 @@ describe("Chat tools (e2e)", () => {
       await follow(turn)
     ).ended;
     // As a restart during the wait leaves it: one call of a step of two kept, the other never answered.
-    await query(
-      "insert into chat_messages (chat_id, turn_id, kind, text, tool_calls) values ($1, $2, 'tools', 'Both.', $3)",
-      [
-        chat.id,
-        turn.id,
-        JSON.stringify([
-          { id: "b", name: "get_dataset_parameters", input: {}, output: "{}", isError: false, step: "a", position: 1 },
-        ]),
-      ],
-    );
+    await leftStep(turn.id, "Both.", [{ id: "b", position: 1 }]);
 
     await (
       await follow(await ask(ada, chat.id, "Still there?", where))
@@ -772,6 +820,166 @@ describe("Chat tools (e2e)", () => {
     expect(withCalls?.toolCalls.map((call) => call.id)).toEqual(["b"]);
     const after = sent[sent.indexOf(withCalls as never) + 1] as { toolResults?: { toolCallId: string }[] };
     expect(after.toolResults?.map((result) => result.toolCallId)).toEqual(["b"]);
+  });
+
+  it("hands back no step that has none of its calls stored", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    const turn = await ask(ada, chat.id, "Hold on.", where);
+    await (
+      await follow(turn)
+    ).ended;
+    // A call with no result is refused by every provider, and so is a step with no call.
+    await leftStep(turn.id, "Nothing came of this.", []);
+
+    await (
+      await follow(await ask(ada, chat.id, "Still there?", where))
+    ).ended;
+
+    const sent = model.requests.at(-1)?.messages ?? [];
+    expect(sent.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+    expect(JSON.stringify(sent)).not.toContain("Nothing came of this.");
+  });
+
+  it("starts again from the calls it had stored when a restart cuts a step off during its wait for a run", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script(
+      { text: "Both at once." },
+      { call: "run_dataset", input: { dataset: "buildings" } },
+      { call: "get_dataset_parameters", input: { dataset: "trees" } },
+    );
+    const turn = await ask(ada, chat.id, "Run buildings, and the parameters of trees.", where);
+    const engineJobId = await submitted(1);
+    await vi.waitFor(async () => {
+      expect((await stored(chat.id)).map((message) => message.kind)).toEqual(["question", "tools"]);
+    });
+
+    // The backend goes down while the turn waits for its job, and the queue starts the turn again.
+    model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ text: "Done." });
+    app.get(TurnRunner).abort(turn.id);
+    await vi.waitFor(() => {
+      expect(app.get(TurnRunner).isRunning(turn.id)).toBe(false);
+    });
+    await app.get(TurnQueue).sweep();
+    await vi.waitFor(() => {
+      expect(model.requests).toHaveLength(2);
+    });
+
+    // The step goes back as far as it was stored: its text, the one call that had its result, and that result.
+    const again = model.requests[1]?.messages ?? [];
+    expect(again.map((message) => message.role)).toEqual(["user", "assistant", "user"]);
+    const cutOff = again[1] as { text: string; toolCalls?: { id: string; name: string }[] };
+    expect(cutOff.text).toBe("Both at once.");
+    expect(cutOff.toolCalls?.map((call) => call.name)).toEqual(["get_dataset_parameters"]);
+    const results = (again[2] as { toolResults?: { toolCallId: string }[] }).toolResults ?? [];
+    expect(results.map((result) => result.toolCallId)).toEqual(cutOff.toolCalls?.map((call) => call.id));
+
+    engine.completeJob(engineJobId, geojsonPackage);
+    await vi.waitFor(
+      async () => {
+        expect(await turnState(turn.id)).toBe("done");
+      },
+      { timeout: 3_000 },
+    );
+
+    // The run is the one the first start left; the step that was cut off keeps its one call, at its own place.
+    expect(engine.submissions).toHaveLength(1);
+    const messages = await stored(chat.id);
+    expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "tools", "answer"]);
+    expect(messages[1]?.tool_calls).toMatchObject([{ name: "get_dataset_parameters", position: 1 }]);
+    expect(messages[2]?.tool_calls).toMatchObject([{ name: "run_dataset", isError: false, position: 0 }]);
+    // The answer offers what the turn ran, whichever start of it stored the call.
+    const shown = chatMessageListSchema.parse((await ada.get(`/api/chats/${chat.id}/messages`).expect(200)).body);
+    expect(shown.items.at(-1)).toMatchObject({
+      kind: "answer",
+      text: "Done.",
+      offers: [{ kind: "show-on-map" }, { kind: "download-package" }, { kind: "download-artifact" }],
+    });
+
+    await (
+      await follow(await ask(ada, chat.id, "Still there?", where))
+    ).ended;
+    const sent = model.requests.at(-1)?.messages ?? [];
+    expect(sent.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+    ]);
+    expect(sent.at(-1)?.text).toMatch(/Results in this chat:\n- [0-9a-f-]{36}: buildings on "Centrum", produced /);
+  });
+
+  it("stores an input that is not an object as the model sent it, and hands it back so", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script({ call: "get_dataset_parameters", input: "buildings" });
+    model.script({ text: "I called it wrongly." });
+    await (
+      await follow(await ask(ada, chat.id, "What can I set on buildings?", where))
+    ).ended;
+
+    expect((await stored(chat.id))[1]?.tool_calls).toMatchObject([{ input: "buildings", isError: true, job: null }]);
+
+    await (
+      await follow(await ask(ada, chat.id, "Still there?", where))
+    ).ended;
+    expect(model.requests.at(-1)?.messages[1]).toMatchObject({ toolCalls: [{ input: "buildings" }] });
+  });
+
+  it("stores a run whose area was deleted while it ran as a result with no area, and answers", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ text: "There are 9." });
+    const stream = await follow(await ask(ada, chat.id, "How many buildings are here?", where));
+    const engineJobId = await submitted(1);
+
+    await ada.delete(`/api/areas/${where.areaId}`).expect(204);
+    engine.completeJob(engineJobId, geojsonPackage);
+    await stream.ended;
+
+    expect(stream.events.at(-1)).toEqual({ type: "finished", outcome: "done" });
+    const jobs = (await ada.get("/api/jobs").expect(200)).body as { items: { id: string }[] };
+    expect((await stored(chat.id))[1]?.tool_calls).toMatchObject([
+      { name: "run_dataset", isError: false, job: { id: jobs.items[0]?.id, areaId: null } },
+    ]);
+  });
+
+  it("takes the next question in a chat whose run is no longer there, and lists it as a result no more", async () => {
+    const where = await workspace(ada);
+    const chat = await createChat(ada, where.projectId);
+    model.script({ call: "run_dataset", input: { dataset: "buildings" } });
+    model.script({ text: "There are 9." });
+    const first = await follow(await ask(ada, chat.id, "How many buildings?", where));
+    engine.completeJob(await submitted(1), geojsonPackage);
+    await first.ended;
+    const jobs = (await ada.get("/api/jobs").expect(200)).body as { items: { id: string }[] };
+    const jobId = jobs.items[0]?.id ?? "";
+    // No route deletes a job; a row gone some other way must not take the chat with it.
+    await query("delete from jobs where id = $1", [jobId]);
+
+    model.script({ call: "offer_result", input: { result: jobId } });
+    model.script({ text: "It is gone." });
+    const stream = await follow(await ask(ada, chat.id, "Give me the file.", where));
+    await stream.ended;
+
+    expect(stream.events.at(-1)).toEqual({ type: "finished", outcome: "done" });
+    expect((await stored(chat.id))[1]?.tool_calls).toMatchObject([{ name: "run_dataset", job: null }]);
+    // The call and its result still go back to the model; the workspace description has no result to list.
+    const sent = model.requests[2]?.messages ?? [];
+    expect(sent.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant", "user"]);
+    expect(sent.at(-1)?.text).not.toContain("Results in this chat");
+    expect(resultsIn(3)).toEqual([
+      expect.objectContaining({
+        output: `${jobId} is not a result of this chat, nor a layer of the open area`,
+        isError: true,
+      }),
+    ]);
   });
 
   describe("a run that does not end", () => {

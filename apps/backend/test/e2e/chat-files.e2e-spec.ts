@@ -440,6 +440,41 @@ describe("Files the agent makes (e2e)", () => {
     expect(question.indexOf("Buildings above 20 m")).toBeGreaterThan(question.indexOf(`${jobId}: buildings`));
   });
 
+  it("keeps a result whose area was deleted as the chat's own, and gives nothing of it to the open area", async () => {
+    const { where, chat, jobId } = await chatWithBuildings();
+    // Another area with the same box is open from now on; the one the buildings were run on is deleted.
+    const haga = (await ada.post(`/api/versions/${where.versionId}/areas`).send({ name: "Haga", box }).expect(201))
+      .body as { id: string };
+    await ada.delete(`/api/areas/${where.areaId}`).expect(204);
+    const open = { ...where, areaId: haga.id };
+
+    // A script still reads it, and the file made from it is kept with no area: for download, not for a map.
+    const result = await made(chat, open, jobId, "tall.geojson", "Buildings above 20 m");
+    expect(result).toMatchObject({ madeFromId: jobId, areaId: null });
+    expect((await lastAnswer(chat.id)).offers).toEqual([
+      { kind: "download-agent-result", agentResultId: result.id, format: "geojson", title: "Buildings above 20 m" },
+    ]);
+
+    model.script({ call: "offer_result", input: { result: jobId } }, { call: "add_layer", input: { result: jobId } });
+    model.script({ text: "Here are its downloads." });
+    await answered(chat.id, "Give me the buildings, and show them.", open);
+
+    const [offered, added] = resultsIn(model.requests.length - 1);
+    expect(offered?.isError).toBe(false);
+    expect(added).toEqual(
+      expect.objectContaining({
+        output: "The area this result was run on is gone, so it cannot go on a map",
+        isError: true,
+      }),
+    );
+    expect((await lastAnswer(chat.id)).offers).toEqual([
+      { kind: "download-package", jobId, title: "Buildings" },
+      { kind: "download-artifact", jobId, format: "geojson", title: "Buildings" },
+    ]);
+    const layers = layerPageSchema.parse((await ada.get(`/api/areas/${haga.id}/layers`).expect(200)).body);
+    expect(layers.items).toEqual([]);
+  });
+
   it("leaves the files in place when their chat is deleted", async () => {
     const { where, chat, jobId } = await chatWithBuildings();
     const result = await made(chat, where, jobId, "tall.geojson", "Buildings above 20 m");
