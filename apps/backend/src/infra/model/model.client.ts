@@ -13,8 +13,6 @@ export type ModelClient = {
   readonly modelId: string;
   /** Ends with exactly one `finish` or `error`; a failure is an `error` event, never a throw. */
   step(request: StepRequest, signal: AbortSignal): AsyncIterable<StepEvent>;
-  /** One small request, to learn at boot whether the settings work. Throws when they don't. */
-  check(): Promise<void>;
 };
 
 export type StepRequest = {

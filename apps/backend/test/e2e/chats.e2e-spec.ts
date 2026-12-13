@@ -136,10 +136,24 @@ describe("Chats (e2e)", () => {
   });
 
   describe("GET /api/chats/availability", () => {
-    it("says the agent can be used when a model is configured and answers", async () => {
+    it("says the agent can be used when a model is configured", async () => {
       const response = await ada.get("/api/chats/availability").expect(200);
 
       expect(chatAvailabilitySchema.parse(response.body)).toEqual({ available: true });
+    });
+
+    it("says so without asking the model anything, whether or not it would answer", async () => {
+      const silent = { provider: "scripted", modelId: "silent-model", step: vi.fn() };
+      const next = await createTestApp({}, (builder) => builder.overrideProvider(MODEL_CLIENT).useValue(silent));
+
+      try {
+        const response = await request(next.getHttpServer()).get("/api/chats/availability").set(adaAuth).expect(200);
+
+        expect(chatAvailabilitySchema.parse(response.body)).toEqual({ available: true });
+        expect(silent.step).not.toHaveBeenCalled();
+      } finally {
+        await next.close();
+      }
     });
   });
 

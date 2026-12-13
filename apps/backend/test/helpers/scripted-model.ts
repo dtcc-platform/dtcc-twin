@@ -51,7 +51,7 @@ export function scriptedModel(): ScriptedModel {
   }
 
   return {
-    client: { provider: "scripted", modelId: "scripted-model", step, check: () => Promise.resolve() },
+    client: { provider: "scripted", modelId: "scripted-model", step },
     script: (...parts) => {
       steps.push(parts);
     },

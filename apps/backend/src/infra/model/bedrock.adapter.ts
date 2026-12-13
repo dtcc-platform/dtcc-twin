@@ -1,6 +1,5 @@
 import {
   BedrockRuntimeClient,
-  ConverseCommand,
   ConverseStreamCommand,
   type ContentBlock,
   type ConverseStreamCommandInput,
@@ -51,14 +50,6 @@ export class BedrockModelClient implements ModelClient {
     } catch (error) {
       yield signal.aborted ? aborted : { type: "error", message: messageOf(error) };
     }
-  }
-
-  async check(): Promise<void> {
-    const { system: _system, ...input } = toConverseInput(
-      { system: "", messages: [{ role: "user", text: "Reply with: ok" }], tools: [], maxOutputTokens: 256 },
-      this.settings,
-    );
-    await this.client.send(new ConverseCommand(input));
   }
 }
 

@@ -3,10 +3,8 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
-  Logger,
   NotFoundException,
   ServiceUnavailableException,
-  type OnApplicationBootstrap,
 } from "@nestjs/common";
 import type {
   Chat,
@@ -32,10 +30,7 @@ import { TurnRunner } from "./turn-runner.js";
 import { TurnStreams } from "./turn-streams.js";
 
 @Injectable()
-export class ChatsService implements OnApplicationBootstrap {
-  private readonly logger = new Logger(ChatsService.name);
-  private available = false;
-
+export class ChatsService {
   constructor(
     private readonly repository: ChatsRepository,
     private readonly queue: TurnQueue,
@@ -48,21 +43,8 @@ export class ChatsService implements OnApplicationBootstrap {
     @InjectModelClient() private readonly model: ModelClient | undefined,
   ) {}
 
-  // Not awaited: the backend starts whatever the model's settings are, and the chat reports itself unavailable.
-  onApplicationBootstrap(): void {
-    if (!this.model) return;
-    this.model.check().then(
-      () => {
-        this.available = true;
-      },
-      (error: unknown) => {
-        this.logger.warn(`The agent is unavailable: the model did not answer its check: ${String(error)}`);
-      },
-    );
-  }
-
   availability(): ChatAvailability {
-    return { available: this.available };
+    return { available: this.model !== undefined };
   }
 
   async create(userId: string, { projectId }: CreateChatBody): Promise<Chat> {
@@ -110,7 +92,7 @@ export class ChatsService implements OnApplicationBootstrap {
     if (chat.projectId === null && chat.projectName !== null) {
       throw new ForbiddenException("This chat's project was deleted");
     }
-    if (!this.available) throw new ServiceUnavailableException("The agent is unavailable");
+    if (!this.model) throw new ServiceUnavailableException("The agent is unavailable");
     if (body.projectId !== chat.projectId) throw new BadRequestException("This chat belongs to another project");
     const context = await this.contextOf(userId, chat, body);
     if (await this.repository.hasUnfinishedTurn(chat.id)) {
