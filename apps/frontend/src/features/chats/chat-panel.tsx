@@ -60,15 +60,19 @@ function Chats({ active, onClose }: ChatPanelProps & { active: boolean }) {
   }
 
   const linked = useQuery({ ...chatQueries.detail(linkedId ?? ""), enabled: linkedId !== undefined });
+  const linkedTurns = useQuery({ ...chatQueries.turns(linkedId ?? ""), enabled: linkedId !== undefined });
+  // A chat deleted elsewhere is no chat, though what was read of it before is still cached.
+  const gone = [linked.error, linkedTurns.error].some((error) => error instanceof ApiError && error.status === 404);
+  const linkedChat = gone ? undefined : linked.data;
   // For an address that names a chat of another project than it opens: a chat is shown only while its project
   // is the open one. One whose project is gone, or that never had one, has no project to open.
   const elsewhere =
     project.status !== "pending" &&
-    linked.data !== undefined &&
-    linked.data.projectId !== null &&
-    linked.data.projectId !== projectId;
+    linkedChat !== undefined &&
+    linkedChat.projectId !== null &&
+    linkedChat.projectId !== projectId;
   const listing = browsing || elsewhere;
-  const chat = elsewhere ? undefined : linked.data;
+  const chat = elsewhere ? undefined : linkedChat;
 
   /** Shows the chat, or a new one for `null`. A chat of another project opens that project with it. */
   function open(target: ChatRecord | null) {
