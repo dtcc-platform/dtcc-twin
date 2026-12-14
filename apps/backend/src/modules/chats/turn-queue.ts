@@ -7,7 +7,7 @@ import { maxAttemptsPerTurn, turnTimings } from "./chats.constants.js";
 import { ChatsRepository } from "./chats.repository.js";
 import { TurnRunner } from "./turn-runner.js";
 
-// A waiting turn holds a place without using the processor, so this is no cap on answers at once.
+// The most turns this process answers at once; a turn waiting on a job holds its place too.
 const concurrency = 50;
 // After boot, not during it: a query of the app's own while it starts takes a pool connection that
 // database.e2e-spec.ts expects not to exist.
