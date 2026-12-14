@@ -1,4 +1,4 @@
-import type { ChatStreamEvent } from "@repo/contracts";
+import type { ChatStreamEvent, ChatTurn } from "@repo/contracts";
 
 /** What a tool Lurkie is running says of itself: the line to show, what a run is of, and when it started. */
 export type RunningTool = { id: string; label: string; subject: string | null; startedAt: string };
@@ -36,4 +36,10 @@ export function reduceTurnStream(stream: TurnStream, event: TurnStreamEvent): Tu
     case "finished":
       return stream;
   }
+}
+
+/** The turn still being answered: the chat's last one, until it has ended. Null when none is. */
+export function answeringTurnId(turns: ChatTurn[]): string | null {
+  const last = turns.at(-1);
+  return last?.state === "queued" || last?.state === "running" ? last.id : null;
 }

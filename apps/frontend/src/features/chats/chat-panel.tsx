@@ -17,12 +17,18 @@ import { Composer } from "./composer/composer.tsx";
 import { History } from "./history/history.tsx";
 import { MessageList } from "./messages/message-list.tsx";
 import { Suggestions } from "./suggestions/suggestions.tsx";
-import { useTurnStream } from "./use-turn-stream.ts";
+import { answeringTurnId, type TurnStream } from "./turn-stream.ts";
 
 const workspaceRoute = getRouteApi("/");
 
+type ChatPanelProps = {
+  /** The answer being written in the address's chat, which the workspace follows also while this panel is closed. */
+  stream: TurnStream;
+  onClose: () => void;
+};
+
 /** Lurkie: a chat with the agent about the open project, and the user's earlier chats. */
-export function ChatPanel({ onClose }: { onClose: () => void }) {
+export function ChatPanel({ stream, onClose }: ChatPanelProps) {
   const me = useQuery(authQueries.me());
 
   if (!me.data) {
@@ -40,10 +46,10 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
       </FloatingCard>
     );
   }
-  return <Chats active={me.data.status === "active"} onClose={onClose} />;
+  return <Chats active={me.data.status === "active"} stream={stream} onClose={onClose} />;
 }
 
-function Chats({ active, onClose }: { active: boolean; onClose: () => void }) {
+function Chats({ active, stream, onClose }: ChatPanelProps & { active: boolean }) {
   const { chat: linkedId } = workspaceRoute.useSearch();
   const navigate = workspaceRoute.useNavigate();
   const project = useOpenProject();
@@ -133,6 +139,7 @@ function Chats({ active, onClose }: { active: boolean; onClose: () => void }) {
         <Chat
           active={active}
           chat={chat}
+          stream={stream}
           loading={project.status === "pending" || (linkedId !== undefined && linked.isPending)}
         />
       )}
@@ -140,9 +147,9 @@ function Chats({ active, onClose }: { active: boolean; onClose: () => void }) {
   );
 }
 
-type ChatProps = { active: boolean; chat: ChatRecord | undefined; loading: boolean };
+type ChatProps = { active: boolean; chat: ChatRecord | undefined; stream: TurnStream; loading: boolean };
 
-function Chat({ active, chat, loading }: ChatProps) {
+function Chat({ active, chat, stream, loading }: ChatProps) {
   const navigate = workspaceRoute.useNavigate();
   const project = useOpenProject();
   const { versionId, area } = useOpenArea();
@@ -156,11 +163,8 @@ function Chat({ active, chat, loading }: ChatProps) {
   const items = turns.data?.items ?? [];
   const ask = useMutation(chatMutations.ask());
 
-  // The turn still being answered: the chat's last one, until it has ended.
-  const last = items.at(-1);
-  const answeringTurnId = last?.state === "queued" || last?.state === "running" ? last.id : null;
-  const stream = useTurnStream(chat?.id ?? "", answeringTurnId);
-  const answering = answeringTurnId !== null || ask.isPending;
+  const beingAnswered = answeringTurnId(items) !== null;
+  const answering = beingAnswered || ask.isPending;
   const unavailable = unavailableLine(active, availability.data?.available);
   // Why a suggested question was not sent. One typed into the input says so there.
   const [notSent, setNotSent] = useState<string>();
@@ -219,7 +223,7 @@ function Chat({ active, chat, loading }: ChatProps) {
                   ? { text: ask.variables.question.text, areaName: area?.name ?? null, inProject }
                   : undefined
               }
-              stream={answeringTurnId === null ? undefined : stream}
+              stream={beingAnswered ? stream : undefined}
               onTryAgain={answering || unavailable !== undefined || readOnly ? undefined : sendAsItIs}
             />
           )}

@@ -1,5 +1,12 @@
+import type { ChatTurn, ChatTurnState } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { idleTurnStream, reduceTurnStream, type TurnStream, type TurnStreamEvent } from "./turn-stream.ts";
+import {
+  answeringTurnId,
+  idleTurnStream,
+  reduceTurnStream,
+  type TurnStream,
+  type TurnStreamEvent,
+} from "./turn-stream.ts";
 
 const startedAt = "2026-12-14T10:00:00.000Z";
 const buildings = { id: "call-1", label: "Running Buildings on Centrum", subject: "Buildings", startedAt };
@@ -65,5 +72,33 @@ describe("reduceTurnStream", () => {
     const stream = after({ type: "text", text: "Done." }, { type: "finished", outcome: "done" });
 
     expect(stream).toEqual({ text: "Done.", tools: [], reconnecting: false });
+  });
+});
+
+describe("answeringTurnId", () => {
+  function turn(id: string, state: ChatTurnState): ChatTurn {
+    return {
+      id,
+      chatId: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b",
+      state,
+      question: "How many Datasets are there?",
+      context: { projectId: null, projectName: null, versionId: null, versionName: null, areaId: null, areaName: null },
+      answer: state === "done" || state === "failed" ? "There are 35 Datasets." : null,
+      offers: [],
+      createdAt: "2026-12-14T10:00:00.000Z",
+      updatedAt: "2026-12-14T10:00:00.000Z",
+    };
+  }
+
+  it.each(["queued", "running"] as const)("is the last turn while it is %s", (state) => {
+    expect(answeringTurnId([turn("t1", "done"), turn("t2", state)])).toBe("t2");
+  });
+
+  it.each(["done", "failed"] as const)("is none once the last turn is %s", (state) => {
+    expect(answeringTurnId([turn("t1", "done"), turn("t2", state)])).toBeNull();
+  });
+
+  it("is none in a chat without turns", () => {
+    expect(answeringTurnId([])).toBeNull();
   });
 });

@@ -1,28 +1,41 @@
 import type { ChatStreamEvent } from "@repo/contracts";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { agentResultQueries } from "@/api/agent-results";
 import { areaQueries } from "@/api/areas";
+import { authQueries } from "@/api/auth";
 import { chatQueries, chatStreams } from "@/api/chats";
+import { jobQueries } from "@/api/jobs";
 import { layerQueries } from "@/api/layers";
-import { idleTurnStream, reduceTurnStream, type TurnStream, type TurnStreamEvent } from "./turn-stream.ts";
+import {
+  answeringTurnId,
+  idleTurnStream,
+  reduceTurnStream,
+  type TurnStream,
+  type TurnStreamEvent,
+} from "./turn-stream.ts";
 
 const workspaceRoute = getRouteApi("/");
 
 /**
- * Follows the answer being written for `turnId`. The text is held here only while the turn is being answered and
- * never enters the query cache: when the turn has finished, the chat's turns are read again, and they hold the answer.
- * An area Lurkie creates in the answer is opened: the panel is open, since this is what follows the answer in it.
+ * Follows the answer being written in the chat the address names, for the workspace: what its tools change shows
+ * whether or not the chat's panel is open, and an area Lurkie creates is opened. The text is held here only while
+ * the turn is being answered and never enters the query cache: when the turn has finished, the chat's turns are
+ * read again, and they hold the answer.
  */
-export function useTurnStream(chatId: string, turnId: string | null): TurnStream {
+export function useTurnStream(linkedChatId: string | undefined): TurnStream {
   const client = useQueryClient();
   const navigate = workspaceRoute.useNavigate();
+  const me = useQuery(authQueries.me());
+  const chatId = me.data ? linkedChatId : undefined;
+  const turns = useQuery({ ...chatQueries.turns(chatId ?? ""), enabled: chatId !== undefined });
+  const turnId = answeringTurnId(turns.data?.items ?? []);
   const [shown, setShown] = useState<{ turnId: string; stream: TurnStream }>();
 
   // A stream is a connection to open and close with the turn it shows: an outside system, not derived state.
   useEffect(() => {
-    if (turnId === null) return;
+    if (chatId === undefined || turnId === null) return;
     const controller = new AbortController();
     const show = (event: TurnStreamEvent) => {
       setShown((current) => ({
@@ -68,7 +81,8 @@ function onTurnEvent(
   // A tool can have added an area or a layer, or shown or hidden one: the workspace reads them again.
   const areasRead = client.invalidateQueries({ queryKey: areaQueries.all });
   void client.invalidateQueries({ queryKey: layerQueries.all });
-  // A tool can also have made a file, which Downloads lists.
+  // A tool can also have started a job or made a file, which Downloads lists.
+  void client.invalidateQueries({ queryKey: jobQueries.all });
   void client.invalidateQueries({ queryKey: agentResultQueries.all });
   // An area the tool created is opened, once the areas are read again: the address keeps to an area the version is
   // known to have. The backend says so only as it happens, never in a replay, so a reconnect does not pull the

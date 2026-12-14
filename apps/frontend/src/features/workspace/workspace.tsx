@@ -11,6 +11,7 @@ import { AreaStoreContext, createAreaStore } from "@/features/area/area-store";
 import { ChatPanel } from "@/features/chats/chat-panel";
 import { chatWidth } from "@/features/chats/resize-handle/chat-width";
 import { ResizeHandle } from "@/features/chats/resize-handle/resize-handle";
+import { useTurnStream } from "@/features/chats/use-turn-stream";
 import { ConfirmBar } from "@/features/area/confirm-bar/confirm-bar";
 import { DatasetsPanel } from "@/features/datasets/datasets-panel";
 import { DownloadsPanel } from "@/features/jobs/downloads-panel";
@@ -31,6 +32,8 @@ export function Workspace() {
   // An address that names a chat opens on it, so a reload or a shared tab shows the same answer.
   const [store] = useState(() => createWorkspaceStore(chat === undefined ? null : "chat"));
   const [chatColumnWidth, setChatColumnWidth] = useState(chatWidth.default);
+  // Followed here, not in the chat's panel: what Lurkie adds to the map shows while another panel is open, or none.
+  const stream = useTurnStream(chat);
   const right = useStore(store, (state) => state.right);
   const { closeRight } = useStore(store, (state) => state.actions);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -105,7 +108,7 @@ export function Workspace() {
               {right === "chat" && (
                 <>
                   <ResizeHandle width={chatColumnWidth} onResize={setChatColumnWidth} />
-                  <ChatPanel onClose={closeRight} />
+                  <ChatPanel stream={stream} onClose={closeRight} />
                 </>
               )}
             </div>
