@@ -18,9 +18,10 @@ export const maxScriptCharacters = 20_000;
 export const maxPrintedCharacters = 20_000;
 // How long a shutdown waits for running turns to close what they hold open; well inside the container's 30 s.
 export const shutdownWaitMs = 10_000;
-// The largest file of a script that is kept; and the largest GeoJSON, which the browser reads whole to draw it.
-export const maxKeptFileBytes = 100 * 1024 * 1024;
-export const maxKeptGeoJsonBytes = 50 * 1024 * 1024;
+// The largest file of a script that is kept, which is read here whole; and the largest GeoJSON, which is also
+// parsed here on the main thread to check it, and read whole by the browser to draw it.
+export const maxKeptFileBytes = 25 * 1024 * 1024;
+export const maxKeptGeoJsonBytes = 10 * 1024 * 1024;
 // Read when each step, each wait and each task starts, so a test can shorten them.
 export const turnTimings = {
   // How long a step's request to the model may go with nothing arriving. The first wait starts when the request

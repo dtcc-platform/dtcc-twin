@@ -122,12 +122,26 @@ describe("run_code", () => {
   it("keeps none of a call's files when one is larger than it keeps", async () => {
     const { tool, context, sandbox, kept } = setup();
     const summary = { file: "summary.csv", title: "Summary", madeFrom: jobId };
-    sandbox.next({ writes: { "summary.csv": "n\n3\n", "tall.geojson": Buffer.alloc(50 * 1024 * 1024 + 1) } });
+    sandbox.next({ writes: { "summary.csv": "n\n3\n", "tall.geojson": Buffer.alloc(10 * 1024 * 1024 + 1) } });
 
     await expect(tool.execute({ script: "write()", outputs: [summary, tallOutput] }, context)).rejects.toThrow(
-      "tall.geojson is larger than 50 MB",
+      "tall.geojson is larger than 10 MB and cannot be kept",
     );
     expect(kept).toEqual([]);
+  });
+
+  it("keeps a file of up to 25 MB, and a GeoJSON of up to 10 MB", async () => {
+    const { tool, context, sandbox, kept } = setup();
+    const table = { file: "table.csv", title: "Table", madeFrom: jobId };
+    const atLimit = `${geojson}${" ".repeat(10 * 1024 * 1024 - geojson.length)}`;
+    sandbox.next({ writes: { "table.csv": Buffer.alloc(25 * 1024 * 1024, "a"), "tall.geojson": atLimit } });
+    await tool.execute({ script: "write()", outputs: [table, tallOutput] }, context);
+    expect(kept).toEqual(["Table", "Tall"]);
+
+    sandbox.next({ writes: { "table.csv": Buffer.alloc(25 * 1024 * 1024 + 1, "a") } });
+    await expect(tool.execute({ script: "write()", outputs: [table] }, context)).rejects.toThrow(
+      "table.csv is larger than 25 MB and cannot be kept",
+    );
   });
 
   it("runs the script as a process from a file of its own, which no output can be", async () => {

@@ -102,8 +102,9 @@ export class RunCodeTool implements Tool<Input> {
     "matplotlib. It has no internet and nothing else of the user's. Ask for pyproj in `libraries` when the " +
     "script needs it. A file for the user (a geojson, csv, pdf or png the script writes beside itself) is kept " +
     "when it is named in `outputs`, and gets an id that works as a result's does. Only a geojson can go on the " +
-    "map; a csv, pdf or png is for download. Each call runs its script afresh: no variable carries over to a " +
-    "later call, but the files stay until the answer ends.";
+    `map; a csv, pdf or png is for download. A kept geojson can be up to ${megabytes(maxKeptGeoJsonBytes)} MB, ` +
+    `any other file up to ${megabytes(maxKeptFileBytes)} MB. Each call runs its script afresh: no variable ` +
+    "carries over to a later call, but the files stay until the answer ends.";
   readonly input = input;
 
   private readonly packagesDir: string;
@@ -315,7 +316,7 @@ function isGeoJson(content: Buffer): boolean {
   }
 }
 
-/** The most bytes of a file that is kept: less for a GeoJSON, which the browser reads whole to draw it. */
+/** The most bytes of a file that is kept: less for a GeoJSON, which is parsed here and drawn whole by the browser. */
 function limitOf(file: string): number {
   return file.endsWith(".geojson") ? maxKeptGeoJsonBytes : maxKeptFileBytes;
 }
@@ -325,8 +326,13 @@ function empty(file: string): BadRequestException {
 }
 
 function tooLarge(file: string): BadRequestException {
-  const megabytes = String(limitOf(file) / (1024 * 1024));
-  return new BadRequestException(`${file} is larger than ${megabytes} MB and cannot be kept. Write a smaller file`);
+  return new BadRequestException(
+    `${file} is larger than ${megabytes(limitOf(file))} MB and cannot be kept. Write a smaller file`,
+  );
+}
+
+function megabytes(bytes: number): string {
+  return String(bytes / (1024 * 1024));
 }
 
 /** The file whole, given up on once it is longer than what is `left` of what one call may send. */
