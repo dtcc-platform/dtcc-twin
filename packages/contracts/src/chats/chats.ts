@@ -28,7 +28,9 @@ export type ChatListQuery = z.infer<typeof chatListQuerySchema>;
 export const maxChatTitleLength = 100;
 
 // Only the title changes: a chat stays in its project.
-export const updateChatBodySchema = z.strictObject({ title: z.string().trim().min(1).max(maxChatTitleLength) });
+export const updateChatBodySchema = z.strictObject({
+  title: z.string().trim().min(1).max(maxChatTitleLength).optional(),
+});
 export type UpdateChatBody = z.infer<typeof updateChatBodySchema>;
 
 /** Where a question was asked, by id and by name: names outlive a renamed or deleted version or area. */

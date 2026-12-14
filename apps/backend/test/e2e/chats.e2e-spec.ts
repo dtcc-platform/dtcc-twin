@@ -468,7 +468,15 @@ describe("Chats (e2e)", () => {
         .send({ title: "a".repeat(101) })
         .expect(400);
       await ada.patch(`/api/chats/${chat.id}`).send({ title: "Mine", projectId: null }).expect(400);
-      await ada.patch(`/api/chats/${chat.id}`).send({}).expect(400);
+    });
+
+    it("accepts an empty body and changes nothing, updatedAt included; a missing chat is NOT_FOUND", async () => {
+      const chat = await createChat(ada);
+
+      const response = await ada.patch(`/api/chats/${chat.id}`).send({}).expect(200);
+
+      expect(chatSchema.parse(response.body)).toEqual(chat);
+      await ada.patch(`/api/chats/${missingId}`).send({}).expect(404);
     });
 
     it("answers NOT_FOUND for another user's chat, as for one that does not exist, and changes nothing", async () => {

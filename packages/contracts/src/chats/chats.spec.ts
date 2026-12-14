@@ -78,8 +78,8 @@ describe("updateChatBodySchema", () => {
     expect(updateChatBodySchema.safeParse({ title: "a".repeat(maxChatTitleLength + 1) }).success).toBe(false);
   });
 
-  it("changes the title and nothing else", () => {
-    expect(updateChatBodySchema.safeParse({}).success).toBe(false);
+  it("changes the title and nothing else, or nothing", () => {
+    expect(updateChatBodySchema.parse({})).toEqual({});
     expect(updateChatBodySchema.safeParse({ title: "Mine", projectId: null }).success).toBe(false);
   });
 });

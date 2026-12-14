@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { updateChatBodySchema, type Chat } from "@repo/contracts";
+import { updateChatBodySchema, type Chat, type UpdateChatBody } from "@repo/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { chatMutations } from "@/api/chats";
@@ -38,9 +38,9 @@ function RenameForm({ chat, onDone }: { chat: Chat; onDone: () => void }) {
   const rename = useMutation(chatMutations.rename());
   const form = useForm({ resolver: zodResolver(updateChatBodySchema), defaultValues: { title: chat.title } });
 
-  function submit({ title }: { title: string }) {
+  function submit(body: UpdateChatBody) {
     rename.mutate(
-      { id: chat.id, title },
+      { id: chat.id, ...body },
       { onSuccess: onDone, onError: (error) => showSubmitError(form.setError, error) },
     );
   }

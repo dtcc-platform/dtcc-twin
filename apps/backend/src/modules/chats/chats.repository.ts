@@ -116,6 +116,7 @@ export class ChatsRepository {
   }
 
   async update(userId: string, id: string, changes: UpdateChatBody): Promise<Chat | undefined> {
+    if (Object.keys(changes).length === 0) return this.findById(userId, id);
     const [row] = await this.db
       .update(chats)
       .set(changes)
