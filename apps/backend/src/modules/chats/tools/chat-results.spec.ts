@@ -1,7 +1,7 @@
 import type { AgentResult, Layer } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { ChatResults } from "./chat-results.js";
-import type { ResultArea, ToolContext } from "./tool.js";
+import type { ToolContext } from "./tool.js";
 
 const jobId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a80";
 const madeId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a83";
@@ -10,7 +10,7 @@ const hagaId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a82";
 
 type Options = {
   /** Where the chat ran the job, as its tool calls recorded it; nowhere unless said. */
-  ranOn?: ResultArea;
+  ranOn?: { areaId: string | null };
   /** A file the agent made, in this chat for "Centrum" unless it says otherwise. */
   made?: Partial<AgentResult>;
   /** The areas that have the job, or the agent's file, as a layer. */
@@ -39,69 +39,48 @@ function setup(options: Options = {}) {
 
 describe("ChatResults", () => {
   it("lets a chat use a job it ran, with the area it ran it on, whichever area is open", async () => {
-    const { results, context, layersAsked } = setup({ ranOn: { gone: false, id: centrumId }, layerOf: [hagaId] });
+    const { results, context, layersAsked } = setup({ ranOn: { areaId: centrumId }, layerOf: [hagaId] });
 
-    expect(await results.resolve(jobId, context)).toEqual({
-      kind: "job",
-      usable: true,
-      area: { gone: false, id: centrumId },
-    });
+    expect(await results.resolve(jobId, context)).toEqual({ areaId: centrumId });
     expect(layersAsked).toEqual([]);
   });
 
   it("keeps a job the chat ran on an area that was deleted as the chat's, and never gives it the open area", async () => {
-    const { results, context } = setup({ ranOn: { gone: true }, layerOf: [hagaId] });
+    const { results, context } = setup({ ranOn: { areaId: null }, layerOf: [hagaId] });
 
-    expect(await results.resolve(jobId, context)).toEqual({ kind: "job", usable: true, area: { gone: true } });
+    expect(await results.resolve(jobId, context)).toEqual({ areaId: null });
   });
 
   it("lets a chat use a job it never ran as a layer of the open area, which is then its area", async () => {
     const { results, context } = setup({ layerOf: [hagaId] });
 
-    expect(await results.resolve(jobId, context)).toEqual({
-      kind: "job",
-      usable: true,
-      area: { gone: false, id: hagaId },
-    });
+    expect(await results.resolve(jobId, context)).toEqual({ areaId: hagaId });
   });
 
   it("lets a chat use no job that is neither: a layer of another area, or anything while no area is open", async () => {
     const elsewhere = setup({ layerOf: [centrumId] });
-    expect(await elsewhere.results.resolve(jobId, elsewhere.context)).toEqual({ kind: "job", usable: false });
+    expect(await elsewhere.results.resolve(jobId, elsewhere.context)).toBeUndefined();
 
     const nothingOpen = setup({ layerOf: [hagaId], openAreaId: null });
-    expect(await nothingOpen.results.resolve(jobId, nothingOpen.context)).toEqual({ kind: "job", usable: false });
+    expect(await nothingOpen.results.resolve(jobId, nothingOpen.context)).toBeUndefined();
   });
 
   it("lets a chat use a file it made, with the area the file was made for, or none once that area is deleted", async () => {
     const own = setup({ made: {} });
-    expect(await own.results.resolve(madeId, own.context)).toEqual({
-      kind: "agent-result",
-      made: own.made,
-      usable: true,
-      area: { gone: false, id: centrumId },
-    });
+    expect(await own.results.resolve(madeId, own.context)).toEqual({ made: own.made, areaId: centrumId });
     expect(own.layersAsked).toEqual([]);
 
     const gone = setup({ made: { areaId: null } });
-    expect(await gone.results.resolve(madeId, gone.context)).toMatchObject({ usable: true, area: { gone: true } });
+    expect(await gone.results.resolve(madeId, gone.context)).toEqual({ made: gone.made, areaId: null });
   });
 
   it("lets a chat use a file made in another chat only as a layer of the open area", async () => {
     const asLayer = setup({ made: { chatId: "chat-2" }, layerOf: [hagaId] });
-    expect(await asLayer.results.resolve(madeId, asLayer.context)).toMatchObject({
-      kind: "agent-result",
-      usable: true,
-      area: { gone: false, id: centrumId },
-    });
+    expect(await asLayer.results.resolve(madeId, asLayer.context)).toEqual({ made: asLayer.made, areaId: centrumId });
 
     const stranger = setup({ made: { chatId: "chat-2" }, layerOf: [centrumId] });
-    expect(await stranger.results.resolve(madeId, stranger.context)).toMatchObject({
-      kind: "agent-result",
-      made: stranger.made,
-      usable: false,
-    });
+    expect(await stranger.results.resolve(madeId, stranger.context)).toBeUndefined();
     const nothingOpen = setup({ made: { chatId: "chat-2" }, layerOf: [hagaId], openAreaId: null });
-    expect(await nothingOpen.results.resolve(madeId, nothingOpen.context)).toMatchObject({ usable: false });
+    expect(await nothingOpen.results.resolve(madeId, nothingOpen.context)).toBeUndefined();
   });
 });

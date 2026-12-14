@@ -192,13 +192,13 @@ export class RunCodeTool implements Tool<Input> {
   /** The result with its file, or a refusal the model is told. */
   private async readable(id: string, context: ToolContext): Promise<ReadableResult> {
     const found = await this.results.resolve(id, context);
-    if (!found.usable) {
+    if (!found) {
       throw new BadRequestException(`${id} is not a result of this chat, nor a layer of the open area`);
     }
-    const areaId = found.area.gone ? null : found.area.id;
-    if (found.kind === "agent-result") {
+    const { made, areaId } = found;
+    if (made) {
       const content = async () => (await this.agentResults.file(context.userId, id)).content;
-      return { id, format: found.made.format, areaId, content };
+      return { id, format: made.format, areaId, content };
     }
     const job = await this.jobs.get(context.userId, id);
     if (job.state !== "completed") throw new BadRequestException(`${id} has not completed, so it has no result`);

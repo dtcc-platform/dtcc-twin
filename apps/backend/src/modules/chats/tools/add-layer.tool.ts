@@ -1,11 +1,11 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { z } from "zod";
-import type { Area } from "@repo/contracts";
+import type { AgentResult, Area } from "@repo/contracts";
 import { DatasetsService } from "../../datasets/datasets.service.js";
 import { JobsService } from "../../jobs/jobs.service.js";
 import { AreasService } from "../../projects/areas/areas.service.js";
 import { LayersService } from "../../projects/layers/layers.service.js";
-import { ChatResults, type ResolvedResult } from "./chat-results.js";
+import { ChatResults } from "./chat-results.js";
 import { datasetTitle } from "./dataset-title.js";
 import { drawsOnMap } from "./drawable-formats.js";
 import type { Tool, ToolContext, ToolLabel, ToolResult } from "./tool.js";
@@ -39,17 +39,17 @@ export class AddLayerTool implements Tool<Input> {
 
   async execute({ result }: Input, context: ToolContext): Promise<ToolResult> {
     const found = await this.results.resolve(result, context);
-    if (found.kind === "agent-result") return this.addAgentResult(found, context);
+    if (found?.made) return this.addAgentResult(found.made, found.areaId, context);
     const job = await this.jobs.get(context.userId, result);
     if (job.state !== "completed") throw new BadRequestException("This run has not completed, so it has no result");
     if (!drawsOnMap(job.artifactFormat)) throw new BadRequestException("This result has no file the map can draw");
-    if (!found.usable) {
+    if (!found) {
       throw new BadRequestException("This is not a result of this chat, so the area it was run on is not known");
     }
-    if (found.area.gone) {
+    if (found.areaId === null) {
       throw new BadRequestException("The area this result was run on is gone, so it cannot go on a map");
     }
-    const area = await this.openArea(found.area.id, context);
+    const area = await this.openArea(found.areaId, context);
     const existing = await this.layers.findByJob(context.userId, area.id, job.id);
     if (existing) return this.showAgain(existing, area, job.id, context);
     const name = await datasetTitle(this.datasets, job.dataset);
@@ -62,15 +62,11 @@ export class AddLayerTool implements Tool<Input> {
   }
 
   /** A file the agent made, as a layer of the area its source was run on. */
-  private async addAgentResult(
-    { made, usable, area: madeFor }: Extract<ResolvedResult, { kind: "agent-result" }>,
-    context: ToolContext,
-  ): Promise<ToolResult> {
-    if (!usable) throw new BadRequestException("This is not a result of this chat");
-    if (madeFor.gone) {
+  private async addAgentResult(made: AgentResult, madeFor: string | null, context: ToolContext): Promise<ToolResult> {
+    if (madeFor === null) {
       throw new BadRequestException("The area this file was made for is gone, so it cannot go on a map");
     }
-    const area = await this.openArea(madeFor.id, context);
+    const area = await this.openArea(madeFor, context);
     const existing = await this.layers.findByAgentResult(context.userId, area.id, made.id);
     if (existing) return this.showAgain(existing, area, made.id, context);
     // A turn stopped during what came before changes nothing.

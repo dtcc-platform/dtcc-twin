@@ -36,12 +36,11 @@ export class OfferResultTool implements Tool<Input> {
 
   async execute({ result }: Input, context: ToolContext): Promise<ToolResult> {
     const found = await this.results.resolve(result, context);
-    if (!found.usable) {
+    if (!found) {
       throw new BadRequestException(`${result} is not a result of this chat, nor a layer of the open area`);
     }
-    const areaId = found.area.gone ? null : found.area.id;
-    if (found.kind === "agent-result") {
-      const { made } = found;
+    const { made, areaId } = found;
+    if (made) {
       // Only an area of the open version is offered for the map; the download needs none.
       const area = (await context.areas()).find((candidate) => candidate.id === areaId);
       const onMap = area && (await this.layers.findByAgentResult(context.userId, area.id, made.id));

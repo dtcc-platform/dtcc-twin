@@ -91,7 +91,7 @@ function setup(options: Options = {}) {
     signal: options.signal ?? new AbortController().signal,
     resultArea: () => {
       if (options.chatHasIt === false) return Promise.resolve(undefined);
-      return Promise.resolve(options.areaGone ? { gone: true } : { gone: false, id: "area-0" });
+      return Promise.resolve({ areaId: options.areaGone ? null : "area-0" });
     },
   } as unknown as ToolContext;
   const client = { ...sandbox.client, enabled: options.enabled ?? true };

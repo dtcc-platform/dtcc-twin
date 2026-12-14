@@ -56,8 +56,8 @@ function setup(options: Options = {}) {
     areas: () => Promise.resolve(options.areas ?? [haga, centrum]),
     resultArea: () => {
       if (options.ranOn === null) return Promise.resolve(undefined);
-      if (options.ranOn === "gone") return Promise.resolve({ gone: true });
-      return Promise.resolve({ gone: false, id: options.ranOn ?? centrum.id });
+      if (options.ranOn === "gone") return Promise.resolve({ areaId: null });
+      return Promise.resolve({ areaId: options.ranOn ?? centrum.id });
     },
   } as unknown as ToolContext;
   const results = new ChatResults(agentResults as never, layers as never);

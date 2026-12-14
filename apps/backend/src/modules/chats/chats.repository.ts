@@ -18,7 +18,6 @@ import { chatSteps } from "./chat-steps.table.js";
 import { chatToolCalls } from "./chat-tool-calls.table.js";
 import { chatTurns, type ModelRequest, type StartedByTurn } from "./chat-turns.table.js";
 import { chats } from "./chats.table.js";
-import type { ResultArea } from "./tools/tool.js";
 import type { ChatResult } from "./workspace-description.js";
 
 /** A turn the worker has taken: `attempts` counts this start, and `context` is where its question was asked. */
@@ -300,7 +299,7 @@ export class ChatsRepository {
   }
 
   /** The area the chat last ran the job on, as its tool calls recorded it; undefined when it never ran the job. */
-  async findResultArea(chatId: string, jobId: string): Promise<ResultArea | undefined> {
+  async findResultArea(chatId: string, jobId: string): Promise<{ areaId: string | null } | undefined> {
     const [row] = await this.db
       .select({ areaId: chatToolCalls.areaId })
       .from(chatToolCalls)
@@ -309,9 +308,8 @@ export class ChatsRepository {
       .where(and(eq(chatTurns.chatId, chatId), eq(chatToolCalls.jobId, jobId)))
       .orderBy(desc(chatSteps.createdAt), desc(chatSteps.id), desc(chatToolCalls.position))
       .limit(1);
-    if (!row) return undefined;
     // A call with a job is stored with its area, so none means the area was deleted since.
-    return row.areaId === null ? { gone: true } : { gone: false, id: row.areaId };
+    return row;
   }
 
   /**
