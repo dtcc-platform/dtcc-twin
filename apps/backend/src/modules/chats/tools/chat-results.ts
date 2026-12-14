@@ -19,10 +19,8 @@ export class ChatResults {
   ) {}
 
   /**
-   * What the id names for this chat, and where it belongs; undefined when the chat may not use it. A job keeps
-   * no area, and its bounds do not say: two areas can have one box. So a job the chat ran belongs to the area the
-   * chat ran it on, gone or not, and one it never ran has an area only as a layer of the open one, which is then
-   * where it is.
+   * What the id names for this chat; undefined when the chat may not use it. Two areas can have one box, so a job
+   * belongs to the area the chat ran it on, gone or not, or else to the open area it is a layer of.
    */
   async resolve(id: string, context: ToolContext): Promise<ResolvedResult | undefined> {
     const { userId, areaId: openAreaId } = context;

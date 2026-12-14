@@ -39,11 +39,8 @@ export class ToolRunner {
   }
 
   /**
-   * Runs the calls one after another, in the order given, then waits for the jobs they started together. Every
-   * call gets a result: a wrong input, a refusal and a failure are results the model reads. Only a stop throws.
-   * `waitedOut` says a job was still running when the wait reached its limit; that job is left running.
-   * `keep` stores calls with their results, each call once: those that are done before the wait for the others'
-   * jobs begins, so what they did is kept even if that wait is cut off, and those that waited after it.
+   * Runs the calls in order, then waits for their jobs together; every call gets a result, and only a stop throws.
+   * `keep` stores the calls done before that wait, so a cut-off wait loses none of them, then those that waited.
    */
   async run(
     calls: ToolCall[],

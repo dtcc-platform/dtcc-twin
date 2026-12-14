@@ -155,9 +155,8 @@ export class ChatsRepository {
   }
 
   /**
-   * Stores a later question as a queued turn; a chat that already has an unfinished turn conflicts. Undefined, with
-   * nothing stored, when the chat is no longer in the project the question was accepted for: the chat or its
-   * project was deleted since the chat was read. The lock makes such a deletion wait its turn.
+   * Stores a later question as a queued turn; undefined, storing nothing, when the chat or its project was deleted
+   * since the chat was read. The lock makes such a deletion wait its turn.
    */
   async startTurn(chatId: string, question: { text: string; context: QuestionContext }): Promise<ChatTurn | undefined> {
     return this.db.transaction(async (tx) => {
@@ -368,9 +367,8 @@ export class ChatsRepository {
   }
 
   /**
-   * The turns that have not ended, for the queue to start again. One marked running that `isRunningHere` denies
-   * was left by a run that died, and goes back to queued; one that was queued when read is not touched, so a
-   * run that claims it meanwhile keeps it.
+   * The turns that have not ended. One marked running that `isRunningHere` denies was left by a dead run and goes
+   * back to queued; one queued when read is not touched, so a run that claims it meanwhile keeps it.
    */
   async requeueUnfinishedTurns(isRunningHere: (turnId: string) => boolean): Promise<string[]> {
     const rows = await this.db.select({ id: chatTurns.id, state: chatTurns.state }).from(chatTurns).where(unfinished);

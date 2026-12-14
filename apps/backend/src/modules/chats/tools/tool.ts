@@ -37,17 +37,14 @@ export type ToolContext = {
 export type ToolLabel = { text: string; subject?: string };
 
 /**
- * What goes back to the model: anything that can be written as JSON. `offers` are buttons for the answer, which
- * the model never sees. `drawn` is the id of a result the call put on the map, so its answer offers that no more.
- * `createdAreaId` is an area the call created, which a workspace watching the answer opens.
+ * What goes back to the model, as JSON. `offers` are buttons for the answer, which the model never sees; `drawn` is
+ * a result the call put on the map, offered no more, and `createdAreaId` an area it created, for the workspace.
  */
 export type ToolResult = { output: unknown; offers?: Offer[]; drawn?: string; createdAreaId?: string };
 
 /**
- * A job for the loop to wait on; `about` says what it holds, such as `buildings on "Centrum"`, and `areaId` is the
- * area it is run on: a job keeps none itself, and two areas can have the same box. `offers` are what
- * its answer lets the user do with the result once the job has completed. `reused` when the call started nothing
- * and the job is an earlier one that asked for the same.
+ * A job for the loop to wait on: `about` says what it holds, `areaId` the area it is run on (a job keeps none), and
+ * `offers` what its result offers once completed. `reused` when the call started nothing and took an earlier job.
  */
 export type StartedJob = { job: Job; about: string; areaId: string; offers?: Offer[]; reused?: boolean };
 

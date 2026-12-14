@@ -169,10 +169,8 @@ export class TurnRunner implements OnApplicationShutdown {
   }
 
   /**
-   * One request to the model, cut off when nothing has arrived from it for the silence limit. `said` is the text
-   * it wrote, already sent to the streams; `failure` says why it gave no usable end, and is absent when it did.
-   * A failed request never throws from here: the turn ends with what it has, since starting it again would
-   * repeat its tools and its cost.
+   * One request to the model, cut off after the silence limit; `said` is already on the streams. A failure is
+   * returned, never thrown: the turn ends with what it has, since starting it again would repeat its tools.
    */
   private async ask(
     model: ModelClient,
@@ -263,9 +261,8 @@ export class TurnRunner implements OnApplicationShutdown {
 }
 
 /**
- * The chat as the model reads it. Providers want turns to alternate and no empty message, so neighbours of one
- * role join, and an answer with no text is left out. The turn's own question carries the workspace description;
- * an earlier one says only where it was asked. Past `maxHistoryCharacters` the oldest turns are left out whole.
+ * The chat as the model reads it. Providers want roles to alternate and no empty message, so neighbours of one
+ * role join and an empty answer is left out; only the question being answered carries the workspace description.
  */
 export function toModelMessages(turns: StoredTurn[], current: { turnId: string; description: string }): ModelMessage[] {
   const messages: ModelMessage[] = [];
