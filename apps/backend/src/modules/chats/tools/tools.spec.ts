@@ -1,40 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { ConfigService } from "@nestjs/config";
+import { Test } from "@nestjs/testing";
+import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { AddLayerTool } from "./add-layer.tool.js";
-import { CreateAreaTool } from "./create-area.tool.js";
-import { FindPlaceTool } from "./find-place.tool.js";
-import { GetDatasetParametersTool } from "./get-dataset-parameters.tool.js";
-import { OfferResultTool } from "./offer-result.tool.js";
-import { RunCodeTool } from "./run-code.tool.js";
-import { RunDatasetTool } from "./run-dataset.tool.js";
-import { toolClasses } from "./tools.js";
-import { UpdateAreaTool } from "./update-area.tool.js";
-import { UpdateLayerTool } from "./update-layer.tool.js";
+import type { Tool } from "./tool.js";
+import { toolClasses, toolProviders } from "./tools.js";
 
-// Built without their services: only what the model is shown of each tool is read here.
-const tools = [
-  new GetDatasetParametersTool(undefined as never),
-  new RunDatasetTool(undefined as never, undefined as never, undefined as never),
-  new RunCodeTool(
-    undefined as never,
-    undefined as never,
-    undefined as never,
-    undefined as never,
-    { get: () => "." } as never,
-  ),
-  new AddLayerTool(undefined as never, undefined as never, undefined as never, undefined as never, undefined as never),
-  new UpdateLayerTool(undefined as never),
-  new OfferResultTool(undefined as never, undefined as never, undefined as never, undefined as never),
-  new FindPlaceTool(undefined as never),
-  new CreateAreaTool(undefined as never, undefined as never),
-  new UpdateAreaTool(undefined as never),
-];
+// Built with mocked services: only what the model is shown of each tool is read here.
+let tools: Tool[];
+
+beforeAll(async () => {
+  const module = await Test.createTestingModule({ providers: toolProviders })
+    .useMocker((token) => (token === ConfigService ? { get: () => "." } : {}))
+    .compile();
+  tools = toolClasses.map((toolClass) => module.get<Tool>(toolClass));
+});
 
 describe("the tools", () => {
-  it("has an instance here for every tool in the list", () => {
-    expect(tools.map((tool) => tool.constructor)).toEqual(toolClasses);
-  });
-
   it("gives each a name of its own that every provider accepts, and a description", () => {
     const names = tools.map((tool) => tool.name);
 
