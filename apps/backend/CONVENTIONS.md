@@ -13,7 +13,7 @@
 ### Routes
 
 - Every handler declares `@Serialize(schema)` for its response, `@FileResponse(...mediaTypes)` when it returns a `StreamableFile`, `@EventStreamResponse(schema)` when it streams server-sent events, or `@HttpCode(HttpStatus.NO_CONTENT)` and no body. Every `@Body`, `@Query` and `@Param` takes `{ schema }` from `@repo/contracts`. `test/e2e/contract-coverage.e2e-spec.ts` enforces both.
-- A handler that streams events is an `@Sse()` route returning `toEventStream(events, schema)`, which checks each event against the schema and sends the heartbeat; a check that refuses with an error goes in a guard, since Nest opens the stream before an async handler is done. The stream only shows work that runs elsewhere, so a client that disconnects stops nothing (`chats.controller.ts`).
+- A handler that streams events is an `@Sse()` route returning `toEventStream(events, schema)`, which checks each event against the schema and sends the heartbeat; a check that refuses with an error goes in a guard, since with an interceptor in the chain (the global serializer is one) Nest opens the stream before an async handler is done. The stream only shows work that runs elsewhere, so a client that disconnects stops nothing (`chats.controller.ts`).
 - Routes about the caller use `me` or no id at all (`PATCH /users/me`, `/settings`) and take the user from `@CurrentUser()`, never from the URL. Declare static segments such as `me` before `:id`.
 - A route lives in the module that owns the last noun in its path: `/admin/users/:id/status` in `accounts`, `/auth/sessions` in `auth`.
 - A module's routes for the caller and its admin routes on other users' data are separate controllers in `<name>.controller.ts`: `<Name>Controller`, and `<Name>AdminController` on `admin/<resource>`. A module gets an admin controller only when admins need routes of their own.
@@ -63,7 +63,7 @@ A tool is an ability the model can call that is not a Dataset; a new Dataset rea
 
 1. Write `src/modules/chats/tools/<name>.tool.spec.ts` first: success, a refused call, invalid input.
 2. Add `<name>.tool.ts`: an injectable class implementing `Tool`, with a name, a description that says when to use it, a zod input, a label and `execute`. It calls the service of the module that owns the data and gets the user and the open version from its context, never from its input. It throws Nest's HTTP exceptions to refuse; the message goes back to the model.
-3. Add the class to `toolClasses` in `tools.ts`, and to the list in `tools.spec.ts`.
+3. Add the class to `toolClasses` in `tools.ts`.
 
 ### Add a column
 
