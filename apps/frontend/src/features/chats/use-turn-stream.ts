@@ -87,8 +87,8 @@ function onTurnEvent(event: ChatStreamEvent, client: QueryClient, openArea: (are
   // A tool can have added an area or a layer, or shown or hidden one: the workspace reads them again.
   const areasRead = client.invalidateQueries({ queryKey: areaQueries.all });
   void client.invalidateQueries({ queryKey: layerQueries.all });
-  // A tool can also have started a job or made a file, which Downloads lists.
-  void client.invalidateQueries({ queryKey: jobQueries.all });
+  // A tool can also have started a job or made a file, which Downloads lists. Each job's own query is left: one still running polls itself.
+  void client.invalidateQueries({ queryKey: jobQueries.lists });
   void client.invalidateQueries({ queryKey: agentResultQueries.all });
   // An area the tool created is opened, once the areas are read again: the address keeps to an area the version is
   // known to have. The backend says so only as it happens, never in a replay, so a reconnect does not pull the

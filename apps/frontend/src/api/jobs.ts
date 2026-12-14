@@ -3,6 +3,7 @@ import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api, apiBaseUrl } from "./client/api-client.ts";
 
 const all = ["jobs"] as const;
+const lists = [...all, "list"] as const;
 // Outside `all`: a job's artifact never changes, so submitting a job mustn't refetch each one drawn on the map.
 const artifacts = ["job-artifacts"] as const;
 
@@ -26,10 +27,12 @@ export function jobPollInterval(jobs: Job[]): number | false {
 
 export const jobQueries = {
   all,
+  /** Every list of jobs, without each job's own query. */
+  lists,
   /** The user's latest jobs, newest first. */
   list: (query: { limit: number }) =>
     queryOptions({
-      queryKey: [...all, "list", query],
+      queryKey: [...lists, query],
       queryFn: async ({ signal }) => (await api.get<JobPage>("/jobs", { params: query, signal })).data,
       refetchInterval: (current) => jobPollInterval(current.state.data?.items ?? []),
     }),
