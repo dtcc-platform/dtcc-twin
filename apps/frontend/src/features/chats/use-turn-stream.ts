@@ -80,14 +80,15 @@ export function useTurnStream(linkedChatId: string | undefined): TurnStream {
   return shown?.turnId === turnId ? shown.stream : idleTurnStream;
 }
 
-/** What an event asks for beyond showing it: reads again what it changed on the server, and opens an area it created. */
+/** What an event asks for beyond showing it: reads again what it changed, and opens an area it created. */
 function onTurnEvent(event: ChatStreamEvent, client: QueryClient, openArea: (areaId: string) => void): void {
   if (event.type !== "tool-finished") return;
 
   // A tool can have added an area or a layer, or shown or hidden one: the workspace reads them again.
   const areasRead = client.invalidateQueries({ queryKey: areaQueries.all });
   void client.invalidateQueries({ queryKey: layerQueries.all });
-  // A tool can also have started a job or made a file, which Downloads lists. Each job's own query is left: one still running polls itself.
+  // A tool can also have started a job or made a file, which Downloads lists.
+  // Each job's own query is left alone: one still running polls itself.
   void client.invalidateQueries({ queryKey: jobQueries.lists });
   void client.invalidateQueries({ queryKey: agentResultQueries.all });
   // An area the tool created is opened, once the areas are read again: the address keeps to an area the version is
