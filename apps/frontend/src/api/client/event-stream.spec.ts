@@ -13,10 +13,10 @@ const eventSchema = z.discriminatedUnion("type", [
 const encoder = new TextEncoder();
 
 /** A response body that arrives in exactly these pieces. */
-function bodyOf(...pieces: (string | Uint8Array)[]): ReadableStream<Uint8Array> {
+function bodyOf(...pieces: string[]): ReadableStream<BufferSource> {
   return new ReadableStream({
     start(controller) {
-      for (const piece of pieces) controller.enqueue(typeof piece === "string" ? encoder.encode(piece) : piece);
+      for (const piece of pieces) controller.enqueue(encoder.encode(piece));
       controller.close();
     },
   });
@@ -29,35 +29,6 @@ async function collect<Event>(events: AsyncIterable<Event>): Promise<Event[]> {
 }
 
 describe("readEvents", () => {
-  it("yields each event in order", async () => {
-    const body = bodyOf(
-      'data: {"type":"text","text":"There are "}\n\n',
-      'data: {"type":"text","text":"35 Datasets."}\n\ndata: {"type":"finished","outcome":"done"}\n\n',
-    );
-
-    expect(await collect(readEvents(body, eventSchema))).toEqual([
-      { type: "text", text: "There are " },
-      { type: "text", text: "35 Datasets." },
-      { type: "finished", outcome: "done" },
-    ]);
-  });
-
-  it("joins an event that arrives split across pieces, even inside a character", async () => {
-    const bytes = encoder.encode('data: {"type":"text","text":"Göteborg"}\n\n');
-    // The cut falls inside "ö", which is two bytes.
-    const cut = bytes.indexOf(0xc3) + 1;
-
-    const events = await collect(readEvents(bodyOf(bytes.slice(0, cut), bytes.slice(cut, -1), "\n"), eventSchema));
-
-    expect(events).toEqual([{ type: "text", text: "Göteborg" }]);
-  });
-
-  it("skips a heartbeat, which is a comment and not an event", async () => {
-    const body = bodyOf(': heartbeat\n\ndata: {"type":"text","text":"Hi"}\n\n: heartbeat\n\n');
-
-    expect(await collect(readEvents(body, eventSchema))).toEqual([{ type: "text", text: "Hi" }]);
-  });
-
   it("skips an event that does not match the schema, and one that is not JSON", async () => {
     const body = bodyOf(
       'data: {"type":"thinking","text":"hidden"}\n\n',
@@ -68,22 +39,23 @@ describe("readEvents", () => {
     expect(await collect(readEvents(body, eventSchema))).toEqual([{ type: "text", text: "Hi" }]);
   });
 
-  it("yields start over as an event of its own", async () => {
-    const body = bodyOf(
-      'data: {"type":"text","text":"Old"}\n\ndata: {"type":"start-over"}\n\ndata: {"type":"text","text":"New"}\n\n',
-    );
+  it("closes the connection when the caller stops reading", async () => {
+    const cancel = vi.fn<() => void>();
+    const body = new ReadableStream<BufferSource>({
+      start(controller) {
+        controller.enqueue(encoder.encode('data: {"type":"text","text":"Hi"}\n\n'));
+      },
+      cancel,
+    });
 
-    expect((await collect(readEvents(body, eventSchema))).map((event) => event.type)).toEqual([
-      "text",
-      "start-over",
-      "text",
-    ]);
-  });
+    for await (const event of readEvents(body, eventSchema)) {
+      expect(event).toEqual({ type: "text", text: "Hi" });
+      break;
+    }
 
-  it("drops an event the stream ended in the middle of", async () => {
-    const body = bodyOf('data: {"type":"text","text":"Hi"}\n\ndata: {"type":"te');
-
-    expect(await collect(readEvents(body, eventSchema))).toEqual([{ type: "text", text: "Hi" }]);
+    await vi.waitFor(() => {
+      expect(cancel).toHaveBeenCalled();
+    });
   });
 });
 

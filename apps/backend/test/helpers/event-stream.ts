@@ -2,6 +2,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { INestApplication } from "@nestjs/common";
 import { chatStreamEventSchema, type ChatStreamEvent } from "@repo/contracts";
+import { createParser } from "eventsource-parser";
 import type { App } from "supertest/types.js";
 
 export type OpenStream = {
@@ -31,26 +32,19 @@ export async function openStream(
   const response = await fetch(`http://127.0.0.1:${String(port)}${path}`, { headers, signal: controller.signal });
   const events: ChatStreamEvent[] = [];
   let raw = "";
-  let parsedTo = 0;
   let wake: () => void = () => undefined;
+  const parser = createParser({
+    onEvent: ({ data }) => events.push(chatStreamEventSchema.parse(JSON.parse(data))),
+  });
 
   const ended = (async () => {
     if (!response.body) return;
     const decoder = new TextDecoder();
     try {
       for await (const chunk of response.body) {
-        raw += decoder.decode(chunk, { stream: true });
-        let end: number;
-        while ((end = raw.indexOf("\n\n", parsedTo)) !== -1) {
-          const frame = raw.slice(parsedTo, end);
-          parsedTo = end + 2;
-          const data = frame
-            .split("\n")
-            .filter((line) => line.startsWith("data:"))
-            .map((line) => line.slice(5).trim())
-            .join("\n");
-          if (data) events.push(chatStreamEventSchema.parse(JSON.parse(data)));
-        }
+        const text = decoder.decode(chunk, { stream: true });
+        raw += text;
+        parser.feed(text);
         wake();
       }
     } catch {

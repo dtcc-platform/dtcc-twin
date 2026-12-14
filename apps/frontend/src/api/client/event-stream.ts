@@ -1,4 +1,5 @@
 import type { AxiosInstance } from "axios";
+import { EventSourceParserStream } from "eventsource-parser/stream";
 import type { z } from "zod";
 
 /**
@@ -6,26 +7,17 @@ import type { z } from "zod";
  * that does not match `schema` are skipped.
  */
 export async function* readEvents<Event>(
-  body: ReadableStream<Uint8Array>,
+  body: ReadableStream<BufferSource>,
   schema: z.ZodType<Event>,
 ): AsyncGenerator<Event> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let pending = "";
+  const reader = body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream()).getReader();
 
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) return;
-      pending += decoder.decode(value, { stream: true });
-
-      // A blank line ends an event; what follows the last one is still arriving.
-      const frames = pending.split("\n\n");
-      pending = frames.pop() ?? "";
-      for (const frame of frames) {
-        const event = parseFrame(frame, schema);
-        if (event !== undefined) yield event;
-      }
+      const event = parseEvent(value.data, schema);
+      if (event !== undefined) yield event;
     }
   } finally {
     // Also when the caller stops reading: the connection is closed, not left open.
@@ -33,14 +25,7 @@ export async function* readEvents<Event>(
   }
 }
 
-function parseFrame<Event>(frame: string, schema: z.ZodType<Event>): Event | undefined {
-  const data = frame
-    .split("\n")
-    .filter((line) => line.startsWith("data:"))
-    .map((line) => line.slice("data:".length).trim())
-    .join("\n");
-  if (data === "") return undefined;
-
+function parseEvent<Event>(data: string, schema: z.ZodType<Event>): Event | undefined {
   try {
     const parsed = schema.safeParse(JSON.parse(data));
     return parsed.success ? parsed.data : undefined;
@@ -60,7 +45,7 @@ export async function openEventStream<Event>(
   signal: AbortSignal,
 ): Promise<AsyncGenerator<Event>> {
   // Only axios's fetch adapter hands over the body while it is still arriving.
-  const response = await client.get<ReadableStream<Uint8Array>>(url, {
+  const response = await client.get<ReadableStream<BufferSource>>(url, {
     adapter: "fetch",
     responseType: "stream",
     signal,
