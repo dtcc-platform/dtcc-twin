@@ -31,6 +31,12 @@ export class VersionsService {
     return version;
   }
 
+  async duplicate(caller: Caller, id: string): Promise<Version> {
+    const version = await this.repository.duplicate(caller, id);
+    if (!version) throw new NotFoundException(`Version ${id} not found`);
+    return version;
+  }
+
   async update(caller: Caller, id: string, changes: UpdateVersionBody): Promise<Version> {
     const version = await this.repository.update(caller, id, changes);
     if (!version) throw new NotFoundException(`Version ${id} not found`);

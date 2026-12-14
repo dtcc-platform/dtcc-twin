@@ -1,6 +1,6 @@
 import { nextLayerColor, type Layer } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon, LockOpenIcon } from "lucide-react";
+import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { useState } from "react";
 import { isActiveJob, jobQueries } from "@/api/jobs";
 import { layerMutations } from "@/api/layers";
@@ -16,6 +16,7 @@ import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
 import type { Access } from "@/features/workspace/access";
 import { useAccess } from "@/features/workspace/use-open-project";
+import { scrollIntoView } from "@/lib/scroll-into-view";
 import { ColorPicker } from "./color-picker/color-picker.tsx";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerProblem } from "./layer-status.ts";
@@ -24,6 +25,8 @@ import { changeFailed, useLayerChange } from "./use-layer-change.ts";
 /** An area's layers, in the order they were added, each spinning until its job is done. */
 export function LayerList({ layers }: { layers: Layer[] }) {
   const access = useAccess();
+  // Layers that arrive after the first render were just added, and scroll into view.
+  const [firstIds] = useState(() => new Set(layers.map((layer) => layer.id)));
 
   return (
     <ul className="flex flex-col gap-1">
@@ -32,6 +35,7 @@ export function LayerList({ layers }: { layers: Layer[] }) {
           key={layer.id}
           layer={layer}
           access={access}
+          added={!firstIds.has(layer.id)}
           // The color the backend gives a new layer beside the area's others.
           resetColor={nextLayerColor(layers.filter((other) => other.id !== layer.id).map((other) => other.color))}
         />
@@ -40,9 +44,9 @@ export function LayerList({ layers }: { layers: Layer[] }) {
   );
 }
 
-type LayerItemProps = { layer: Layer; access: Access; resetColor: string };
+type LayerItemProps = { layer: Layer; access: Access; added: boolean; resetColor: string };
 
-function LayerItem({ layer, access: { scope, canEdit }, resetColor }: LayerItemProps) {
+function LayerItem({ layer, access: { scope, canEdit }, added, resetColor }: LayerItemProps) {
   const [expanded, setExpanded] = useState(false);
   const job = useQuery(jobQueries.detail(layer.jobId, scope));
   const view = useLayerChange(canEdit);
@@ -52,6 +56,7 @@ function LayerItem({ layer, access: { scope, canEdit }, resetColor }: LayerItemP
 
   return (
     <li
+      ref={added ? scrollIntoView : undefined}
       className="rounded-lg hover:bg-muted data-expanded:bg-neutral-200 dark:data-expanded:bg-muted"
       data-expanded={expanded || undefined}
     >
@@ -88,24 +93,20 @@ function LayerItem({ layer, access: { scope, canEdit }, resetColor }: LayerItemP
           {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
         </Button>
         {canEdit && (
-          <>
-            {/* Locking a layer isn't there yet, so the lock only shows. */}
-            <LockOpenIcon aria-hidden className="mx-1.5 size-4 shrink-0 text-neutral-400" />
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<MoreButton name={layer.name} />} />
-              <DropdownMenuContent side="right" align="start" className="w-48">
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={remove.isPending}
-                  onClick={() => {
-                    remove.mutate(layer.id, { onError: changeFailed });
-                  }}
-                >
-                  Delete
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<MoreButton name={layer.name} />} />
+            <DropdownMenuContent side="right" align="start" className="w-48">
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={remove.isPending}
+                onClick={() => {
+                  remove.mutate(layer.id, { onError: changeFailed });
+                }}
+              >
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
       {expanded && (

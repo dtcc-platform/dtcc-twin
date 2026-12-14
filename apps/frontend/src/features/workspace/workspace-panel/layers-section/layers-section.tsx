@@ -26,7 +26,7 @@ export function LayersSection() {
           : undefined
       }
     >
-      {layers.length > 0 && <LayerList layers={layers} />}
+      {layers.length > 0 && <LayerList key={area?.id} layers={layers} />}
     </PanelSection>
   );
 }

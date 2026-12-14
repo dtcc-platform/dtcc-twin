@@ -21,14 +21,14 @@ export function useOpenLayers(): Layer[] {
   return withViewerChanges(canEdit, saved, changes);
 }
 
-/** The layers the map draws: the shown layers of every shown area of the open version. */
+/** The layers the map draws: the shown layers of every area of the open version, shown or not. */
 export function useShownLayers(): Layer[] {
   const { areas } = useOpenArea();
   const { scope, canEdit } = useAccess();
   const changes = useViewerChangesStore((state) => state.layers);
   // One query per area, each the same one its Layers list uses, so a change there reaches the map.
   return useQueries({
-    queries: areas.filter((area) => area.visible).map((area) => areaLayers(area.id, scope)),
+    queries: areas.map((area) => areaLayers(area.id, scope)),
     combine: (results) => {
       const saved = results.flatMap((result) => result.data?.items ?? []);
       return withViewerChanges(canEdit, saved, changes).filter((layer) => layer.visible);

@@ -14,7 +14,7 @@ export function WorkspacePanel({ onClose }: { onClose: () => void }) {
     <section
       aria-label="Workspace"
       data-tour="workspace"
-      className="flex max-h-full w-80 flex-col rounded-xl border bg-card shadow-md"
+      className="flex max-h-full min-h-0 w-80 flex-col rounded-xl border bg-card shadow-md"
     >
       <header className="mx-2 flex items-center gap-3 border-b py-2 pl-2">
         <MapIcon className="size-5 stroke-[1.5]" />

@@ -28,6 +28,11 @@ export const versionMutations = {
         (await api.post<Version>(`/projects/${projectId}/versions`, body)).data,
       onSuccess: (_version, _variables, _onMutateResult, { client }) => invalidate(client),
     }),
+  duplicate: () =>
+    mutationOptions({
+      mutationFn: async (id: string) => (await api.post<Version>(`/versions/${id}/duplicate`)).data,
+      onSuccess: (_version, _id, _onMutateResult, { client }) => invalidate(client),
+    }),
   delete: () =>
     mutationOptions({
       mutationFn: async (id: string) => {
