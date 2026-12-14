@@ -219,7 +219,7 @@ describe("toStepEvents", () => {
     ]);
   });
 
-  it("gives a progress event for each event of the stream, so thinking and the pieces of a call's input are not silence", async () => {
+  it("gives a progress event for each event of the stream, so a call's input arriving in pieces is not silence", async () => {
     const types: string[] = [];
     const stream = recorded([
       { contentBlockDelta: { delta: { reasoningContent: { text: "Now the parameters." } }, contentBlockIndex: 0 } },
