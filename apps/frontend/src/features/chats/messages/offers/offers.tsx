@@ -12,6 +12,7 @@ import { areaLayers } from "@/features/layers/use-open-layers";
 import { versionAreas } from "@/features/workspace/use-open-area";
 import { projectVersions } from "@/features/workspace/use-open-version";
 import { artifactFormatLabel } from "@/lib/artifact-formats";
+import { resultLayer, type MapOffer } from "./result-layer.ts";
 
 const workspaceRoute = getRouteApi("/");
 
@@ -20,8 +21,6 @@ type OffersProps = {
   /** Where the answer's question was asked: its results' areas are in that version. */
   askedIn: QuestionContext;
 };
-
-type MapOffer = Extract<Offer, { kind: "show-on-map" | "show-agent-result-on-map" }>;
 
 /** The id of the result an offer is about: a job's, or that of a file the agent made. */
 function resultOf(offer: Offer): string {
@@ -76,21 +75,23 @@ function ShowOnMapButton({ offer, askedIn }: ShowOnMapButtonProps) {
   const area = versionThere ? areas.data?.items.find((candidate) => candidate.id === offer.areaId) : undefined;
   const layers = useQuery({ ...areaLayers(offer.areaId), enabled: area !== undefined });
   const add = useMutation(layerMutations.create());
-  const show = useMutation(areaMutations.update());
+  const showLayer = useMutation(layerMutations.update());
+  const showArea = useMutation(areaMutations.update());
   // What the layer shows: the job's result, or the file the agent made.
   const source = offer.kind === "show-on-map" ? { jobId: offer.jobId } : { agentResultId: offer.agentResultId };
-  const hasLayer =
-    layers.data?.items.some((layer) =>
-      offer.kind === "show-on-map" ? layer.jobId === offer.jobId : layer.agentResultId === offer.agentResultId,
-    ) ?? false;
-  const onMap = area !== undefined && area.visible && hasLayer;
+  const layer = resultLayer(layers.data?.items ?? [], offer);
+  const onMap = area !== undefined && area.visible && layer?.visible === true;
   const failed = (error: Error) => toast.error("The layer couldn't be added", { description: error.message });
 
-  /** Adds the layer unless the area has it, shows the area if it was hidden, and opens the area so it is seen. */
+  /**
+   * Adds the layer unless the area has it, shows the layer and the area if they were hidden, and opens the area so
+   * it is seen.
+   */
   async function showOnMap(areaId: string, areaShown: boolean) {
-    if (!hasLayer) await add.mutateAsync({ areaId, body: { ...source, name: offer.layerName } });
+    if (layer === undefined) await add.mutateAsync({ areaId, body: { ...source, name: offer.layerName } });
+    else if (!layer.visible) await showLayer.mutateAsync({ id: layer.id, body: { visible: true } });
     // A layer of a hidden area is not drawn.
-    if (!areaShown) await show.mutateAsync({ id: areaId, body: { visible: true } });
+    if (!areaShown) await showArea.mutateAsync({ id: areaId, body: { visible: true } });
     await navigate({ search: (search) => ({ ...search, version: versionId ?? search.version, area: areaId }) });
   }
 
@@ -98,7 +99,9 @@ function ShowOnMapButton({ offer, askedIn }: ShowOnMapButtonProps) {
     <Button
       variant="outline"
       size="sm"
-      disabled={area === undefined || !layers.isSuccess || onMap || add.isPending || show.isPending}
+      disabled={
+        area === undefined || !layers.isSuccess || onMap || add.isPending || showLayer.isPending || showArea.isPending
+      }
       onClick={() => {
         if (area === undefined || !layers.isSuccess) return;
         showOnMap(area.id, area.visible).catch(failed);
