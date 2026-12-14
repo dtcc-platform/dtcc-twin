@@ -177,12 +177,16 @@ export class RunCodeTool implements Tool<Input> {
       };
     } catch (error) {
       // A script that failed leaves the session as it was. Anything else may have lost it: the next call starts one.
-      if (!(error instanceof BadRequestException)) await this.turnEnded(context.turnId);
+      if (!(error instanceof BadRequestException)) await this.dropSession(context.turnId);
       throw error;
     }
   }
 
-  async turnEnded(turnId: string): Promise<void> {
+  turnEnded(turnId: string): Promise<void> {
+    return this.dropSession(turnId);
+  }
+
+  private async dropSession(turnId: string): Promise<void> {
     const session = this.sessions.get(turnId);
     if (!session) return;
     this.sessions.delete(turnId);
@@ -342,7 +346,6 @@ async function bufferOf(content: Readable, left: number): Promise<Buffer> {
   for await (const piece of content as AsyncIterable<Buffer>) {
     size += piece.length;
     if (size > left) {
-      content.destroy();
       throw new BadRequestException(
         `The result files add up to more than ${megabytes(maxSandboxFileBytes)} MB, which is more than can be ` +
           "worked on here in one call. Name fewer or smaller results, or offer the download",

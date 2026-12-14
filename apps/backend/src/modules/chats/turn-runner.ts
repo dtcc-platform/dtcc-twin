@@ -1,5 +1,4 @@
-import { setTimeout as setTimer } from "node:timers";
-import { setTimeout } from "node:timers/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
 import type { QuestionContext } from "@repo/contracts";
 import {
@@ -59,12 +58,12 @@ export class TurnRunner implements OnApplicationShutdown {
 
   async run(turnId: string): Promise<void> {
     if (this.running.has(turnId)) return;
-    // Before the claim, so the queue's sweep never takes a turn this process has just claimed for a lost one.
-    const run = { abort: new AbortController(), ended: Promise.resolve() };
-    this.running.set(turnId, run);
-    run.ended = this.claimAndAnswer(turnId, run.abort.signal);
+    const abort = new AbortController();
+    const ended = this.claimAndAnswer(turnId, abort.signal);
+    // Before the claim can land, so the queue's sweep never takes a turn this process has just claimed for a lost one.
+    this.running.set(turnId, { abort, ended });
     try {
-      await run.ended;
+      await ended;
     } finally {
       this.running.delete(turnId);
     }
@@ -83,7 +82,7 @@ export class TurnRunner implements OnApplicationShutdown {
     const runs = [...this.running.values()];
     for (const { abort } of runs) abort.abort();
     // Unreferenced, so it does not keep the process alive once the turns have ended.
-    const waitedEnough = setTimeout(shutdownWaitMs, undefined, { ref: false });
+    const waitedEnough = sleep(shutdownWaitMs, undefined, { ref: false });
     await Promise.race([Promise.allSettled(runs.map(({ ended }) => ended)), waitedEnough]);
   }
 
@@ -112,7 +111,7 @@ export class TurnRunner implements OnApplicationShutdown {
       const { system, messages, context } = await this.prepare(turn, signal);
       for (let step = 1; step <= maxStepsPerTurn; step += 1) {
         const request = { system, messages, tools: this.tools.definitions, maxOutputTokens: maxOutputTokensPerStep };
-        const asked = await this.ask(turn.id, request, signal, modelRequests);
+        const asked = await this.ask(this.model, turn.id, request, signal, modelRequests);
         if (signal.aborted) break;
         text = asked.said;
         const { calls, reason } = asked;
@@ -176,22 +175,22 @@ export class TurnRunner implements OnApplicationShutdown {
    * repeat its tools and its cost.
    */
   private async ask(
+    model: ModelClient,
     turnId: string,
     request: StepRequest,
     signal: AbortSignal,
     modelRequests: ModelRequest[],
   ): Promise<{ said: string; calls: ToolCall[]; reason?: FinishReason; failure?: string }> {
-    if (!this.model) return { said: "", calls: [], failure: "no model is configured" };
     this.streams.add(turnId, { type: "step-started" });
     const silent = new AbortController();
-    const timer = setTimer(() => {
+    const timer = setTimeout(() => {
       silent.abort();
     }, turnTimings.stepSilenceLimitMs);
     const calls: ToolCall[] = [];
     let said = "";
     let reason: FinishReason | undefined;
     try {
-      for await (const event of this.model.step(request, AbortSignal.any([signal, silent.signal]))) {
+      for await (const event of model.step(request, AbortSignal.any([signal, silent.signal]))) {
         timer.refresh();
         if (event.type === "text") {
           said += event.text;
@@ -199,7 +198,7 @@ export class TurnRunner implements OnApplicationShutdown {
         } else if (event.type === "tool-call") {
           calls.push(event.call);
         } else if (event.type === "finish") {
-          modelRequests.push({ provider: this.model.provider, modelId: this.model.modelId, ...event.usage });
+          modelRequests.push({ provider: model.provider, modelId: model.modelId, ...event.usage });
           reason = event.reason;
         }
       }

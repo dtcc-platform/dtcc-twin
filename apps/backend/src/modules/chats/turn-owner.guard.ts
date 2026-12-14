@@ -3,10 +3,7 @@ import { idParamsSchema } from "@repo/contracts";
 import type { AuthenticatedRequest } from "../../common/decorators/auth.decorators.js";
 import { ChatsService } from "./chats.service.js";
 
-/**
- * Answers NOT_FOUND for a turn that is not the caller's. An `@Sse()` handler can't: Nest opens the stream before an
- * async handler is done, and an error after that is an event, not an error response.
- */
+/** A guard: with an interceptor in the chain, Nest opens an `@Sse()` stream before an async handler can refuse. */
 @Injectable()
 export class TurnOwnerGuard implements CanActivate {
   constructor(private readonly chats: ChatsService) {}

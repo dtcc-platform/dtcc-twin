@@ -1,4 +1,4 @@
-import { setTimeout } from "node:timers/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { HttpException, Injectable, Logger } from "@nestjs/common";
 import type { ChatStreamEvent, Job, Offer } from "@repo/contracts";
 import { z } from "zod";
@@ -178,7 +178,7 @@ export class ToolRunner {
       const left = giveUpAt - Date.now();
       if (left <= 0) break;
       // Rejects when the turn is stopped, so a stopped turn does not sit out its wait.
-      await setTimeout(Math.min(pause, left), undefined, { signal: context.signal });
+      await sleep(Math.min(pause, left), undefined, { signal: context.signal });
       jobs = await Promise.all(
         jobs.map(async (job, position) => {
           if (!running(job)) return job;
