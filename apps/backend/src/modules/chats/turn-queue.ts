@@ -9,16 +9,13 @@ import { TurnRunner } from "./turn-runner.js";
 
 // The most turns this process answers at once; a turn waiting on a job holds its place too.
 const concurrency = 50;
-// After boot, not during it: a query of the app's own while it starts takes a pool connection that
-// database.e2e-spec.ts expects not to exist.
-const firstSweepAfterMs = 1_000;
 const sweepEveryMs = 60_000;
 
 type Task = { turnId: string };
 
 /**
  * Drives turns to their end in the background. Postgres is the source of truth and Valkey may lose everything:
- * a task carries only the turn's id, and turns that have not ended are added again a second after boot and every minute.
+ * a task carries only the turn's id, and turns that have not ended are added again at boot and every minute.
  */
 @Injectable()
 export class TurnQueue implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -27,7 +24,6 @@ export class TurnQueue implements OnApplicationBootstrap, OnApplicationShutdown 
   private readonly connection: Valkey;
   private readonly queue: Queue<Task>;
   private readonly worker: Worker<Task>;
-  private firstSweep: NodeJS.Timeout | undefined;
   private sweeper: NodeJS.Timeout | undefined;
 
   constructor(
@@ -81,14 +77,12 @@ export class TurnQueue implements OnApplicationBootstrap, OnApplicationShutdown 
   }
 
   onApplicationBootstrap(): void {
-    this.firstSweep = setTimeout(() => void this.sweep(), firstSweepAfterMs);
-    this.firstSweep.unref();
+    void this.sweep();
     this.sweeper = setInterval(() => void this.sweep(), sweepEveryMs);
     this.sweeper.unref();
   }
 
   async onApplicationShutdown(): Promise<void> {
-    clearTimeout(this.firstSweep);
     clearInterval(this.sweeper);
     // Forced: a turn still running is cut off by the runner and starts again at the next boot.
     const closed = Promise.all([this.worker.close(true), this.queue.close()]).catch(() => undefined);

@@ -80,10 +80,11 @@ describe("Database module (e2e)", () => {
       await admin.end();
     }
 
+    // The pool reports the lost connection and drops it; other connections, such as the turn queue's sweep took
+    // at boot, may stay in it.
     await vi.waitFor(() => {
-      expect(db.$client.totalCount).toBe(0);
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining("Idle database connection lost"));
     });
-    expect(logged).toHaveBeenCalled();
     await expect(db.execute(sql`select 1`)).resolves.toBeDefined();
     await app.close();
   });
