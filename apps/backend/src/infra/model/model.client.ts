@@ -11,7 +11,7 @@ export type ModelClient = {
   /** Which provider and model answer, stored with each request's usage. */
   readonly provider: string;
   readonly modelId: string;
-  /** Ends with exactly one `finish` or `error`; a failure is an `error` event, never a throw. */
+  /** Ends with one `finish`. Any failure throws, and so does a request stopped through `signal`. */
   step(request: StepRequest, signal: AbortSignal): AsyncIterable<StepEvent>;
 };
 
@@ -39,10 +39,9 @@ export type StepEvent =
   | { type: "text"; text: string }
   /** One per call, complete: the adapter collects the fragments a provider streams. */
   | { type: "tool-call"; call: ToolCall }
-  | { type: "finish"; reason: FinishReason; usage: Usage }
-  | { type: "error"; message: string };
+  | { type: "finish"; reason: FinishReason; usage: Usage };
 
-export type FinishReason = "end" | "tool-calls" | "max-tokens" | "refused" | "aborted";
+export type FinishReason = "end" | "tool-calls" | "max-tokens" | "refused";
 
 /** `inputTokens` leaves out what was read from the cache; thinking counts in `outputTokens`. */
 export type Usage = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };

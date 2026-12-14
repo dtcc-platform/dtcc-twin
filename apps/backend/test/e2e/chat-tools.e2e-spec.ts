@@ -631,39 +631,21 @@ describe("Chat tools (e2e)", () => {
       }
     }
 
-    it("is asked once more when it failed before saying anything, and the answer is finished", async () => {
+    it("ends the answer as unfinished at once when the model refuses the request, and the chat takes the next question", async () => {
       const where = await workspace(ada);
-      model.script({ error: "Too many requests" });
-      model.script({ text: "There are 35 Datasets." });
+      model.script({ error: "The request is not valid" });
 
       const stream = await follow(await ask(ada, null, "How many Datasets?", where));
       const chat = await lastChat(ada);
       await stream.ended;
 
-      expect(model.requests).toHaveLength(2);
-      expect(stream.events).toEqual([
-        { type: "text", text: "There are 35 Datasets." },
-        { type: "finished", outcome: "done" },
-      ]);
-      expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "There are 35 Datasets.", ending: "finished" });
-    });
-
-    it("ends the answer as unfinished when it fails a second time, and the chat takes the next question", async () => {
-      const where = await workspace(ada);
-      model.script({ error: "Too many requests" });
-      model.script({ error: "Too many requests" });
-
-      const stream = await follow(await ask(ada, null, "How many Datasets?", where));
-      const chat = await lastChat(ada);
-      await stream.ended;
-
-      expect(model.requests).toHaveLength(2);
-      expect(stream.events.at(-1)).toEqual({ type: "finished", outcome: "failed" });
+      expect(model.requests).toHaveLength(1);
+      expect(stream.events).toEqual([{ type: "finished", outcome: "failed" }]);
       expect((await stored(chat.id)).at(-1)).toMatchObject({ kind: "answer", text: "", ending: "unfinished" });
       await stillAnswers(chat.id, where);
     });
 
-    it("is not asked again once it has said something", async () => {
+    it("keeps what it had said when it fails after that", async () => {
       const where = await workspace(ada);
       model.script({ text: "There are " }, { error: "The provider went away" });
 
@@ -703,7 +685,6 @@ describe("Chat tools (e2e)", () => {
         const chat = await lastChat(ada);
         await stream.ended;
 
-        // The limit is the step's, so a try that used it all leaves none for a second.
         expect(model.requests).toHaveLength(1);
         expect(stream.events).toEqual([{ type: "finished", outcome: "failed" }]);
         expect((await stored(chat.id)).at(-1)).toMatchObject({ kind: "answer", text: "", ending: "unfinished" });
@@ -714,31 +695,7 @@ describe("Chat tools (e2e)", () => {
       }
     });
 
-    it("gives a step and its second try one limit between them", async () => {
-      const usual = turnTimings.stepLimitMs;
-      turnTimings.stepLimitMs = 900;
-      try {
-        const where = await workspace(ada);
-        const slow = new Promise<void>((resolve) => setTimeout(resolve, 600));
-        model.script({ wait: slow }, { error: "Too many requests" });
-        model.script({ wait: gate().wait });
-
-        const asked = Date.now();
-        await (
-          await follow(await ask(ada, null, "How many Datasets?", where))
-        ).ended;
-        const chat = await lastChat(ada);
-
-        // 600 ms went on the first try, so the second had 300; a limit of its own would end at 1500.
-        expect(model.requests).toHaveLength(2);
-        expect(Date.now() - asked).toBeLessThan(1300);
-        expect((await stored(chat.id)).at(-1)).toMatchObject({ kind: "answer", ending: "unfinished" });
-      } finally {
-        turnTimings.stepLimitMs = usual;
-      }
-    });
-
-    it("keeps the text of a step that ran past the limit while it was speaking, and asks no second time", async () => {
+    it("keeps the text of a step that ran past the limit while it was speaking", async () => {
       const usual = turnTimings.stepLimitMs;
       turnTimings.stepLimitMs = 60;
       try {

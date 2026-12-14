@@ -1,16 +1,12 @@
 import type { ModelClient, StepEvent, StepRequest, Usage } from "../../src/infra/model/model.client.js";
 
 /**
- * What one scripted step does, in order: say text, call a tool, wait for the test, fail as a provider does
- * (`error`), or throw as a bug or a lost database would (`crash`). It finishes by itself, with `tool-calls`
- * when it called one.
+ * What one scripted step does, in order: say text, call a tool, wait for the test, or fail by throwing, as a
+ * request the provider refuses or loses does (`error`). It finishes by itself, with `tool-calls` when it
+ * called one.
  */
 export type ScriptedPart =
-  | { text: string }
-  | { call: string; input?: unknown }
-  | { wait: Promise<void> }
-  | { error: string }
-  | { crash: string };
+  { text: string } | { call: string; input?: unknown } | { wait: Promise<void> } | { error: string };
 
 export type ScriptedModel = {
   client: ModelClient;
@@ -41,11 +37,7 @@ export function scriptedModel(): ScriptedModel {
       }
       // An aborted request throws while it waits, as a provider's does.
       else if ("wait" in part) await Promise.race([part.wait, aborted(signal)]);
-      else if ("crash" in part) throw new Error(part.crash);
-      else {
-        yield { type: "error", message: part.error };
-        return;
-      }
+      else throw new Error(part.error);
     }
     yield { type: "finish", reason: called ? "tool-calls" : "end", usage: scriptedUsage };
   }

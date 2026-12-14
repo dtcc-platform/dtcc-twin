@@ -111,14 +111,7 @@ export class TurnRunner implements OnApplicationShutdown {
       const { system, messages, context } = await this.prepare(turn, signal);
       for (let step = 1; step <= maxStepsPerTurn; step += 1) {
         const request = { system, messages, tools: this.tools.definitions, maxOutputTokens: maxOutputTokensPerStep };
-        // One limit for the step, a second try included.
-        const limit = AbortSignal.timeout(turnTimings.stepLimitMs);
-        let asked = await this.ask(turn.id, request, signal, limit, modelRequests);
-        // One more try, and only while nothing of this step has been shown: text already sent cannot be taken back.
-        if (asked.failure !== undefined && asked.said === "" && !signal.aborted && !limit.aborted) {
-          this.logger.warn(`Turn ${turn.id} asks the model again: ${asked.failure}`);
-          asked = await this.ask(turn.id, request, signal, limit, modelRequests);
-        }
+        const asked = await this.ask(turn.id, request, signal, modelRequests);
         if (signal.aborted) break;
         text = asked.said;
         const { calls, reason } = asked;
@@ -160,11 +153,12 @@ export class TurnRunner implements OnApplicationShutdown {
         if (step === maxStepsPerTurn) this.logger.warn(`Turn ${turn.id} ended unfinished: it took too many steps`);
       }
     } catch (error) {
-      // An aborted request throws too; that is the stop that was asked for, not a failure.
+      // A stopped turn throws too; that is the stop that was asked for, not a failure.
       if (!signal.aborted) {
-        this.logger.error(`Turn ${turn.id} broke off on attempt ${String(turn.attempts)}: ${String(error)}`);
-        // The turn stays as it is and the queue starts it again, unless this was its last attempt.
-        if (turn.attempts < maxAttemptsPerTurn) return;
+        // Thrown on to the queue, which starts the turn again; after its last start the turn ends here instead.
+        if (turn.attempts < maxAttemptsPerTurn) await this.repository.requeueTurn(turn.id);
+        else await this.end(turn, text, "failed", modelRequests);
+        throw error;
       }
     }
     // Stopped: nothing is stored, and what this run sent is not kept for a stream to replay.
@@ -176,45 +170,37 @@ export class TurnRunner implements OnApplicationShutdown {
   }
 
   /**
-   * One request to the model, cut off when its step's `limit` is reached. `said` is the text it wrote, already
-   * sent to the streams; `failure` says why it gave no usable end, and is absent when it did.
+   * One request to the model, cut off at the step's time limit. `said` is the text it wrote, already sent to the
+   * streams; `failure` says why it gave no usable end, and is absent when it did. A failed request never throws
+   * from here: the turn ends with what it has, since starting it again would repeat its tools and its cost.
    */
   private async ask(
     turnId: string,
     request: StepRequest,
     signal: AbortSignal,
-    limit: AbortSignal,
     modelRequests: ModelRequest[],
   ): Promise<{ said: string; calls: ToolCall[]; reason?: FinishReason; failure?: string }> {
     if (!this.model) return { said: "", calls: [], failure: "no model is configured" };
-    const stepSignal = AbortSignal.any([signal, limit]);
+    const limit = AbortSignal.timeout(turnTimings.stepLimitMs);
     const calls: ToolCall[] = [];
     let said = "";
     let reason: FinishReason | undefined;
-    let failure: string | undefined;
     try {
-      for await (const event of this.model.step(request, stepSignal)) {
-        if (stepSignal.aborted) break;
+      for await (const event of this.model.step(request, AbortSignal.any([signal, limit]))) {
         if (event.type === "text") {
           said += event.text;
           this.streams.add(turnId, { type: "text", text: event.text });
         } else if (event.type === "tool-call") {
           calls.push(event.call);
-        } else if (event.type === "finish") {
+        } else {
           modelRequests.push({ provider: this.model.provider, modelId: this.model.modelId, ...event.usage });
           reason = event.reason;
-        } else {
-          failure = event.message;
         }
       }
     } catch (error) {
-      // A request cut off at its limit may throw; anything else is not this step's to handle.
-      if (!limit.aborted || signal.aborted) throw error;
+      return { said, calls: [], failure: limit.aborted ? "the model took longer than a step may" : String(error) };
     }
-    if (limit.aborted && !signal.aborted && (reason === undefined || reason === "aborted")) {
-      return { said, calls: [], failure: "the model took longer than a step may" };
-    }
-    return { said, calls, ...(reason && { reason }), ...(failure !== undefined && { failure }) };
+    return { said, calls, ...(reason && { reason }) };
   }
 
   /** What every step of the turn is sent: the fixed part, the chat so far, and where its question was asked. */

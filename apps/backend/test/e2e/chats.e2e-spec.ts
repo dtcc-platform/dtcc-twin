@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import type { INestApplication } from "@nestjs/common";
 import {
   chatAvailabilitySchema,
@@ -15,6 +16,7 @@ import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { streamTimings } from "../../src/common/streams/event-stream.js";
 import { MODEL_CLIENT } from "../../src/infra/model/model.client.js";
+import { turnTimings } from "../../src/modules/chats/chats.constants.js";
 import { ChatsRepository } from "../../src/modules/chats/chats.repository.js";
 import { TurnQueue } from "../../src/modules/chats/turn-queue.js";
 import { TurnRunner } from "../../src/modules/chats/turn-runner.js";
@@ -603,8 +605,6 @@ describe("Chats (e2e)", () => {
       const first = await ask(ada, null, "How many?");
       const chat = { id: first.chatId };
       await answered(first);
-      // Asked once more while it has said nothing, so it takes two failures to end with no text.
-      model.script({ error: "The provider went away" });
       model.script({ error: "The provider went away" });
       await answered(await ask(ada, chat.id, "Again?"));
 
@@ -917,10 +917,26 @@ describe("Chats (e2e)", () => {
         text: "There are ",
         ending: "unfinished",
       });
-      expect(await turnOf(turn.id)).toMatchObject({ state: "failed" });
+      expect(await turnOf(turn.id)).toMatchObject({ state: "failed", attempts: 1 });
+      expect(model.requests).toHaveLength(1);
 
       await answered(await ask(ada, chat.id, "Again?"));
       expect((await messagesOf(chat.id)).at(-1)).toMatchObject({ kind: "answer", text: "ok", ending: "finished" });
+    });
+
+    it("ends the turn unfinished at once when the model refuses the request, without asking or starting again", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      model.script({ error: "ValidationException: The request is not valid" });
+
+      const turn = await ask(ada, null, "How many?");
+      const chat = { id: turn.chatId };
+      const stream = await answered(turn);
+
+      expect(stream.events).toEqual([{ type: "finished", outcome: "failed" }]);
+      expect((await messagesOf(chat.id))[1]).toMatchObject({ kind: "answer", text: "", ending: "unfinished" });
+      // One request and one start: asking the turn again would repeat its tools and its cost.
+      expect(model.requests).toHaveLength(1);
+      expect(await turnOf(turn.id)).toMatchObject({ state: "failed", attempts: 1 });
     });
   });
 
@@ -944,59 +960,78 @@ describe("Chats (e2e)", () => {
     });
   });
 
-  describe("a turn whose run breaks off", () => {
-    /** What the queue does by itself within a minute: starts again every turn that has not ended. */
-    function sweep(): Promise<void> {
-      return app.get(TurnQueue).sweep();
+  describe("a turn whose start breaks off", () => {
+    /** Makes the next `times` starts of a turn break off as they read the chat, as a database that went away does. */
+    function databaseFails(times: number): void {
+      const read = vi.spyOn(app.get(ChatsRepository), "findTurnsWithSteps");
+      for (let time = 1; time <= times; time++) read.mockRejectedValueOnce(new Error("The database went away"));
     }
+
+    it("is started again by the queue after a moment, with no sweep, and answered", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      databaseFails(1);
+      model.script({ text: "Second try." });
+      const turn = await ask(ada, null, "Hello");
+      const chat = { id: turn.chatId };
+
+      // No sweep is called: the queue's own retry starts the turn again, well inside this test's time limit.
+      await answered(turn);
+
+      expect(await turnOf(turn.id)).toMatchObject({ state: "done", attempts: 2 });
+      expect((await messagesOf(chat.id))[1]).toMatchObject({ text: "Second try.", ending: "finished" });
+      expect(model.requests).toHaveLength(1);
+    });
 
     it("starts the answer over for a stream that is still open, and a later connect gets only the new text", async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
-      model.script({ text: "First try " }, { crash: "The database went away" });
+      // The first start breaks off when it stores its tool call, after its streams were told of the call.
+      vi.spyOn(app.get(ChatsRepository), "insertToolCalls").mockRejectedValueOnce(new Error("The database went away"));
+      const hold = gate();
+      model.script(
+        { text: "First try " },
+        { wait: hold.wait },
+        { call: "get_dataset_parameters", input: { dataset: "trees" } },
+      );
       model.script({ text: "Second try." });
       const turn = await ask(ada, null, "Hello");
       const chat = { id: turn.chatId };
       const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
       await stream.waitForEvents(1);
-      await vi.waitFor(async () => {
-        expect(await turnOf(turn.id)).toMatchObject({ state: "running", attempts: 1 });
-        expect(model.requests).toHaveLength(1);
-      });
 
-      await sweep();
+      hold.open();
       await stream.ended;
 
-      expect(stream.events).toEqual([
-        { type: "text", text: "First try " },
-        { type: "start-over" },
-        { type: "text", text: "Second try." },
-        { type: "finished", outcome: "done" },
+      expect(stream.events.map((event) => event.type)).toEqual([
+        "text",
+        // The step went on to call a tool, so its text was not the answer.
+        "start-over",
+        "tool-started",
+        "tool-finished",
+        // The second start.
+        "start-over",
+        "text",
+        "finished",
       ]);
       expect((await answered(turn)).events).toEqual([
         { type: "text", text: "Second try." },
         { type: "finished", outcome: "done" },
       ]);
+      expect(await turnOf(turn.id)).toMatchObject({ state: "done", attempts: 2 });
       expect((await messagesOf(chat.id))[1]).toMatchObject({ text: "Second try.", ending: "finished" });
     });
 
-    it("ends the stream as failed and stores an unfinished answer when the last attempt breaks off too", async () => {
+    it("ends the stream as failed and stores an unfinished answer when its last start breaks off too", async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
-      for (let attempt = 1; attempt <= 3; attempt++) model.script({ crash: "The database went away" });
+      databaseFails(3);
       const turn = await ask(ada, null, "Hello");
       const chat = { id: turn.chatId };
-      const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
 
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        await vi.waitFor(() => {
-          expect(model.requests).toHaveLength(attempt);
-        });
-        await sweep();
-      }
-      await stream.ended;
+      const stream = await answered(turn);
 
       expect(stream.events.at(-1)).toEqual({ type: "finished", outcome: "failed" });
       expect(await turnOf(turn.id)).toMatchObject({ state: "failed", attempts: 3 });
-      expect((await messagesOf(chat.id))[1]).toMatchObject({ kind: "answer", ending: "unfinished" });
+      expect((await messagesOf(chat.id))[1]).toMatchObject({ kind: "answer", text: "", ending: "unfinished" });
+      expect(model.requests).toHaveLength(0);
     });
 
     it("stores no second answer when the turn was ended by another run meanwhile", async () => {
@@ -1032,6 +1067,25 @@ describe("Chats (e2e)", () => {
       expect(stream.events).toEqual([{ type: "text", text: "Still writing" }]);
       hold.open();
       await answered(turn);
+    });
+
+    it("leaves a turn it cuts off as it is, for the next boot: nothing is stored, and the queue does not start it again", async () => {
+      const hold = gate();
+      model.script({ text: "Still writing" }, { wait: hold.wait });
+      const turn = await ask(ada, null, "Hello");
+      const chat = { id: turn.chatId };
+      const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
+      await stream.waitForEvents(1);
+
+      // What Nest calls on SIGTERM; the app itself stays up for the tests that follow.
+      await app.get(TurnRunner).onApplicationShutdown();
+      await stream.ended;
+      // Longer than the queue waits before it starts again a turn whose start broke off.
+      await setTimeout(turnTimings.retryDelayMs * 4);
+
+      expect(await turnOf(turn.id)).toMatchObject({ state: "running", attempts: 1 });
+      expect((await messagesOf(chat.id)).map((message) => message.kind)).toEqual(["question"]);
+      expect(model.requests).toHaveLength(1);
     });
   });
 

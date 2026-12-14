@@ -204,6 +204,14 @@ export class ChatsRepository {
     return row;
   }
 
+  /** Puts a running turn back to queued, so the queue's next try of it can claim it. */
+  async requeueTurn(id: string): Promise<void> {
+    await this.db
+      .update(chatTurns)
+      .set({ state: "queued" })
+      .where(and(eq(chatTurns.id, id), eq(chatTurns.state, "running")));
+  }
+
   /** The user whose chat it is; undefined once the chat is gone. */
   async findOwnerId(chatId: string): Promise<string | undefined> {
     const [row] = await this.db.select({ userId: chats.userId }).from(chats).where(eq(chats.id, chatId));

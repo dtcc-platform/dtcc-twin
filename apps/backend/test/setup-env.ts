@@ -21,6 +21,8 @@ process.env["JWT_SECRET"] = randomBytes(32).toString("base64url");
 
 // The stub engine's jobs end when a test says so, so a turn reads them sooner than it would a real job.
 turnTimings.firstJobCheckMs = 250;
+// A test that breaks a turn's start off does not sit out the wait before the queue starts it again.
+turnTimings.retryDelayMs = 50;
 
 async function maintenance(statement: string): Promise<void> {
   const client = new pg.Client({ connectionString: serverUrl });

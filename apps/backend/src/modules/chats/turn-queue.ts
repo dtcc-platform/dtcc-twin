@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { Queue, Worker } from "bullmq";
 import { Valkey } from "iovalkey";
 import type { Env } from "../../config/env.schema.js";
+import { maxAttemptsPerTurn, turnTimings } from "./chats.constants.js";
 import { ChatsRepository } from "./chats.repository.js";
 import { TurnRunner } from "./turn-runner.js";
 
@@ -51,16 +52,29 @@ export class TurnQueue implements OnApplicationBootstrap, OnApplicationShutdown 
     };
     this.queue.on("error", logError);
     this.worker.on("error", logError);
+    // Every start that threw, whether or not the queue tries the turn again.
     this.worker.on("failed", (task, error) => {
-      this.logger.error(`Turn ${task?.data.turnId ?? "unknown"} failed: ${error.message}`, error.stack);
+      this.logger.error(`Turn ${task?.data.turnId ?? "unknown"} broke off: ${error.message}`, error.stack);
     });
   }
 
   /** Adds the turn's task. Not awaited by callers: without Valkey it waits, and the sweep covers a lost one. */
   add(turnId: string): void {
-    // The turn's id is the task's id, so adding a turn that is already waiting changes nothing.
     this.queue
-      .add("turn", { turnId }, { jobId: turnId, removeOnComplete: true, removeOnFail: true })
+      .add(
+        "turn",
+        { turnId },
+        {
+          // The turn's id is the task's id, so adding a turn that is already waiting changes nothing.
+          jobId: turnId,
+          removeOnComplete: true,
+          removeOnFail: true,
+          // A start that throws is tried again by the queue. Its count only stops the tries: the turn's own
+          // `attempts` decides when it is given up, and a turn the queue drops is found again by the sweep.
+          attempts: maxAttemptsPerTurn,
+          backoff: { type: "exponential", delay: turnTimings.retryDelayMs },
+        },
+      )
       .catch((error: unknown) => {
         this.logger.error(`Adding turn ${turnId} to the queue failed: ${String(error)}`);
       });

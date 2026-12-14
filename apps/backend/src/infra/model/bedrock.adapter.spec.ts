@@ -17,10 +17,19 @@ async function* recorded(events: ConverseStreamOutput[]): AsyncIterable<Converse
   yield* events;
 }
 
-async function stepEvents(events: ConverseStreamOutput[], signal = new AbortController().signal): Promise<StepEvent[]> {
-  const result: StepEvent[] = [];
-  for await (const event of toStepEvents(recorded(events), signal)) result.push(event);
-  return result;
+async function stepEvents(events: ConverseStreamOutput[]): Promise<StepEvent[]> {
+  return (await outcome(recorded(events))).events;
+}
+
+/** What a stream gave before it ended, and what it threw if it did not end well. */
+async function outcome(stream: AsyncIterable<ConverseStreamOutput>): Promise<{ events: StepEvent[]; error?: unknown }> {
+  const events: StepEvent[] = [];
+  try {
+    for await (const event of toStepEvents(stream)) events.push(event);
+  } catch (error) {
+    return { events, error };
+  }
+  return { events };
 }
 
 describe("toConverseInput", () => {
@@ -264,44 +273,40 @@ describe("toStepEvents", () => {
     ]);
   });
 
-  it("finishes as aborted, with no usage, when an aborted stream ends without its stop event", async () => {
-    const abort = new AbortController();
-    abort.abort();
-
-    const events = await stepEvents(
-      [
+  it("throws when the stream ends without its stop event, as an aborted request's does, after passing its text on", async () => {
+    const { events, error } = await outcome(
+      recorded([
         { messageStart: { role: "assistant" } },
         { contentBlockDelta: { delta: { text: "Rivers are" }, contentBlockIndex: 0 } },
         { contentBlockDelta: { delta: { text: " among the plan" }, contentBlockIndex: 0 } },
-        { contentBlockDelta: { delta: { text: "et's most" }, contentBlockIndex: 0 } },
-      ],
-      abort.signal,
+      ]),
     );
 
-    expect(events.at(-1)).toEqual({
-      type: "finish",
-      reason: "aborted",
-      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
-    });
-  });
-
-  it("ends with an error when the stream stops early by itself", async () => {
-    const events = await stepEvents([{ contentBlockDelta: { delta: { text: "Rivers" }, contentBlockIndex: 0 } }]);
-
     expect(events).toEqual([
-      { type: "text", text: "Rivers" },
-      { type: "error", message: "The stream ended early" },
+      { type: "text", text: "Rivers are" },
+      { type: "text", text: " among the plan" },
     ]);
+    expect(error).toEqual(new Error("The stream ended early"));
   });
 
-  it("ends with an error for a failure sent inside the stream, and for a stop reason it does not know", async () => {
-    const throttled = await stepEvents([
-      { contentBlockDelta: { delta: { text: "Riv" }, contentBlockIndex: 0 } },
-      { throttlingException: { name: "ThrottlingException", $fault: "client", message: "Too many requests" } },
-    ] as ConverseStreamOutput[]);
-    expect(throttled.at(-1)).toEqual({ type: "error", message: "Too many requests" });
+  it("throws what the stream throws, as the SDK does for a failure sent inside it, after passing its text on", async () => {
+    const throttled = Object.assign(new Error("Too many requests"), { name: "ThrottlingException" });
+    async function* failing(): AsyncIterable<ConverseStreamOutput> {
+      await Promise.resolve();
+      yield { contentBlockDelta: { delta: { text: "Riv" }, contentBlockIndex: 0 } };
+      throw throttled;
+    }
 
-    const unknown = await stepEvents([{ messageStop: { stopReason: "malformed_tool_use" } }]);
-    expect(unknown).toEqual([{ type: "error", message: 'The model stopped with "malformed_tool_use"' }]);
+    const { events, error } = await outcome(failing());
+
+    expect(events).toEqual([{ type: "text", text: "Riv" }]);
+    expect(error).toBe(throttled);
+  });
+
+  it("throws for a stop reason it does not know", async () => {
+    const { events, error } = await outcome(recorded([{ messageStop: { stopReason: "malformed_tool_use" } }]));
+
+    expect(events).toEqual([]);
+    expect(error).toEqual(new Error('The model stopped with "malformed_tool_use"'));
   });
 });

@@ -35,26 +35,20 @@ export class BedrockModelClient implements ModelClient {
       token: { token: settings.apiKey },
       // The key is a bearer token; without this the SDK looks for signing credentials first.
       authSchemePreference: ["httpBearerAuth"],
-      // The turn loop owns the one retry.
-      maxAttempts: 1,
     });
   }
 
+  // A request that was throttled or that the service failed is sent again by the SDK, before any answer arrives.
   async *step(request: StepRequest, signal: AbortSignal): AsyncIterable<StepEvent> {
-    try {
-      const response = await this.client.send(new ConverseStreamCommand(toConverseInput(request, this.settings)), {
-        abortSignal: signal,
-      });
-      if (!response.stream) throw new Error("Converse answered without a stream");
-      yield* toStepEvents(response.stream, signal);
-    } catch (error) {
-      yield signal.aborted ? aborted : { type: "error", message: messageOf(error) };
-    }
+    const response = await this.client.send(new ConverseStreamCommand(toConverseInput(request, this.settings)), {
+      abortSignal: signal,
+    });
+    if (!response.stream) throw new Error("Converse answered without a stream");
+    yield* toStepEvents(response.stream);
   }
 }
 
 const noUsage: Usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-const aborted: StepEvent = { type: "finish", reason: "aborted", usage: noUsage };
 
 export function toConverseInput(request: StepRequest, settings: BedrockSettings): ConverseStreamCommandInput {
   return {
@@ -103,11 +97,11 @@ function thinkingFields({
   return undefined;
 }
 
-/** Turns Converse's stream into step events. Thinking blocks are dropped: only text is passed on. */
-export async function* toStepEvents(
-  stream: AsyncIterable<ConverseStreamOutput>,
-  signal: AbortSignal,
-): AsyncIterable<StepEvent> {
+/**
+ * Turns Converse's stream into step events. Thinking blocks are dropped: only text is passed on. A failure the
+ * service sends inside the stream is thrown by the SDK as the stream is read.
+ */
+export async function* toStepEvents(stream: AsyncIterable<ConverseStreamOutput>): AsyncIterable<StepEvent> {
   let reason: FinishReason | undefined;
   let stopReason: string | undefined;
   let usage = noUsage;
@@ -138,24 +132,13 @@ export async function* toStepEvents(
         cacheReadTokens: cacheReadInputTokens ?? 0,
         cacheWriteTokens: cacheWriteInputTokens ?? 0,
       };
-    } else {
-      const failure =
-        event.internalServerException ??
-        event.modelStreamErrorException ??
-        event.validationException ??
-        event.throttlingException ??
-        event.serviceUnavailableException;
-      if (failure) {
-        yield { type: "error", message: failure.message };
-        return;
-      }
     }
   }
 
-  // An aborted request does not throw: its stream ends with no stop event and no usage.
-  if (stopReason === undefined) yield signal.aborted ? aborted : { type: "error", message: "The stream ended early" };
-  else if (reason === undefined) yield { type: "error", message: `The model stopped with "${stopReason}"` };
-  else yield { type: "finish", reason, usage };
+  // The SDK does not throw for a request aborted while it streams: its stream ends with no stop event.
+  if (stopReason === undefined) throw new Error("The stream ended early");
+  if (reason === undefined) throw new Error(`The model stopped with "${stopReason}"`);
+  yield { type: "finish", reason, usage };
 }
 
 // A call with no arguments sends no input at all. Input that is not JSON is passed on as it came: the loop
@@ -167,8 +150,4 @@ function parseInput(input: string): unknown {
   } catch {
     return input;
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 }
