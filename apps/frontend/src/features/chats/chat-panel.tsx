@@ -17,18 +17,14 @@ import { Composer } from "./composer/composer.tsx";
 import { History } from "./history/history.tsx";
 import { MessageList } from "./messages/message-list.tsx";
 import { Suggestions } from "./suggestions/suggestions.tsx";
-import { answeringTurnId, type TurnStream } from "./turn-stream.ts";
+import { answeringTurnId } from "./turn-stream.ts";
 
 const workspaceRoute = getRouteApi("/");
 
-type ChatPanelProps = {
-  /** The answer being written in the address's chat, which the workspace follows also while this panel is closed. */
-  stream: TurnStream;
-  onClose: () => void;
-};
+type ChatPanelProps = { onClose: () => void };
 
 /** Lurkie: a chat with the agent about the open project, and the user's earlier chats. */
-export function ChatPanel({ stream, onClose }: ChatPanelProps) {
+export function ChatPanel({ onClose }: ChatPanelProps) {
   const me = useQuery(authQueries.me());
 
   if (!me.data) {
@@ -46,10 +42,10 @@ export function ChatPanel({ stream, onClose }: ChatPanelProps) {
       </FloatingCard>
     );
   }
-  return <Chats active={me.data.status === "active"} stream={stream} onClose={onClose} />;
+  return <Chats active={me.data.status === "active"} onClose={onClose} />;
 }
 
-function Chats({ active, stream, onClose }: ChatPanelProps & { active: boolean }) {
+function Chats({ active, onClose }: ChatPanelProps & { active: boolean }) {
   const { chat: linkedId } = workspaceRoute.useSearch();
   const navigate = workspaceRoute.useNavigate();
   const project = useOpenProject();
@@ -139,7 +135,6 @@ function Chats({ active, stream, onClose }: ChatPanelProps & { active: boolean }
         <Chat
           active={active}
           chat={chat}
-          stream={stream}
           loading={project.status === "pending" || (linkedId !== undefined && linked.isPending)}
         />
       )}
@@ -147,9 +142,9 @@ function Chats({ active, stream, onClose }: ChatPanelProps & { active: boolean }
   );
 }
 
-type ChatProps = { active: boolean; chat: ChatRecord | undefined; stream: TurnStream; loading: boolean };
+type ChatProps = { active: boolean; chat: ChatRecord | undefined; loading: boolean };
 
-function Chat({ active, chat, stream, loading }: ChatProps) {
+function Chat({ active, chat, loading }: ChatProps) {
   const navigate = workspaceRoute.useNavigate();
   const project = useOpenProject();
   const { versionId, area } = useOpenArea();
@@ -223,7 +218,7 @@ function Chat({ active, chat, stream, loading }: ChatProps) {
                   ? { text: ask.variables.question.text, areaName: area?.name ?? null, inProject }
                   : undefined
               }
-              stream={beingAnswered ? stream : undefined}
+              answering={beingAnswered}
               onTryAgain={answering || unavailable !== undefined || readOnly ? undefined : sendAsItIs}
             />
           )}

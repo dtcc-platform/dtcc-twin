@@ -1,7 +1,7 @@
 import type { ChatStreamEvent } from "@repo/contracts";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { agentResultQueries } from "@/api/agent-results";
 import { areaQueries } from "@/api/areas";
 import { authQueries } from "@/api/auth";
@@ -93,4 +93,14 @@ function onTurnEvent(
       openArea(createdAreaId);
     });
   }
+}
+
+/** The answer `TurnStreamProvider` follows, kept in context so its events re-render only the parts that show it. */
+export const TurnStreamContext = createContext<TurnStream | null>(null);
+
+/** The answer being written in the chat the address names, as `TurnStreamProvider` follows it. */
+export function useFollowedTurnStream(): TurnStream {
+  const stream = useContext(TurnStreamContext);
+  if (!stream) throw new Error("useFollowedTurnStream must be used within a TurnStreamProvider");
+  return stream;
 }

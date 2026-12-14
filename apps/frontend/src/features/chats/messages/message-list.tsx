@@ -2,7 +2,7 @@ import type { ChatTurn, QuestionContext } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { AreaChip } from "../area-chip/area-chip.tsx";
-import type { TurnStream } from "../turn-stream.ts";
+import { useFollowedTurnStream } from "../use-turn-stream.ts";
 import { AnswerText } from "./answer-text/answer-text.tsx";
 import { Offers } from "./offers/offers.tsx";
 import { RunningLine } from "./running-line/running-line.tsx";
@@ -11,17 +11,16 @@ type MessageListProps = {
   turns: ChatTurn[];
   /** A question on its way to the chat, shown at once, with the area it is asked about. */
   sending: { text: string; areaName: string | null; inProject: boolean } | undefined;
-  /** The answer being written to the last question, if one is. */
-  stream: TurnStream | undefined;
+  /** Whether the answer to the last question is being written. */
+  answering: boolean;
   /** Asks a question again as a new one. Absent while nothing can be sent. */
   onTryAgain: ((question: string) => void) | undefined;
 };
 
 /** A chat's questions and answers, oldest first, ending with the answer that is still being written. */
-export function MessageList({ turns, sending, stream, onTryAgain }: MessageListProps) {
+export function MessageList({ turns, sending, answering, onTryAgain }: MessageListProps) {
   // Only the last answer can be tried again: a new question after it has moved the chat on.
   const last = sending === undefined ? turns.at(-1) : undefined;
-  const [running] = stream?.tools ?? [];
 
   return (
     <ol className="flex flex-col gap-3.5" aria-live="polite">
@@ -60,18 +59,27 @@ export function MessageList({ turns, sending, stream, onTryAgain }: MessageListP
           <Question text={sending.text} area={sending.inProject ? { name: sending.areaName } : undefined} />
         </li>
       )}
-      {(stream !== undefined || sending !== undefined) && (
-        <li className="flex flex-col gap-2">
-          {stream?.text && <AnswerText text={stream.text} />}
-          {running ? (
-            <RunningLine key={running.id} tool={running} />
-          ) : (
-            !stream?.text && <FixedLine>Lurkie is thinking…</FixedLine>
-          )}
-          {stream?.reconnecting && <FixedLine>Reconnecting…</FixedLine>}
-        </li>
-      )}
+      {(answering || sending !== undefined) && <Writing answering={answering} />}
     </ol>
+  );
+}
+
+// Alone in reading the stream, so its events re-render only this, not the answers above.
+function Writing({ answering }: { answering: boolean }) {
+  const followed = useFollowedTurnStream();
+  const stream = answering ? followed : undefined;
+  const [running] = stream?.tools ?? [];
+
+  return (
+    <li className="flex flex-col gap-2">
+      {stream?.text && <AnswerText text={stream.text} />}
+      {running ? (
+        <RunningLine key={running.id} tool={running} />
+      ) : (
+        !stream?.text && <FixedLine>Lurkie is thinking…</FixedLine>
+      )}
+      {stream?.reconnecting && <FixedLine>Reconnecting…</FixedLine>}
+    </li>
   );
 }
 
