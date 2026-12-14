@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import type { CreateLayerBody, Layer, LayerPage, OffsetPaginationQuery, UpdateLayerBody } from "@repo/contracts";
 import { AgentResultsService } from "../../agent-results/agent-results.service.js";
 import { JobsService } from "../../jobs/jobs.service.js";
@@ -32,8 +32,12 @@ export class LayersService {
     if (body.jobId !== undefined && !(await this.jobs.exists(userId, body.jobId))) {
       throw new NotFoundException(`Job ${body.jobId} not found`);
     }
-    if (body.agentResultId !== undefined && !(await this.agentResults.exists(userId, body.agentResultId))) {
-      throw new NotFoundException(`Agent result ${body.agentResultId} not found`);
+    if (body.agentResultId !== undefined) {
+      const made = await this.agentResults.find(userId, body.agentResultId);
+      if (!made) throw new NotFoundException(`Agent result ${body.agentResultId} not found`);
+      if (made.format !== "geojson") {
+        throw new BadRequestException(`A ${made.format} file cannot go on the map. Only a geojson can`);
+      }
     }
     const layer = await this.repository.insert(userId, areaId, body);
     if (!layer) throw new NotFoundException(`Area ${areaId} not found`);

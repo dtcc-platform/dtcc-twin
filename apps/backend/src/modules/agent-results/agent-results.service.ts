@@ -35,10 +35,6 @@ export class AgentResultsService {
     return this.repository.findById(userId, id);
   }
 
-  async exists(userId: string, id: string): Promise<boolean> {
-    return (await this.repository.findById(userId, id)) !== undefined;
-  }
-
   /** Stores a file the agent made: the file first, then its row, so no row is ever without its file. */
   async create(userId: string, values: Omit<NewAgentResult, "size">, content: Uint8Array): Promise<AgentResult> {
     const id = await this.repository.newId();

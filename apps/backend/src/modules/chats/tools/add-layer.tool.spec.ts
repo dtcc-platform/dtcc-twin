@@ -1,11 +1,21 @@
-import { NotFoundException } from "@nestjs/common";
-import type { Area, CreateLayerBody, Dataset, Job, Layer, UpdateAreaBody, UpdateLayerBody } from "@repo/contracts";
+import { BadRequestException, NotFoundException } from "@nestjs/common";
+import type {
+  AgentResult,
+  Area,
+  CreateLayerBody,
+  Dataset,
+  Job,
+  Layer,
+  UpdateAreaBody,
+  UpdateLayerBody,
+} from "@repo/contracts";
 import { describe, expect, it } from "vitest";
 import { AddLayerTool } from "./add-layer.tool.js";
 import { ChatResults } from "./chat-results.js";
 import type { ToolContext } from "./tool.js";
 
 const jobId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a80";
+const madeId = "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a83";
 const centrum = area("0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a81", "Centrum", 11.965);
 const haga = area("0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a82", "Haga", 11.97);
 
@@ -31,12 +41,15 @@ type Options = {
   /** The open version's areas; "Haga", which is open, and "Centrum" unless said. */
   areas?: Area[];
   catalogueDown?: boolean;
+  /** A file the agent made in this chat from the job, for "Centrum". */
+  made?: Partial<AgentResult>;
 };
 
 function setup(options: Options = {}) {
   const created: { areaId: string; body: CreateLayerBody }[] = [];
   const updated: { id: string; changes: UpdateLayerBody }[] = [];
   const areaChanges: { id: string; changes: UpdateAreaBody }[] = [];
+  const made = options.made && ({ id: madeId, chatId: "chat-1", areaId: centrum.id, ...options.made } as AgentResult);
   const job = { id: jobId, dataset: "buildings", state: "completed", artifactFormat: "geojson", ...options.job } as Job;
   const jobs = {
     get: (_userId: string, id: string) =>
@@ -45,7 +58,12 @@ function setup(options: Options = {}) {
   const layers = {
     findByJob: (_userId: string, areaId: string, id: string) =>
       Promise.resolve(areaId === centrum.id && id === jobId ? options.layer : undefined),
+    findByAgentResult: () => Promise.resolve(undefined),
     create: (_userId: string, areaId: string, body: CreateLayerBody) => {
+      // As LayersService refuses a file the map cannot draw.
+      if (made && body.agentResultId === made.id && made.format !== "geojson") {
+        return Promise.reject(new BadRequestException(`A ${made.format} file cannot go on the map`));
+      }
       created.push({ areaId, body });
       return Promise.resolve({ id: "layer-1", ...body });
     },
@@ -69,6 +87,7 @@ function setup(options: Options = {}) {
   const context = {
     signal: new AbortController().signal,
     userId: "user-1",
+    chatId: "chat-1",
     areaId: haga.id,
     areas: () => Promise.resolve(options.areas ?? [haga, centrum]),
     resultArea: () => {
@@ -77,8 +96,7 @@ function setup(options: Options = {}) {
       return Promise.resolve({ gone: false, id: options.ranOn ?? centrum.id });
     },
   } as unknown as ToolContext;
-  // None of these results is one the agent made.
-  const agentResults = { find: () => Promise.resolve(undefined) };
+  const agentResults = { find: (_userId: string, id: string) => Promise.resolve(id === madeId ? made : undefined) };
   const tool = new AddLayerTool(
     jobs as never,
     layers as never,
@@ -198,6 +216,18 @@ describe("add_layer", () => {
     );
     const running = setup({ job: { state: "running" } });
     await expect(running.tool.execute({ result: jobId }, running.context)).rejects.toThrow("has not completed");
+  });
+
+  it("refuses a file the agent made that the map cannot draw, and changes nothing", async () => {
+    const { tool, context, created, areaChanges } = setup({
+      made: { format: "csv", title: "Heights" },
+      areas: [haga, { ...centrum, visible: false }],
+    });
+
+    await expect(tool.execute({ result: madeId }, context)).rejects.toThrow("csv");
+    expect(created).toEqual([]);
+    // Its area stays hidden: nothing was shown for a layer that was never added.
+    expect(areaChanges).toEqual([]);
   });
 
   it("refuses a result that is not the user's", async () => {

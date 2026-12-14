@@ -25,8 +25,8 @@ const layerNameSchema = z.string().trim().min(1).max(100);
 const layerColorSchema = z.string().regex(/^#[0-9a-f]{6}$/i);
 
 /**
- * Any of the user's jobs, whatever its state, under a name such as its Dataset's title; or one of the user's agent
- * results in place of the job. Starts shown and opaque; without a color, it gets the next of the palette, so an
+ * Any of the user's jobs, whatever its state, under a name such as its Dataset's title; or one of the user's geojson
+ * agent results in place of the job. Starts shown and opaque; without a color, it gets the next of the palette, so an
  * area's layers start out different.
  */
 export const createLayerBodySchema = z

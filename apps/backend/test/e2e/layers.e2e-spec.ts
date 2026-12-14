@@ -59,6 +59,17 @@ describe("Layers (e2e)", () => {
     return job.id;
   }
 
+  // Agent results come from the agent's scripts, which these tests don't run, so a row stands in for one.
+  async function createAgentResult(email: string, format: string): Promise<string> {
+    const [made] = await query<{ id: string }>(
+      `insert into agent_results (user_id, made_from_id, title, format, size)
+       select id, gen_random_uuid(), 'Tall buildings', $2, 1 from users where email = $1 returning id`,
+      [email, format],
+    );
+    if (!made) throw new Error(`No user ${email}`);
+    return made.id;
+  }
+
   // An area drawn in a new project's "Version 1", where the tests add their layers.
   async function newArea(agent: Agent): Promise<{ version: Version; area: Area }> {
     const project = projectSchema.parse((await agent.post("/api/projects").send({}).expect(201)).body);
@@ -249,6 +260,54 @@ describe("Layers (e2e)", () => {
       expect(errorResponseSchema.parse(missing.body).error.message).toContain("Job");
       expect(await layers(ada, area.id)).toEqual([]);
       expect(await editedAt(ada, version)).toEqual(before);
+    });
+
+    it("adds a layer for a geojson the agent made", async () => {
+      const { area } = await newArea(ada);
+      const made = await createAgentResult("ada@example.com", "geojson");
+
+      const response = await ada
+        .post(`/api/areas/${area.id}/layers`)
+        .send({ agentResultId: made, name: "Tall" })
+        .expect(201);
+
+      expect(layerSchema.parse(response.body)).toMatchObject({ areaId: area.id, jobId: null, agentResultId: made });
+    });
+
+    it("refuses a file the agent made that the map cannot draw, says why, and adds nothing", async () => {
+      const { version, area } = await newArea(ada);
+      const before = await editedAt(ada, version);
+
+      // A png the agent made is a picture with no place on the map, unlike a job's raster.
+      for (const format of ["csv", "pdf", "png"]) {
+        const made = await createAgentResult("ada@example.com", format);
+        const response = await ada
+          .post(`/api/areas/${area.id}/layers`)
+          .send({ agentResultId: made, name: "Tall" })
+          .expect(400);
+        expect(errorResponseSchema.parse(response.body).error.message).toContain(format);
+      }
+
+      expect(await layers(ada, area.id)).toEqual([]);
+      expect(await editedAt(ada, version)).toEqual(before);
+    });
+
+    it("answers NOT_FOUND for another user's agent result, as for one that does not exist, and adds nothing", async () => {
+      const { area } = await newArea(ada);
+      const graces = await createAgentResult("grace@example.com", "geojson");
+
+      const other = await ada
+        .post(`/api/areas/${area.id}/layers`)
+        .send({ agentResultId: graces, name: "Tall" })
+        .expect(404);
+      const missing = await ada
+        .post(`/api/areas/${area.id}/layers`)
+        .send({ agentResultId: missingId, name: "Tall" })
+        .expect(404);
+
+      expect(errorResponseSchema.parse(other.body).error.message).toContain("Agent result");
+      expect(errorResponseSchema.parse(missing.body).error.message).toContain("Agent result");
+      expect(await layers(ada, area.id)).toEqual([]);
     });
   });
 
