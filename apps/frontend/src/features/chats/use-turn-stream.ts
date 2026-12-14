@@ -55,18 +55,23 @@ export function useTurnStream(linkedChatId: string | undefined): TurnStream {
       }
     };
 
-    void chatStreams.turn(
+    const following = chatStreams.turn(
       turnId,
       {
         onOpen: () => show({ type: "connected" }),
         onEvent: (event) => {
           show(event);
-          onTurnEvent(event, client, chatId, openArea);
+          onTurnEvent(event, client, openArea);
         },
         onLost: () => show({ type: "disconnected" }),
       },
       controller.signal,
     );
+    // Ended, by the last event or a refusal: the turns read again hold the answer, or show the chat is gone. The
+    // streamed text shows until they do.
+    void following.then(() => {
+      if (!controller.signal.aborted) void client.invalidateQueries({ queryKey: chatQueries.turns(chatId).queryKey });
+    });
     return () => {
       controller.abort();
     };
@@ -76,14 +81,7 @@ export function useTurnStream(linkedChatId: string | undefined): TurnStream {
 }
 
 /** What an event asks for beyond showing it: reads again what it changed on the server, and opens an area it created. */
-function onTurnEvent(
-  event: ChatStreamEvent,
-  client: QueryClient,
-  chatId: string,
-  openArea: (areaId: string) => void,
-): void {
-  // The answer is stored once the turn has finished: the streamed text shows until the turns read again hold it.
-  if (event.type === "finished") void client.invalidateQueries({ queryKey: chatQueries.turns(chatId).queryKey });
+function onTurnEvent(event: ChatStreamEvent, client: QueryClient, openArea: (areaId: string) => void): void {
   if (event.type !== "tool-finished") return;
 
   // A tool can have added an area or a layer, or shown or hidden one: the workspace reads them again.
