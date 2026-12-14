@@ -37,7 +37,7 @@ export class CreateAreaTool implements Tool<Input> {
   readonly description =
     "Creates an area in the open version from one of the user's saved areas, from coordinates, or from a place " +
     "find_place returned. Use it when the user asks for an area. For a place name, only after the user has " +
-    "agreed to the place and its size. An area above 25 km² is refused.";
+    `agreed to the place and its size. An area above ${String(maxAreaSquareKilometres)} km² is refused.`;
   readonly input = input;
 
   constructor(

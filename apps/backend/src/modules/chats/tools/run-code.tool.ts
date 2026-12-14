@@ -344,8 +344,8 @@ async function bufferOf(content: Readable, left: number): Promise<Buffer> {
     if (size > left) {
       content.destroy();
       throw new BadRequestException(
-        "The result files add up to more than 100 MB, which is more than can be worked on here in one call. " +
-          "Name fewer or smaller results, or offer the download",
+        `The result files add up to more than ${megabytes(maxSandboxFileBytes)} MB, which is more than can be ` +
+          "worked on here in one call. Name fewer or smaller results, or offer the download",
       );
     }
     pieces.push(piece);
