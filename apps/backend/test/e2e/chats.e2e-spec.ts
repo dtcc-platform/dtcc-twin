@@ -510,8 +510,8 @@ describe("Chats (e2e)", () => {
       const turn = await ask(ada, null, "Hello");
       const chat = { id: turn.chatId };
       const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
-      // Its first text has arrived, so the model has been asked and is now held.
-      await stream.waitForEvents(1);
+      // Its first text has arrived, after the step's start, so the model has been asked and is now held.
+      await stream.waitForEvents(2);
       expect(app.get(TurnRunner).isRunning(turn.id)).toBe(true);
 
       await ada.delete(`/api/chats/${chat.id}`).expect(204);
@@ -932,7 +932,7 @@ describe("Chats (e2e)", () => {
       const chat = { id: turn.chatId };
       const stream = await answered(turn);
 
-      expect(stream.events).toEqual([{ type: "finished", outcome: "failed" }]);
+      expect(stream.events).toEqual([{ type: "step-started" }, { type: "finished", outcome: "failed" }]);
       expect((await messagesOf(chat.id))[1]).toMatchObject({ kind: "answer", text: "", ending: "unfinished" });
       // One request and one start: asking the turn again would repeat its tools and its cost.
       expect(model.requests).toHaveLength(1);
@@ -982,7 +982,7 @@ describe("Chats (e2e)", () => {
       expect(model.requests).toHaveLength(1);
     });
 
-    it("starts the answer over for a stream that is still open, and a later connect gets only the new text", async () => {
+    it("marks each step of every start on a stream that only grows, and a later connect gets all of it", async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
       // The first start breaks off when it stores its tool call, after its streams were told of the call.
       vi.spyOn(app.get(ChatsRepository), "insertToolCalls").mockRejectedValueOnce(new Error("The database went away"));
@@ -1001,21 +1001,18 @@ describe("Chats (e2e)", () => {
       hold.open();
       await stream.ended;
 
-      expect(stream.events.map((event) => event.type)).toEqual([
-        "text",
-        // The step went on to call a tool, so its text was not the answer.
-        "start-over",
-        "tool-started",
-        "tool-finished",
-        // The second start.
-        "start-over",
-        "text",
-        "finished",
-      ]);
-      expect((await answered(turn)).events).toEqual([
+      const whole = [
+        { type: "step-started" },
+        { type: "text", text: "First try " },
+        { type: "tool-started" },
+        { type: "tool-finished" },
+        // The second start: a step of its own, whose text replaces what the client shows.
+        { type: "step-started" },
         { type: "text", text: "Second try." },
         { type: "finished", outcome: "done" },
-      ]);
+      ];
+      expect(stream.events).toMatchObject(whole);
+      expect((await answered(turn)).events).toMatchObject(whole);
       expect(await turnOf(turn.id)).toMatchObject({ state: "done", attempts: 2 });
       expect((await messagesOf(chat.id))[1]).toMatchObject({ text: "Second try.", ending: "finished" });
     });
@@ -1058,13 +1055,13 @@ describe("Chats (e2e)", () => {
       model.script({ text: "Still writing" }, { wait: hold.wait });
       const turn = await ask(ada, null, "Hello");
       const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
-      await stream.waitForEvents(1);
+      await stream.waitForEvents(2);
 
       // What Nest calls before it closes the HTTP server, which waits for every open response.
       app.get(TurnStreams).beforeApplicationShutdown();
       await stream.ended;
 
-      expect(stream.events).toEqual([{ type: "text", text: "Still writing" }]);
+      expect(stream.events).toEqual([{ type: "step-started" }, { type: "text", text: "Still writing" }]);
       hold.open();
       await answered(turn);
     });
@@ -1075,7 +1072,7 @@ describe("Chats (e2e)", () => {
       const turn = await ask(ada, null, "Hello");
       const chat = { id: turn.chatId };
       const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
-      await stream.waitForEvents(1);
+      await stream.waitForEvents(2);
 
       // What Nest calls on SIGTERM; the app itself stays up for the tests that follow.
       await app.get(TurnRunner).onApplicationShutdown();
@@ -1146,6 +1143,7 @@ describe("Chats (e2e)", () => {
       expect(stream.status).toBe(200);
       expect(stream.contentType).toContain("text/event-stream");
       expect(stream.events).toEqual([
+        { type: "step-started" },
         { type: "text", text: "There are " },
         { type: "text", text: "35 " },
         { type: "text", text: "Datasets." },
@@ -1158,15 +1156,16 @@ describe("Chats (e2e)", () => {
       model.script({ text: "There are " }, { text: "35 " }, { wait: hold.wait }, { text: "Datasets." });
       const turn = await ask(ada, null, "Which Datasets do you have?");
       const first = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
-      await first.waitForEvents(2);
+      await first.waitForEvents(3);
 
       // A reload, or a second tab, while the answer is still being written.
       const second = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
-      await second.waitForEvents(2);
+      await second.waitForEvents(3);
       hold.open();
       await Promise.all([first.ended, second.ended]);
 
       const whole = [
+        { type: "step-started" },
         { type: "text", text: "There are " },
         { type: "text", text: "35 " },
         { type: "text", text: "Datasets." },
@@ -1182,7 +1181,7 @@ describe("Chats (e2e)", () => {
       const turn = await ask(ada, null, "Which Datasets do you have?");
       const chat = { id: turn.chatId };
       const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
-      await stream.waitForEvents(1);
+      await stream.waitForEvents(2);
 
       await stream.close();
       hold.open();
@@ -1198,6 +1197,7 @@ describe("Chats (e2e)", () => {
 
       const replayed = await answered(turn);
       expect(replayed.events).toEqual([
+        { type: "step-started" },
         { type: "text", text: "Done." },
         { type: "finished", outcome: "done" },
       ]);
@@ -1217,14 +1217,16 @@ describe("Chats (e2e)", () => {
         const turn = await ask(ada, null, "Hello");
         const stream = await openStream(app, `/api/chats/turns/${turn.id}/stream`, adaAuth);
 
+        await stream.waitForEvents(1);
         await vi.waitFor(() => {
           expect(stream.raw()).toContain(": heartbeat\n\n");
         });
-        expect(stream.events).toEqual([]);
+        expect(stream.events).toEqual([{ type: "step-started" }]);
         hold.open();
         await stream.ended;
 
         expect(stream.events).toEqual([
+          { type: "step-started" },
           { type: "text", text: "Done." },
           { type: "finished", outcome: "done" },
         ]);

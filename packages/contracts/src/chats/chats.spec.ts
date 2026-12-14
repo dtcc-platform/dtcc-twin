@@ -174,7 +174,7 @@ describe("chatStreamEventSchema", () => {
       { type: "tool-finished", id: "call-2", createdAreaId: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a81" },
       { type: "finished", outcome: "done" },
       { type: "finished", outcome: "failed" },
-      { type: "start-over" },
+      { type: "step-started" },
     ];
 
     for (const event of events) expect(chatStreamEventSchema.parse(event)).toEqual(event);
@@ -183,5 +183,6 @@ describe("chatStreamEventSchema", () => {
   it("rejects an unknown kind and a stopped ending", () => {
     expect(chatStreamEventSchema.safeParse({ type: "heartbeat" }).success).toBe(false);
     expect(chatStreamEventSchema.safeParse({ type: "finished", outcome: "stopped" }).success).toBe(false);
+    expect(chatStreamEventSchema.safeParse({ type: "start-over" }).success).toBe(false);
   });
 });

@@ -239,6 +239,7 @@ describe("Chat tools (e2e)", () => {
     expect(step?.system).toContain("- trees: Trees. Tree heights. Web formats: tif, png.");
     expect(engine.submissions).toEqual([]);
     expect(stream.events).toEqual([
+      { type: "step-started" },
       { type: "text", text: "Buildings and Trees." },
       { type: "finished", outcome: "done" },
     ]);
@@ -301,8 +302,15 @@ describe("Chat tools (e2e)", () => {
       required: [],
     });
     expect(engine.submissions).toEqual([]);
-    expect(stream.events.map((event) => event.type)).toEqual(["tool-started", "tool-finished", "text", "finished"]);
-    expect(stream.events[0]).toMatchObject({ label: "Looking up Buildings", subject: null });
+    expect(stream.events.map((event) => event.type)).toEqual([
+      "step-started",
+      "tool-started",
+      "tool-finished",
+      "step-started",
+      "text",
+      "finished",
+    ]);
+    expect(stream.events[1]).toMatchObject({ label: "Looking up Buildings", subject: null });
   });
 
   it("runs a Dataset on the open area as an ordinary job, waits for it, and answers from its manifest", async () => {
@@ -340,20 +348,21 @@ describe("Chat tools (e2e)", () => {
     expect(output.result).toBe(jobs.items[0]?.id);
     expect(output.manifest.artifacts.length).toBeGreaterThan(0);
 
-    // What a step said before it called a tool is not the answer: the streams are told to drop it.
+    // What a step said before it called a tool is not the answer: the next step's start tells the client so.
     expect(stream.events.map((event) => event.type)).toEqual([
+      "step-started",
       "text",
-      "start-over",
       "tool-started",
       "tool-finished",
+      "step-started",
       "text",
       "finished",
     ]);
-    expect(stream.events[4]).toEqual({ type: "text", text: "There are 9." });
-    // A stream that connects now gets the answer without it.
+    expect(stream.events[5]).toEqual({ type: "text", text: "There are 9." });
+    // A stream that connects now gets the same events: the stream only grows.
     const late = await follow(turn);
     await late.ended;
-    expect(late.events.filter((event) => event.type === "text")).toEqual([{ type: "text", text: "There are 9." }]);
+    expect(late.events).toEqual(stream.events);
 
     const messages = await stored(chat.id);
     expect(messages.map((message) => message.kind)).toEqual(["question", "tools", "answer"]);
@@ -412,32 +421,34 @@ describe("Chat tools (e2e)", () => {
       { dataset: "trees", artifact_format: "tif" },
     ]);
     expect(model.requests).toHaveLength(1);
-    await stream.waitForEvents(3);
+    await stream.waitForEvents(4);
     const started = stream.events.map((event) => (event.type === "tool-started" ? event.id : ""));
 
     // The second job ends first: it is shown as finished then, while the other two are still running.
     engine.completeJob(engine.submissions[1]?.jobId ?? "", geojsonPackage);
-    await stream.waitForEvents(4);
-    expect(stream.events[3]).toEqual({ type: "tool-finished", id: started[1] });
+    await stream.waitForEvents(5);
+    expect(stream.events[4]).toEqual({ type: "tool-finished", id: started[2] });
     expect(model.requests).toHaveLength(1);
     engine.completeJob(engine.submissions[2]?.jobId ?? "", geojsonPackage);
     engine.completeJob(engine.submissions[0]?.jobId ?? "", geojsonPackage);
     await stream.ended;
 
     expect(stream.events.map((event) => event.type)).toEqual([
+      "step-started",
       "tool-started",
       "tool-started",
       "tool-started",
       "tool-finished",
       "tool-finished",
       "tool-finished",
+      "step-started",
       "text",
       "finished",
     ]);
     const finished = stream.events.flatMap((event) => (event.type === "tool-finished" ? [event.id] : []));
-    expect(finished[0]).toBe(started[1]);
-    expect([...finished].sort()).toEqual([...started].sort());
-    expect(stream.events[0]).toMatchObject({ label: "Running Trees on haga" });
+    expect(finished[0]).toBe(started[2]);
+    expect([...finished].sort()).toEqual(started.filter((id) => id !== "").sort());
+    expect(stream.events[1]).toMatchObject({ label: "Running Trees on haga" });
     expect(resultsIn(1).map((result) => result.isError)).toEqual([false, false, false]);
   });
 
@@ -640,7 +651,7 @@ describe("Chat tools (e2e)", () => {
       await stream.ended;
 
       expect(model.requests).toHaveLength(1);
-      expect(stream.events).toEqual([{ type: "finished", outcome: "failed" }]);
+      expect(stream.events).toEqual([{ type: "step-started" }, { type: "finished", outcome: "failed" }]);
       expect((await stored(chat.id)).at(-1)).toMatchObject({ kind: "answer", text: "", ending: "unfinished" });
       await stillAnswers(chat.id, where);
     });
@@ -691,7 +702,7 @@ describe("Chat tools (e2e)", () => {
         await stream.ended;
 
         expect(model.requests).toHaveLength(1);
-        expect(stream.events).toEqual([{ type: "finished", outcome: "failed" }]);
+        expect(stream.events).toEqual([{ type: "step-started" }, { type: "finished", outcome: "failed" }]);
         expect((await stored(chat.id)).at(-1)).toMatchObject({ kind: "answer", text: "", ending: "unfinished" });
         turnTimings.stepSilenceLimitMs = usual;
         await stillAnswers(chat.id, where);

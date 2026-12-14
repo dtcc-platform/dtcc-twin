@@ -154,7 +154,7 @@ describe("Chat reuse of earlier runs (e2e)", () => {
     const first = await asked(ada, adaAuth, "How many buildings?");
     const engineJobId = await submitted(1);
     const second = await asked(ada, adaAuth, "How many buildings here?");
-    await second.stream.waitForEvents(1);
+    await second.stream.waitForEvents(2);
     // Both turns wait on the one job; neither has gone back to the model.
     expect(model.requests).toHaveLength(2);
     expect(engine.submissions).toHaveLength(1);

@@ -96,7 +96,6 @@ export class TurnRunner implements OnApplicationShutdown {
   }
 
   private async answer(turn: ClaimedTurn, signal: AbortSignal): Promise<void> {
-    this.streams.startOver(turn.id);
     if (!this.model || turn.attempts > maxAttemptsPerTurn) {
       await this.end(turn, "", "failed", []);
       return;
@@ -126,9 +125,8 @@ export class TurnRunner implements OnApplicationShutdown {
           else this.logger.warn(`Turn ${turn.id} ended unfinished: the model stopped with "${reason ?? "nothing"}"`);
           break;
         }
-        // The step called tools, so what it said was not the answer: the streams drop it.
+        // The step called tools, so what it said was not the answer.
         text = "";
-        if (asked.said !== "") this.streams.startOver(turn.id);
         // The step's row is stored with the first of its calls to have results, and the rest of them join it.
         let storedStep: { id: string } | { text: string } = { text: asked.said };
         const { results, waitedOut } = await this.tools.run(
@@ -183,6 +181,7 @@ export class TurnRunner implements OnApplicationShutdown {
     modelRequests: ModelRequest[],
   ): Promise<{ said: string; calls: ToolCall[]; reason?: FinishReason; failure?: string }> {
     if (!this.model) return { said: "", calls: [], failure: "no model is configured" };
+    this.streams.add(turnId, { type: "step-started" });
     const silent = new AbortController();
     const timer = setTimer(() => {
       silent.abort();

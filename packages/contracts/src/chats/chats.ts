@@ -127,8 +127,9 @@ export const chatStreamEventSchema = z.discriminatedUnion("type", [
   // `createdAreaId` when the tool created an area: a workspace watching the answer opens it.
   z.object({ type: z.literal("tool-finished"), id: z.string(), createdAreaId: z.uuid().optional() }),
   z.object({ type: z.literal("finished"), outcome: z.enum(["done", "failed"]) }),
-  // Drop the text received so far: the answer is being written again, or what was said so far was not the answer.
-  z.object({ type: z.literal("start-over") }),
+  // Sent before each request to the model. Only the last step's text is the answer, so a client shows only the
+  // current step: what it shows of an earlier one is dropped.
+  z.object({ type: z.literal("step-started") }),
 ]);
 export type ChatStreamEvent = z.infer<typeof chatStreamEventSchema>;
 

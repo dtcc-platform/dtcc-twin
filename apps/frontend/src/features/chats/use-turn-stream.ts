@@ -49,8 +49,9 @@ export function useTurnStream(chatId: string, turnId: string | null): TurnStream
           failures = 0;
           for await (const event of events) {
             if (event.type === "finished") return;
-            // The answer starts again, or what a step said before calling a tool was not the answer.
-            if (event.type === "start-over") setStream({ turnId: id, ...idle });
+            // Only the current step is shown: an earlier step's text was not the answer, and a tool left running
+            // by a start that broke off is not running.
+            if (event.type === "step-started") setStream({ turnId: id, ...idle });
             if (event.type === "text") {
               setStream((current) => current && { ...current, text: current.text + event.text });
             }
