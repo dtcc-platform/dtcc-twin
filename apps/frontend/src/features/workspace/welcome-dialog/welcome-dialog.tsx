@@ -29,7 +29,7 @@ export function WelcomeDialog() {
         {/* Where the welcome's picture will go. */}
         <span aria-hidden className="block h-36 bg-neutral-100 dark:bg-white/10" />
         <div className="flex flex-col items-center px-6 pt-6 pb-4">
-          <DialogTitle className="font-normal">Welcome to DTCC Atlas</DialogTitle>
+          <DialogTitle className="font-normal">Welcome to DTCC Twin</DialogTitle>
           <DialogDescription className="mt-4 text-[11px] leading-tight text-foreground">
             A digital twin of your city for testing urban design ideas, from first sketch to 3D-printed model.
             <br />
