@@ -119,20 +119,31 @@ const named = [{ result: jobId, name: "buildings" }];
 describe("run_code", () => {
   const tallOutput = { file: "tall.geojson", title: "Tall", madeFrom: jobId };
 
-  it("measures a file as it reads it back, whatever the session said of its size", async () => {
-    const { tool, context, sandbox, kept, client } = setup();
-    // The session's own answer about sizes is the script's to fake: it says the file is small.
-    const honest = client.runPython;
-    client.runPython = (id, code) =>
-      code.includes("os.path.getsize")
-        ? Promise.resolve({ stdout: '{"sizes": {"tall.geojson": 10}, "unflushed": []}', stderr: "", failed: false })
-        : honest(id, code);
-    sandbox.next({ writes: { "tall.geojson": Buffer.alloc(50 * 1024 * 1024 + 1) } });
+  it("keeps none of a call's files when one is larger than it keeps", async () => {
+    const { tool, context, sandbox, kept } = setup();
+    const summary = { file: "summary.csv", title: "Summary", madeFrom: jobId };
+    sandbox.next({ writes: { "summary.csv": "n\n3\n", "tall.geojson": Buffer.alloc(50 * 1024 * 1024 + 1) } });
 
-    await expect(tool.execute({ script: "write()", outputs: [tallOutput] }, context)).rejects.toThrow(
+    await expect(tool.execute({ script: "write()", outputs: [summary, tallOutput] }, context)).rejects.toThrow(
       "tall.geojson is larger than 50 MB",
     );
     expect(kept).toEqual([]);
+  });
+
+  it("runs the script as a process from a file of its own, which no output can be", async () => {
+    const { tool, context, sandbox } = setup();
+
+    await tool.execute({ script: "print(1)" }, context);
+    await tool.execute({ script: "print(2)" }, context);
+
+    const [session] = sandbox.sessions;
+    expect(session?.scripts).toEqual(["print(1)", "print(2)"]);
+    const scriptFiles = [...(session?.files.keys() ?? [])];
+    expect(scriptFiles).toHaveLength(1);
+    // The fake runs only a file the session has, with `python <file>`; the last script is the one left in it.
+    expect(session?.files.get(scriptFiles[0] ?? "")?.toString("utf8")).toBe("print(2)");
+    const asOutput = { file: scriptFiles[0], title: "Script", madeFrom: jobId };
+    expect(tool.input.safeParse({ script: "x", outputs: [asOutput] }).success).toBe(false);
   });
 
   it("keeps nothing more once the chat is deleted", async () => {
@@ -152,7 +163,7 @@ describe("run_code", () => {
 
   it("writes each named result beside the script under its name and format, and returns what was printed", async () => {
     const { tool, context, sandbox } = setup();
-    sandbox.next({ stdout: "0 features\n" });
+    sandbox.next({ output: "0 features\n" });
 
     const result = await tool.execute({ script: "print('x')", results: named }, context);
 
@@ -173,7 +184,7 @@ describe("run_code", () => {
 
     expect(sandbox.sessions).toHaveLength(1);
     // Not written again: it is in the session already.
-    expect(sandbox.sessions[0]?.files.size).toBe(0);
+    expect(sandbox.sessions[0]?.files.has("buildings.geojson")).toBe(false);
     expect(second).toMatchObject({ output: { files: [{ result: jobId, file: "buildings.geojson" }] } });
 
     await tool.turnEnded("turn-1");
@@ -258,33 +269,7 @@ describe("run_code", () => {
     sandbox.next({ writes: { "tall.geojson": "" } });
 
     await expect(tool.execute({ script: "open('tall.geojson', 'w')", outputs: [tallOutput] }, context)).rejects.toThrow(
-      "tall.geojson is empty: the script wrote nothing into it. Write it again, and close it",
-    );
-    expect(kept).toEqual([]);
-  });
-
-  it("keeps what the script wrote to a file it left open", async () => {
-    const { tool, context, sandbox, kept } = setup();
-    sandbox.next({ leavesOpen: { "tall.geojson": geojson } });
-
-    await tool.execute({ script: "json.dump(tall, open('tall.geojson', 'w'))", outputs: [tallOutput] }, context);
-
-    expect(kept).toEqual(["Tall"]);
-    expect(sandbox.sessions[0]?.files.get("tall.geojson")?.toString()).toBe(geojson);
-  });
-
-  it("keeps none of a call's files when one of them could not be written out", async () => {
-    const { tool, context, sandbox, kept } = setup();
-    const summary = { file: "summary.csv", title: "Summary", madeFrom: jobId };
-    // The disk filled up, say: what tall.geojson has on disk is cut short, and summary.csv is whole.
-    sandbox.next({
-      leavesOpen: { "tall.geojson": geojson },
-      writes: { "summary.csv": "n\n3\n" },
-      flushFails: ["tall.geojson"],
-    });
-
-    await expect(tool.execute({ script: "write()", outputs: [tallOutput, summary] }, context)).rejects.toThrow(
-      "tall.geojson could not be written completely, so no file of this call was kept. Write the files again",
+      "tall.geojson is empty: the script wrote nothing into it. Write it again",
     );
     expect(kept).toEqual([]);
   });
@@ -303,7 +288,8 @@ describe("run_code", () => {
     await tool.execute({ script: "import pyproj", libraries: ["pyproj"] }, context);
 
     const [session] = sandbox.sessions;
-    expect([...(session?.files.keys() ?? [])].toSorted()).toEqual([
+    const packageFiles = [...(session?.files.keys() ?? [])].filter((file) => file.startsWith("packages/"));
+    expect(packageFiles.toSorted()).toEqual([
       "packages/certifi-2026.11.20-py3-none-any.whl",
       "packages/pyproj-3.8.0-cp312-cp312-manylinux_2_28_aarch64.whl",
     ]);
@@ -318,11 +304,16 @@ describe("run_code", () => {
     );
   });
 
-  it("refuses with the script's error when the script fails", async () => {
+  it("refuses with what the script printed and its error when the script fails", async () => {
     const { tool, context, sandbox } = setup();
-    sandbox.next({ stdout: "before\n", stderr: "ZeroDivisionError: division by zero", failed: true });
+    sandbox.next({
+      output: "before\nTraceback (most recent call last):\nZeroDivisionError: division by zero\n",
+      failed: true,
+    });
 
-    await expect(tool.execute({ script: "1/0" }, context)).rejects.toThrow(/ZeroDivisionError/);
+    await expect(tool.execute({ script: "1/0" }, context)).rejects.toThrow(
+      "The script failed.\nbefore\nTraceback (most recent call last):\nZeroDivisionError: division by zero",
+    );
   });
 
   it("passes on that the sandbox cannot be reached, and starts afresh the next time", async () => {
@@ -338,7 +329,7 @@ describe("run_code", () => {
 
   it("cuts what a script printed to a size the model can take", async () => {
     const { tool, context, sandbox } = setup();
-    sandbox.next({ stdout: "x".repeat(50_000) });
+    sandbox.next({ output: "x".repeat(50_000) });
 
     const { output } = (await tool.execute({ script: "print('x' * 50000)" }, context)) as {
       output: { printed: string };

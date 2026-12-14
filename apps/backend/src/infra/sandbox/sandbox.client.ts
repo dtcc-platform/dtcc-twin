@@ -15,16 +15,16 @@ import type { Env } from "../../config/env.schema.js";
 const interpreter = "aws.codeinterpreter.v1";
 // Longer than a turn can last, so a session never ends under one; a session nobody stops ends by itself then.
 const sessionSeconds = 2 * 60 * 60;
-// One script or command; a turn waits no longer than this for it.
+// One command; a turn waits no longer than this for it.
 const runTimeoutMs = 120_000;
 
-/** What a script or a command left: what it printed, what it wrote to standard error, and whether it failed. */
-export type SandboxRun = { stdout: string; stderr: string; failed: boolean };
+/** What a command left: what it wrote to standard output and standard error, and whether it failed. */
+export type SandboxRun = { output: string; failed: boolean };
 
 /**
  * Amazon Bedrock AgentCore Code Interpreter, the only code that calls it. A session is a machine of its own that
  * holds the files written into it until it is stopped. Every failure to get an expected answer throws a 503
- * whose message can be passed on; a script that fails is an answer, not a failure.
+ * whose message can be passed on; a command that fails is an answer, not a failure.
  */
 @Injectable()
 export class SandboxClient {
@@ -93,12 +93,7 @@ export class SandboxClient {
     return null;
   }
 
-  /** Runs Python in the session, in the directory its files are written to. */
-  async runPython(sessionId: string, code: string, signal?: AbortSignal): Promise<SandboxRun> {
-    return toRun(await this.invoke(sessionId, "executeCode", { language: "python", code }, signal));
-  }
-
-  /** Runs a shell command in the session. */
+  /** Runs a shell command in the session, in the directory its files are written to. */
   async runCommand(sessionId: string, command: string, signal?: AbortSignal): Promise<SandboxRun> {
     return toRun(await this.invoke(sessionId, "executeCommand", { command }, signal));
   }
@@ -163,9 +158,10 @@ export class FileTooLargeError extends Error {
 export function toRun(result: CodeInterpreterResult): SandboxRun {
   const structured = result.structuredContent;
   const exited = structured?.exitCode;
+  // A process that fails has all of its output in stderr, so the two are given as one. Lines end in \r\n.
+  const output = structured ? (structured.stdout ?? "") + (structured.stderr ?? "") : textOf(result);
   return {
-    stdout: structured?.stdout ?? (result.isError ? "" : textOf(result)),
-    stderr: structured?.stderr ?? (result.isError ? textOf(result) : ""),
+    output: output.replaceAll("\r\n", "\n"),
     failed: result.isError === true || (exited !== undefined && exited !== 0),
   };
 }

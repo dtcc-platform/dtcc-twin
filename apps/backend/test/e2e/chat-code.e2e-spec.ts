@@ -153,14 +153,14 @@ describe("Chat code over results (e2e)", () => {
     const script = "import json\nprint(len(json.load(open('buildings.geojson'))['features']))";
     model.script({ call: "run_code", input: { script, results: [{ result: jobId, name: "buildings" }] } });
     model.script({ text: "There are 9." });
-    sandbox.next({ stdout: "9\n" });
+    sandbox.next({ output: "9\n" });
 
     await answered(chat.id, "How many buildings are here?", where);
 
     expect(sandbox.sessions).toHaveLength(1);
     const [session] = sandbox.sessions;
     // The file is the package's own geojson, under the name the model gave and the result's format.
-    expect([...(session?.files.keys() ?? [])]).toEqual(["buildings.geojson"]);
+    expect([...(session?.files.keys() ?? [])].filter((file) => !file.endsWith(".py"))).toEqual(["buildings.geojson"]);
     expect(JSON.parse(session?.files.get("buildings.geojson")?.toString("utf8") ?? "")).toHaveProperty("features");
     expect(session?.scripts).toEqual([script]);
     const [result] = resultsIn(3);
@@ -242,14 +242,18 @@ describe("Chat code over results (e2e)", () => {
     await answered(null, "Count the buildings on the map.", where);
 
     expect(resultsIn(1)[0]?.isError).toBe(false);
-    expect([...(sandbox.sessions[0]?.files.keys() ?? [])]).toEqual(["buildings.geojson"]);
+    const files = [...(sandbox.sessions[0]?.files.keys() ?? [])];
+    expect(files.filter((file) => !file.endsWith(".py"))).toEqual(["buildings.geojson"]);
   });
 
   it("hands the model a failed script's error, and the answer goes on", async () => {
     const { where, chat, jobId } = await chatWithBuildings();
     model.script({ call: "run_code", input: { script: "boom", results: [{ result: jobId, name: "buildings" }] } });
     model.script({ text: "The script failed." });
-    sandbox.next({ stdout: "", stderr: "NameError: name 'boom' is not defined", failed: true });
+    sandbox.next({
+      output: "Traceback (most recent call last):\nNameError: name 'boom' is not defined\n",
+      failed: true,
+    });
 
     await answered(chat.id, "Count them.", where);
 
@@ -280,7 +284,7 @@ describe("Chat code over results (e2e)", () => {
     const script = "print('SECRET-OUTPUT')";
     model.script({ call: "run_code", input: { script, results: [{ result: jobId, name: "buildings" }] } });
     model.script({ text: "Done." });
-    sandbox.next({ stdout: "SECRET-OUTPUT\n" });
+    sandbox.next({ output: "SECRET-OUTPUT\n" });
 
     const events = await answered(chat.id, "Count them.", where);
 

@@ -3,36 +3,46 @@ import { describe, expect, it, vi } from "vitest";
 import { SandboxClient, toRun } from "./sandbox.client.js";
 
 describe("toRun", () => {
-  it("reads what a script printed and how it ended from the interpreter's structured answer", () => {
+  it("reads what a process printed and how it ended from the interpreter's structured answer", () => {
     expect(
       toRun({
-        content: [{ type: "text", text: "9\n" }],
-        structuredContent: { stdout: "9\n", stderr: "", exitCode: 0 },
+        content: [{ type: "text", text: "9\r\n" }],
+        structuredContent: { stdout: "9\r\n", stderr: "", exitCode: 0 },
       }),
-    ).toEqual({ stdout: "9\n", stderr: "", failed: false });
+    ).toEqual({ output: "9\n", failed: false });
   });
 
-  it("counts a script that raised as failed, with its error", () => {
+  it("counts a process that raised as failed, with what it printed before and its traceback", () => {
+    // As the sandbox answers it: everything the failed process wrote is in stderr, and stdout is empty.
+    const stderr = "before\r\nTraceback (most recent call last):\r\nNameError: name 'boom' is not defined\r\n";
     const run = toRun({
-      content: [{ type: "text", text: "NameError: name 'boom' is not defined" }],
-      structuredContent: { stdout: "", stderr: "NameError: name 'boom' is not defined", exitCode: 1 },
+      content: [{ type: "text", text: stderr }],
+      structuredContent: { stdout: "", stderr, exitCode: 1 },
       isError: true,
     });
 
-    expect(run).toEqual({ stdout: "", stderr: "NameError: name 'boom' is not defined", failed: true });
+    expect(run).toEqual({
+      output: "before\nTraceback (most recent call last):\nNameError: name 'boom' is not defined\n",
+      failed: true,
+    });
+  });
+
+  it("gives what a process wrote to standard error after what it printed, as one output", () => {
+    const structuredContent = { stdout: "3\r\n", stderr: "UserWarning: old\r\n", exitCode: 0 };
+
+    expect(toRun({ content: [], structuredContent })).toEqual({ output: "3\nUserWarning: old\n", failed: false });
   });
 
   it("counts a command that exited with a code as failed even when the answer is not marked an error", () => {
     expect(
-      toRun({ content: [], structuredContent: { stdout: "", stderr: "no such package", exitCode: 1 } }).failed,
+      toRun({ content: [], structuredContent: { stdout: "", stderr: "no such package", exitCode: 3 } }).failed,
     ).toBe(true);
   });
 
   it("falls back on the answer's text when it has no structured part", () => {
-    expect(toRun({ content: [{ type: "text", text: "done" }] })).toEqual({ stdout: "done", stderr: "", failed: false });
+    expect(toRun({ content: [{ type: "text", text: "done" }] })).toEqual({ output: "done", failed: false });
     expect(toRun({ content: [{ type: "text", text: "it broke" }], isError: true })).toEqual({
-      stdout: "",
-      stderr: "it broke",
+      output: "it broke",
       failed: true,
     });
   });
