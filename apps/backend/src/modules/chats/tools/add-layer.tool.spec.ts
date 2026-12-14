@@ -103,6 +103,7 @@ function setup(options: Options = {}) {
     areas as never,
     datasets as never,
     new ChatResults(agentResults as never, layers as never),
+    agentResults as never,
   );
   return { tool, context, created, updated, areaChanges };
 }
@@ -228,6 +229,13 @@ describe("add_layer", () => {
     expect(created).toEqual([]);
     // Its area stays hidden: nothing was shown for a layer that was never added.
     expect(areaChanges).toEqual([]);
+  });
+
+  it("refuses a file the agent made in another chat as a result of this chat, not as a job", async () => {
+    const { tool, context, created } = setup({ made: { chatId: "chat-2", format: "geojson", title: "Heights" } });
+
+    await expect(tool.execute({ result: madeId }, context)).rejects.toThrow(/^This is not a result of this chat$/);
+    expect(created).toEqual([]);
   });
 
   it("refuses a result that is not the user's", async () => {

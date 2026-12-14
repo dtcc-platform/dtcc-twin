@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { z } from "zod";
 import type { AgentResult, Area } from "@repo/contracts";
+import { AgentResultsService } from "../../agent-results/agent-results.service.js";
 import { DatasetsService } from "../../datasets/datasets.service.js";
 import { JobsService } from "../../jobs/jobs.service.js";
 import { AreasService } from "../../projects/areas/areas.service.js";
@@ -31,6 +32,7 @@ export class AddLayerTool implements Tool<Input> {
     private readonly areas: AreasService,
     private readonly datasets: DatasetsService,
     private readonly results: ChatResults,
+    private readonly agentResults: AgentResultsService,
   ) {}
 
   label(): ToolLabel {
@@ -40,6 +42,10 @@ export class AddLayerTool implements Tool<Input> {
   async execute({ result }: Input, context: ToolContext): Promise<ToolResult> {
     const found = await this.results.resolve(result, context);
     if (found?.made) return this.addAgentResult(found.made, found.areaId, context);
+    // A file the agent made in another chat is not a job, and must not be refused as a missing one.
+    if (!found && (await this.agentResults.find(context.userId, result))) {
+      throw new BadRequestException("This is not a result of this chat");
+    }
     const job = await this.jobs.get(context.userId, result);
     if (job.state !== "completed") throw new BadRequestException("This run has not completed, so it has no result");
     if (!drawsOnMap(job.artifactFormat)) throw new BadRequestException("This result has no file the map can draw");
