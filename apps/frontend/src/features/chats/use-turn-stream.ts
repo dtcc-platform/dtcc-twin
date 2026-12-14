@@ -1,6 +1,6 @@
 import type { ChatStreamEvent } from "@repo/contracts";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { getRouteApi } from "@tanstack/react-router";
+import { getRouteApi, useRouter } from "@tanstack/react-router";
 import { createContext, useContext, useEffect, useState } from "react";
 import { agentResultQueries } from "@/api/agent-results";
 import { areaQueries } from "@/api/areas";
@@ -8,6 +8,7 @@ import { authQueries } from "@/api/auth";
 import { chatQueries, chatStreams } from "@/api/chats";
 import { jobQueries } from "@/api/jobs";
 import { layerQueries } from "@/api/layers";
+import { versionAreas } from "@/features/workspace/use-open-area";
 import {
   answeringTurnId,
   idleTurnStream,
@@ -27,6 +28,7 @@ const workspaceRoute = getRouteApi("/");
 export function useTurnStream(linkedChatId: string | undefined): TurnStream {
   const client = useQueryClient();
   const navigate = workspaceRoute.useNavigate();
+  const router = useRouter();
   const me = useQuery(authQueries.me());
   const chatId = me.data ? linkedChatId : undefined;
   const turns = useQuery({ ...chatQueries.turns(chatId ?? ""), enabled: chatId !== undefined });
@@ -44,7 +46,13 @@ export function useTurnStream(linkedChatId: string | undefined): TurnStream {
       }));
     };
     const openArea = (areaId: string) => {
-      if (!controller.signal.aborted) void navigate({ search: (search) => ({ ...search, area: areaId }) });
+      if (controller.signal.aborted) return;
+      // Only into the version open now: the user can have opened another project since the question was asked.
+      const { version } = router.state.location.search;
+      const areas = version === undefined ? undefined : client.getQueryData(versionAreas(version).queryKey);
+      if (areas?.items.some((area) => area.id === areaId)) {
+        void navigate({ search: (search) => ({ ...search, area: areaId }) });
+      }
     };
 
     void chatStreams.turn(
@@ -62,7 +70,7 @@ export function useTurnStream(linkedChatId: string | undefined): TurnStream {
     return () => {
       controller.abort();
     };
-  }, [client, navigate, chatId, turnId]);
+  }, [client, navigate, router, chatId, turnId]);
 
   return shown?.turnId === turnId ? shown.stream : idleTurnStream;
 }
