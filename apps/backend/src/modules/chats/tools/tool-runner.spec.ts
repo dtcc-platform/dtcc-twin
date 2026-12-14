@@ -64,7 +64,6 @@ function setupTwoTools() {
 
 describe("ToolRunner", () => {
   afterEach(() => {
-    vi.useRealTimers();
     vi.mocked(setTimeout).mockReset();
   });
 
@@ -104,26 +103,15 @@ describe("ToolRunner", () => {
     ]);
   });
 
-  it("reads a job after a second, then at pauses that double: up to 3 s in the first minute of a wait, 10 s after it", async () => {
+  it("reads a job after a second, then at pauses that double up to 5 s", async () => {
     const { run, read } = setup();
-    vi.useFakeTimers({ toFake: ["Date"] });
-    // Time passes only by waiting: a wait takes no time, and moves the clock on by its length.
-    vi.mocked(setTimeout).mockImplementation((ms = 0) => {
-      vi.setSystemTime(Date.now() + ms);
-      return Promise.resolve();
-    });
-    const readAt: number[] = [];
-    read.mockImplementation(() => {
-      readAt.push(Date.now());
-      return Promise.resolve(readAt.length < 24 ? queued : { ...queued, state: "completed" });
-    });
-    const startedAt = Date.now();
+    vi.mocked(setTimeout).mockResolvedValue(undefined);
+    let reads = 0;
+    read.mockImplementation(() => Promise.resolve(++reads < 6 ? queued : { ...queued, state: "completed" }));
 
     await run();
 
-    const pauses = readAt.map((at, index) => at - (readAt[index - 1] ?? startedAt));
-    // One minute of reads, the last of them a minute in, and three reads after it.
-    expect(pauses).toEqual([1000, 2000, ...Array.from({ length: 19 }, () => 3000), 6000, 10_000, 10_000]);
+    expect(vi.mocked(setTimeout).mock.calls.map(([ms]) => ms)).toEqual([1000, 2000, 4000, 5000, 5000, 5000]);
   });
 
   it("gives up the wait for a job at once when its turn is stopped, without reading the job again", async () => {

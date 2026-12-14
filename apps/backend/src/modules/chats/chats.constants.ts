@@ -35,8 +35,5 @@ export const turnTimings = {
   jobWaitLimitMs: 60 * 60 * 1000,
   // When a job that is waited for is read: after the first pause, then at pauses that double up to a cap.
   firstJobCheckMs: 1000,
-  maxJobCheckMs: 3000,
-  // The cap once a wait has lasted this long: a long job is read less often.
-  longJobWaitMs: 60_000,
-  maxJobCheckInLongWaitMs: 10_000,
+  maxJobCheckMs: 5000,
 };

@@ -173,11 +173,8 @@ export class ToolRunner {
     if (!jobs.some(running)) return jobs;
     budget.giveUpAt ??= Date.now() + turnTimings.jobWaitLimitMs;
     const { giveUpAt } = budget;
-    const { firstJobCheckMs, maxJobCheckMs, longJobWaitMs, maxJobCheckInLongWaitMs } = turnTimings;
-    const waitingSince = Date.now();
-    const maxPause = (): number =>
-      Date.now() - waitingSince < longJobWaitMs ? maxJobCheckMs : maxJobCheckInLongWaitMs;
-    for (let pause = firstJobCheckMs; jobs.some(running); pause = Math.min(pause * 2, maxPause())) {
+    const { firstJobCheckMs, maxJobCheckMs } = turnTimings;
+    for (let pause = firstJobCheckMs; jobs.some(running); pause = Math.min(pause * 2, maxJobCheckMs)) {
       const left = giveUpAt - Date.now();
       if (left <= 0) break;
       // Rejects when the turn is stopped, so a stopped turn does not sit out its wait.
