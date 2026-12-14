@@ -1208,6 +1208,19 @@ describe("Chats (e2e)", () => {
       expect(late.events).toEqual([{ type: "finished", outcome: "done" }]);
     });
 
+    it("tells a proxy not to cache, transform or buffer the stream", async () => {
+      model.script({ text: "Done." });
+      const turn = await ask(ada, null, "Hello");
+      await answered(turn);
+      app.get(TurnStreams).drop(turn.id);
+
+      const response = await ada.get(`/api/chats/turns/${turn.id}/stream`).expect(200);
+
+      expect(response.headers["cache-control"]).toContain("no-cache");
+      expect(response.headers["cache-control"]).toContain("no-transform");
+      expect(response.headers["x-accel-buffering"]).toBe("no");
+    });
+
     it("sends a heartbeat while the answer is silent, which is not an event", async () => {
       const usual = streamTimings.heartbeatMs;
       streamTimings.heartbeatMs = 40;
@@ -1243,6 +1256,24 @@ describe("Chats (e2e)", () => {
       const other = await grace.get(`/api/chats/turns/${turn.id}/stream`).expect(404);
       expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
       await ada.get(`/api/chats/turns/${missingId}/stream`).expect(404);
+    });
+
+    it("answers NOT_FOUND as an ordinary error even when the turn takes a while to look up", async () => {
+      const turn = await ask(ada, null, "Hello");
+      await answered(turn);
+      const repository = app.get(ChatsRepository);
+      const find = repository.findTurnState.bind(repository);
+      const slow = vi.spyOn(repository, "findTurnState").mockImplementation(async (...args) => {
+        await setTimeout(100);
+        return find(...args);
+      });
+      try {
+        const other = await grace.get(`/api/chats/turns/${turn.id}/stream`).expect(404);
+
+        expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
+      } finally {
+        slow.mockRestore();
+      }
     });
 
     it("rejects an id that is not a UUID", async () => {

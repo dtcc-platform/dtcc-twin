@@ -1,12 +1,11 @@
 import { Injectable, type BeforeApplicationShutdown } from "@nestjs/common";
 import type { ChatStreamEvent } from "@repo/contracts";
+import { defer, map, ReplaySubject, Subject, takeUntil, type Observable } from "rxjs";
 
 // A reload within this time still gets the whole answer as events; after it the stored answer takes over.
 const keptAfterEndMs = 60_000;
 
-/** One open stream: `onEvent` gets the turn's events, `end` closes it. */
-export type Follower = { onEvent: (event: ChatStreamEvent) => void; end: () => void };
-type Entry = { events: ChatStreamEvent[]; followers: Set<Follower> };
+type Entry = { events: ReplaySubject<ChatStreamEvent>; count: number };
 
 /**
  * What running turns have produced so far, kept in this process's memory so a stream that connects late can
@@ -15,6 +14,7 @@ type Entry = { events: ChatStreamEvent[]; followers: Set<Follower> };
 @Injectable()
 export class TurnStreams implements BeforeApplicationShutdown {
   private readonly entries = new Map<string, Entry>();
+  private readonly shutdown = new Subject<void>();
 
   has(turnId: string): boolean {
     return this.entries.has(turnId);
@@ -22,38 +22,40 @@ export class TurnStreams implements BeforeApplicationShutdown {
 
   add(turnId: string, event: ChatStreamEvent): void {
     const entry = this.entry(turnId);
-    // What a tool created is told to the streams open now and not kept: a stream that connects later gets the
-    // answer again, and must not open the area again over what the user has opened since.
-    entry.events.push(event.type === "tool-finished" ? { type: event.type, id: event.id } : event);
-    for (const follower of entry.followers) follower.onEvent(event);
+    entry.count += 1;
+    entry.events.next(event);
     if (event.type === "finished") {
+      entry.events.complete();
       setTimeout(() => {
         this.drop(turnId);
       }, keptAfterEndMs).unref();
     }
   }
 
-  /** Hands the follower every event so far, then each new one. Returns how to stop following. */
-  follow(turnId: string, follower: Follower): () => void {
+  /** Every event so far, then each new one, until the turn finishes. */
+  follow(turnId: string): Observable<ChatStreamEvent> {
     const entry = this.entry(turnId);
-    // A copy: a follower that ends the turn's stream must not disturb the replay.
-    for (const event of [...entry.events]) follower.onEvent(event);
-    entry.followers.add(follower);
-    return () => {
-      entry.followers.delete(follower);
-    };
+    return defer(() => {
+      const replayed = entry.count;
+      return entry.events.pipe(
+        // What a tool created is told only as it happens: a stream that connects later gets the answer again,
+        // and must not open the area again over what the user has opened since.
+        map((event, index) =>
+          index < replayed && event.type === "tool-finished" ? { type: event.type, id: event.id } : event,
+        ),
+        takeUntil(this.shutdown),
+      );
+    });
   }
 
   // Nest closes the HTTP server next, and that waits for every open response.
   beforeApplicationShutdown(): void {
-    for (const entry of this.entries.values()) {
-      for (const follower of entry.followers) follower.end();
-    }
+    this.shutdown.next();
   }
 
   /** For a turn that will produce nothing more without having finished: ends its open streams and forgets it. */
   close(turnId: string): void {
-    for (const follower of this.entries.get(turnId)?.followers ?? []) follower.end();
+    this.entries.get(turnId)?.events.complete();
     this.drop(turnId);
   }
 
@@ -64,7 +66,7 @@ export class TurnStreams implements BeforeApplicationShutdown {
   private entry(turnId: string): Entry {
     let entry = this.entries.get(turnId);
     if (!entry) {
-      entry = { events: [], followers: new Set() };
+      entry = { events: new ReplaySubject(), count: 0 };
       this.entries.set(turnId, entry);
     }
     return entry;

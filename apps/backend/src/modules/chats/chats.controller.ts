@@ -1,4 +1,18 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, Query, Res } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Sse,
+  UseGuards,
+  type MessageEvent,
+} from "@nestjs/common";
 import {
   chatAvailabilitySchema,
   chatListQuerySchema,
@@ -20,12 +34,13 @@ import {
   type SendQuestionBody,
   type UpdateChatBody,
 } from "@repo/contracts";
-import type { Response } from "express";
+import { of, type Observable } from "rxjs";
 import { CurrentUser, Roles, type AuthUser } from "../../common/decorators/auth.decorators.js";
 import { EventStreamResponse } from "../../common/decorators/event-stream-response.decorator.js";
 import { Serialize } from "../../common/decorators/serialize.decorator.js";
-import { openEventStream } from "../../common/streams/event-stream.js";
+import { toEventStream } from "../../common/streams/event-stream.js";
 import { ChatsService } from "./chats.service.js";
+import { TurnOwnerGuard } from "./turn-owner.guard.js";
 import { TurnStreams } from "./turn-streams.js";
 
 // The logged-in user's own chats; nobody, admins included, reaches another user's here.
@@ -50,33 +65,18 @@ export class ChatsController {
   }
 
   /** Shows a turn; it does not run it. Every connect gets the answer from its start, then what follows. */
-  @Get("turns/:id/stream")
+  @Sse("turns/:id/stream")
+  @UseGuards(TurnOwnerGuard)
   @EventStreamResponse(chatStreamEventSchema)
   async stream(
     @CurrentUser() user: AuthUser,
     @Param({ schema: idParamsSchema }) { id }: IdParams,
-    @Res() response: Response,
-  ): Promise<void> {
+  ): Promise<Observable<MessageEvent>> {
     const state = await this.chats.getTurnState(user.userId, id);
-    const stream = openEventStream(response, chatStreamEventSchema);
-
     // Ended long enough ago that its events are gone: the stored answer is what the client reads.
-    if ((state === "done" || state === "failed") && !this.streams.has(id)) {
-      stream.send({ type: "finished", outcome: state });
-      stream.end();
-      return;
-    }
-
-    const stopFollowing = this.streams.follow(id, {
-      onEvent: (event) => {
-        stream.send(event);
-        if (event.type === "finished") stream.end();
-      },
-      end: () => {
-        stream.end();
-      },
-    });
-    response.on("close", stopFollowing);
+    const gone = (state === "done" || state === "failed") && !this.streams.has(id);
+    const events = gone ? of({ type: "finished" as const, outcome: state }) : this.streams.follow(id);
+    return toEventStream(events, chatStreamEventSchema);
   }
 
   @Get(":id")

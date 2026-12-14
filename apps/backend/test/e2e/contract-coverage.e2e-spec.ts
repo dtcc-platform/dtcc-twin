@@ -7,13 +7,14 @@ import {
   HttpStatus,
   Param,
   Post,
-  Res,
   SerializeOptions,
+  Sse,
   StreamableFile,
+  type MessageEvent,
   type Type,
 } from "@nestjs/common";
 import { DiscoveryModule, DiscoveryService } from "@nestjs/core";
-import type { Response } from "express";
+import { EMPTY, type Observable } from "rxjs";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { EventStreamResponse } from "../../src/common/decorators/event-stream-response.decorator.js";
@@ -53,10 +54,10 @@ class BrokenController {
   }
 
   // Not a violation: a stream's events have a schema, and @EventStreamResponse declares it.
-  @Get("stream")
+  @Sse("stream")
   @EventStreamResponse(z.object({ type: z.literal("tick") }))
-  stream(@Res() response: Response): void {
-    response.end();
+  stream(): Observable<MessageEvent> {
+    return EMPTY;
   }
 }
 

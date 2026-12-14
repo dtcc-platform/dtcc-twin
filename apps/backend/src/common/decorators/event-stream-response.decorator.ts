@@ -5,8 +5,8 @@ import type { z } from "zod";
 export const EVENT_STREAM_RESPONSE_KEY = "eventStreamResponse";
 
 /**
- * Declares that a handler answers with a stream of server-sent events of this shape, in place of `@Serialize`.
- * The handler takes `@Res()` and writes them with `openEventStream(response, schema)`, which checks each one.
+ * Declares that an `@Sse()` handler answers with server-sent events of this shape, in place of `@Serialize`. The
+ * handler returns `toEventStream(events, schema)`, which checks each one.
  */
 export function EventStreamResponse(schema: z.ZodType) {
   return applyDecorators(

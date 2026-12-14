@@ -1,92 +1,73 @@
-import { EventEmitter } from "node:events";
-import { Logger } from "@nestjs/common";
-import type { Response } from "express";
+import { Logger, type MessageEvent } from "@nestjs/common";
+import { Subject, type Observable } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { openEventStream, streamTimings } from "./event-stream.js";
+import { streamTimings, toEventStream } from "./event-stream.js";
 
 const tickSchema = z.object({ type: z.literal("tick"), count: z.number() });
+type Tick = z.infer<typeof tickSchema>;
 
-/** The part of an Express response the stream uses, recording what is written. */
-function fakeResponse() {
-  const written: string[] = [];
-  const headers: Record<string, string> = {};
-  const response = Object.assign(new EventEmitter(), {
-    status: () => response,
-    set: (values: Record<string, string>) => {
-      Object.assign(headers, values);
-      return response;
+/** Subscribes as Nest does, recording what would be written and whether the stream has ended. */
+function follow(stream: Observable<MessageEvent>) {
+  const sent: MessageEvent[] = [];
+  const state = { ended: false };
+  const subscription = stream.subscribe({
+    next: (message) => sent.push(message),
+    complete: () => {
+      state.ended = true;
     },
-    flushHeaders: () => undefined,
-    write: (chunk: string) => written.push(chunk),
-    end: vi.fn(),
   });
-  return { response: response as unknown as Response, written, headers, end: response.end };
+  return { sent, state, subscription };
 }
 
-describe("openEventStream", () => {
+describe("toEventStream", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it("answers as an event stream that proxies must not buffer", () => {
-    const { response, headers } = fakeResponse();
+  it("sends each event as the data of one message, without properties the schema does not declare", () => {
+    const events = new Subject<Tick>();
+    const { sent } = follow(toEventStream(events, tickSchema));
 
-    openEventStream(response, tickSchema);
+    events.next({ type: "tick", count: 1, internal: "secret" } as Tick);
 
-    expect(headers).toMatchObject({ "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
-  });
-
-  it("writes each event as one data frame, without properties the schema does not declare", () => {
-    const { response, written } = fakeResponse();
-    const stream = openEventStream(response, tickSchema);
-
-    stream.send({ type: "tick", count: 1, internal: "secret" } as z.infer<typeof tickSchema>);
-
-    expect(written).toEqual(['data: {"type":"tick","count":1}\n\n']);
+    expect(sent).toEqual([{ data: { type: "tick", count: 1 } }]);
   });
 
   it("does not send an event that does not match the schema, and logs it", () => {
     const logged = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
-    const { response, written } = fakeResponse();
-    const stream = openEventStream(response, tickSchema);
+    const events = new Subject<Tick>();
+    const { sent } = follow(toEventStream(events, tickSchema));
 
-    stream.send({ type: "tock", count: 1 } as unknown as z.infer<typeof tickSchema>);
-    stream.send({ type: "tick", count: 2 });
+    events.next({ type: "tock", count: 1 } as unknown as Tick);
+    events.next({ type: "tick", count: 2 });
 
-    expect(written).toEqual(['data: {"type":"tick","count":2}\n\n']);
+    expect(sent).toEqual([{ data: { type: "tick", count: 2 } }]);
     expect(logged).toHaveBeenCalledOnce();
   });
 
-  it("sends a heartbeat comment after each silence, until the stream ends", () => {
+  it("sends a heartbeat comment at each interval, and ends with the events", () => {
     vi.useFakeTimers();
-    const { response, written, end } = fakeResponse();
-    const stream = openEventStream(response, tickSchema);
+    const events = new Subject<Tick>();
+    const { sent, state } = follow(toEventStream(events, tickSchema));
 
     vi.advanceTimersByTime(streamTimings.heartbeatMs * 2);
-    expect(written).toEqual([": heartbeat\n\n", ": heartbeat\n\n"]);
+    expect(sent).toEqual([{ comment: "heartbeat" }, { comment: "heartbeat" }]);
 
-    // An event restarts the wait.
-    vi.advanceTimersByTime(streamTimings.heartbeatMs - 1);
-    stream.send({ type: "tick", count: 1 });
-    vi.advanceTimersByTime(streamTimings.heartbeatMs - 1);
-    expect(written).toHaveLength(3);
-
-    stream.end();
+    events.complete();
     vi.advanceTimersByTime(streamTimings.heartbeatMs * 3);
-    expect(written).toHaveLength(3);
-    expect(end).toHaveBeenCalledOnce();
+    expect(sent).toHaveLength(2);
+    expect(state.ended).toBe(true);
   });
 
   it("stops the heartbeat when the client goes away", () => {
     vi.useFakeTimers();
-    const { response, written } = fakeResponse();
-    openEventStream(response, tickSchema);
+    const { sent, subscription } = follow(toEventStream(new Subject<Tick>(), tickSchema));
 
-    response.emit("close");
+    subscription.unsubscribe();
     vi.advanceTimersByTime(streamTimings.heartbeatMs * 3);
 
-    expect(written).toEqual([]);
+    expect(sent).toEqual([]);
   });
 });
