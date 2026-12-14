@@ -328,43 +328,32 @@ export class ChatsRepository {
     return rows.map(({ offers, drawn }) => ({ ...(offers && { offers }), ...(drawn && { drawn }) }));
   }
 
-  /**
-   * Stores calls of one step, each with its result, for the steps and questions that follow to read. The first
-   * of a step's calls bring its row with them, so no step is stored without a call: `step` is then the text the
-   * model wrote before its calls, its own to read again and never shown, and for later calls the id this returned.
-   */
-  async insertToolCalls(
-    turnId: string,
-    step: { id: string } | { text: string },
-    toolCalls: StoredToolCall[],
-  ): Promise<string> {
-    return this.db.transaction(async (tx) => {
-      let stepId: string;
-      if ("id" in step) stepId = step.id;
-      else {
-        const [row] = await tx.insert(chatSteps).values({ turnId, text: step.text }).returning({ id: chatSteps.id });
-        if (!row) throw new Error("INSERT … RETURNING returned no row");
-        stepId = row.id;
-      }
-      await tx.insert(chatToolCalls).values(
-        toolCalls.map(({ id, name, input, output, isError, position, job, offers, drawn }) => ({
-          stepId,
-          position,
-          callId: id,
-          name,
-          input,
-          output,
-          isError,
-          jobId: job?.id,
-          // An area deleted while its job ran is stored as gone: the reference would refuse its id.
-          areaId: job && sql`(select ${areas.id} from ${areas} where ${areas.id} = ${job.areaId})`,
-          jobAbout: job?.about,
-          offers,
-          drawnId: drawn,
-        })),
-      );
-      return stepId;
-    });
+  /** Stores a step with the text the model wrote before its calls, its own to read again and never shown. */
+  async insertStep(turnId: string, text: string): Promise<string> {
+    const [row] = await this.db.insert(chatSteps).values({ turnId, text }).returning({ id: chatSteps.id });
+    if (!row) throw new Error("INSERT … RETURNING returned no row");
+    return row.id;
+  }
+
+  /** Stores calls of one step, each with its result, for the steps and questions that follow to read. */
+  async insertToolCalls(stepId: string, toolCalls: StoredToolCall[]): Promise<void> {
+    await this.db.insert(chatToolCalls).values(
+      toolCalls.map(({ id, name, input, output, isError, position, job, offers, drawn }) => ({
+        stepId,
+        position,
+        callId: id,
+        name,
+        input,
+        output,
+        isError,
+        jobId: job?.id,
+        // An area deleted while its job ran is stored as gone: the reference would refuse its id.
+        areaId: job && sql`(select ${areas.id} from ${areas} where ${areas.id} = ${job.areaId})`,
+        jobAbout: job?.about,
+        offers,
+        drawnId: drawn,
+      })),
+    );
   }
 
   /**

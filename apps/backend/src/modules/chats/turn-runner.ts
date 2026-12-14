@@ -128,8 +128,7 @@ export class TurnRunner implements OnApplicationShutdown {
         }
         // The step called tools, so what it said was not the answer.
         text = "";
-        // The step's row is stored with the first of its calls to have results, and the rest of them join it.
-        let storedStep: { id: string } | { text: string } = { text: asked.said };
+        let stepId: string | undefined;
         const { results, waitedOut } = await this.tools.run(
           calls,
           context,
@@ -139,7 +138,8 @@ export class TurnRunner implements OnApplicationShutdown {
           waitBudget,
           // Always calls and results together: a call is never in the chat without its result.
           async (answered) => {
-            storedStep = { id: await this.repository.insertToolCalls(turn.id, storedStep, answered) };
+            stepId ??= await this.repository.insertStep(turn.id, asked.said);
+            await this.repository.insertToolCalls(stepId, answered);
           },
         );
         if (waitedOut) {
