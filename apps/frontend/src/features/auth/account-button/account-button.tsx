@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useStartTour } from "@/features/tour/use-start-tour";
 import { cn } from "@/lib/utils";
 import { initials } from "./initials";
 
@@ -45,6 +46,7 @@ export function AccountButton() {
 
 function AccountMenu({ user }: { user: User }) {
   const logout = useMutation(authMutations.logout());
+  const startTour = useStartTour();
 
   return (
     <DropdownMenu>
@@ -69,7 +71,9 @@ function AccountMenu({ user }: { user: User }) {
         {user.role === "admin" && <DropdownMenuLinkItem render={<Link to="/admin" />}>Admin</DropdownMenuLinkItem>}
         <DropdownMenuSeparator />
         <ThemeItem />
-        <DropdownMenuItem disabled>Tutorials</DropdownMenuItem>
+        <DropdownMenuItem disabled={!startTour} onClick={startTour}>
+          Tutorial
+        </DropdownMenuItem>
         <DropdownMenuItem disabled>Help center</DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem

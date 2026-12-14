@@ -1,9 +1,9 @@
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { tourCaseStudy } from "@/features/tour/tour-case-study";
-import { useCaseStudies, useOpenProject } from "@/features/workspace/use-open-project";
+import { useStartTour } from "@/features/tour/use-start-tour";
+import { useOpenProject } from "@/features/workspace/use-open-project";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { showsWelcome } from "./shows-welcome.ts";
 
@@ -13,10 +13,9 @@ const workspaceRoute = getRouteApi("/");
 export function WelcomeDialog() {
   const project = useOpenProject();
   const { auth } = workspaceRoute.useSearch();
-  const { setBrowsing, startTour } = useWorkspaceStore((state) => state.actions);
+  const { setBrowsing } = useWorkspaceStore((state) => state.actions);
   const [dismissed, setDismissed] = useState(false);
-  const caseStudy = tourCaseStudy(useCaseStudies().data?.items);
-  const navigate = useNavigate();
+  const startTour = useStartTour();
 
   return (
     <Dialog
@@ -50,12 +49,10 @@ export function WelcomeDialog() {
             <Button
               size="sm"
               className="rounded-full px-3 text-[11px]"
-              disabled={!caseStudy}
+              disabled={!startTour}
               onClick={() => {
-                if (!caseStudy) return;
                 setDismissed(true);
-                void navigate({ to: "/", search: { project: caseStudy.id } });
-                startTour();
+                startTour?.();
               }}
             >
               Take a tour

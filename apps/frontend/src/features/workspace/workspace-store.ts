@@ -10,7 +10,7 @@ type WorkspaceState = {
   right: RightContent | null;
   /** Whether the dialog of projects and case studies is open. */
   browsing: boolean;
-  /** The guided tour: walking the visitor through the open case study, or finished and showing its closing dialog. */
+  /** The guided tour: walking the reader through the open case study, or finished and showing its closing dialog. */
   tour: "off" | "running" | "finished";
   actions: {
     setPanelOpen: (open: boolean) => void;
