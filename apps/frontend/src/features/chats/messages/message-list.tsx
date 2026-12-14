@@ -2,7 +2,7 @@ import type { ChatTurn, QuestionContext } from "@repo/contracts";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { AreaChip } from "../area-chip/area-chip.tsx";
-import type { TurnStream } from "../use-turn-stream.ts";
+import type { TurnStream } from "../turn-stream.ts";
 import { AnswerText } from "./answer-text/answer-text.tsx";
 import { Offers } from "./offers/offers.tsx";
 import { RunningLine } from "./running-line/running-line.tsx";

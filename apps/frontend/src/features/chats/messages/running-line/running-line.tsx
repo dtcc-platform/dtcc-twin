@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { RunningTool } from "../../use-turn-stream.ts";
+import type { RunningTool } from "../../turn-stream.ts";
 
 const minuteMs = 60_000;
 

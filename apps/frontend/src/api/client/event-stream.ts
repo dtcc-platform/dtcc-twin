@@ -1,6 +1,7 @@
 import type { AxiosInstance } from "axios";
 import { EventSourceParserStream } from "eventsource-parser/stream";
 import type { z } from "zod";
+import { ApiError } from "./api-error.ts";
 
 /**
  * The events in a server-sent event stream's body, as they arrive. A heartbeat, which is a comment, and an event
@@ -51,4 +52,48 @@ export async function openEventStream<Event>(
     signal,
   });
   return readEvents(response.data, schema);
+}
+
+/** What the following of a stream reports. */
+export type EventStreamHandlers<Event> = {
+  /** A connection is made. */
+  onOpen: () => void;
+  onEvent: (event: Event) => void;
+  /** The connection was lost, or closed before the last event: it is made again after a pause. */
+  onLost: () => void;
+};
+
+const maxPauseMs = 10_000;
+
+/**
+ * Follows an event stream route up to the event `isLast` names, connecting again when the connection is lost: after
+ * 1 s at first, doubling to 10 s until a connection is made. Gives up on a refusal, an `ApiError` below 500, and
+ * when `signal` aborts.
+ */
+export async function followEventStream<Event>(
+  client: AxiosInstance,
+  { url, schema, isLast }: { url: string; schema: z.ZodType<Event>; isLast: (event: Event) => boolean },
+  { onOpen, onEvent, onLost }: EventStreamHandlers<Event>,
+  signal: AbortSignal,
+): Promise<void> {
+  let pauseMs = 1000;
+  for (;;) {
+    try {
+      // After an abort this fails at once, without a request.
+      const events = await openEventStream(client, url, schema, signal);
+      onOpen();
+      pauseMs = 1000;
+      for await (const event of events) {
+        onEvent(event);
+        if (isLast(event)) return;
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status < 500) return;
+    }
+    if (signal.aborted) return;
+    onLost();
+    // Not cut short by an abort: the next round ends the loop, with nothing done.
+    await new Promise((resolve) => setTimeout(resolve, pauseMs));
+    pauseMs = Math.min(pauseMs * 2, maxPauseMs);
+  }
 }

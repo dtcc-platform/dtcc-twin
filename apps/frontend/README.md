@@ -25,7 +25,7 @@ src/
 - A 401 triggers one refresh, shared by every request that failed at the same time, and one retry. If the refresh fails too, the query cache marks the user logged out.
 - A failed response is an `ApiError` with the status and the parsed `ErrorBody`; `body` is undefined when the response didn't come from the API (a proxy's 502 page, say). A request that gets no response, such as on a network error, rejects with axios's own error.
 - Queries retry network and server errors up to three times, never 4xx.
-- An event stream route, such as the answer a chat is writing, is read with `openEventStream` in `src/api/client/event-stream.ts`: through `api` with axios's fetch adapter, so the refresh and `ApiError` above apply to it too. `eventsource-parser` reads the text format; the events that match the route's contract schema are yielded, and the heartbeat is skipped.
+- An event stream route, such as the answer a chat is writing, is followed with `followEventStream` in `src/api/client/event-stream.ts`: through `api` with axios's fetch adapter, so the refresh and `ApiError` above apply to it too. `eventsource-parser` reads the text format; the events that match the route's contract schema are reported, and the heartbeat is skipped. A lost connection is made again after a pause, 1 s doubling to 10 s, until the stream's last event; a 4xx ends the following.
 
 ## Auth and routing
 

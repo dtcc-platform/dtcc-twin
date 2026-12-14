@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { createApiClient } from "./api-client.ts";
 import { ApiError } from "./api-error.ts";
-import { openEventStream, readEvents } from "./event-stream.ts";
+import { followEventStream, openEventStream, readEvents } from "./event-stream.ts";
 
 const eventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string() }),
@@ -59,11 +59,13 @@ describe("readEvents", () => {
   });
 });
 
-function clientRouting(routes: Record<string, Response[]>) {
+/** A client whose requests get the path's next queued response; an `Error` is a request that gets none. */
+function clientRouting(routes: Record<string, (Response | Error)[]>, onRequest?: () => void) {
   const fetch = vi.fn<typeof globalThis.fetch>((input) => {
+    onRequest?.();
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const response = routes[path]?.shift();
-    return response ? Promise.resolve(response) : Promise.reject(new Error(`No response queued for ${path}`));
+    const response = routes[path]?.shift() ?? new Error(`No response queued for ${path}`);
+    return response instanceof Error ? Promise.reject(response) : Promise.resolve(response);
   });
   return createApiClient({ baseURL: "http://api.test/api", adapter: "fetch", env: { fetch } });
 }
@@ -111,5 +113,160 @@ describe("openEventStream", () => {
     const events = await openEventStream(client, "/turns/1/stream", eventSchema, new AbortController().signal);
 
     expect(await collect(events)).toEqual([{ type: "text", text: "Hi" }]);
+  });
+});
+
+describe("followEventStream", () => {
+  type Event = z.infer<typeof eventSchema>;
+
+  const path = "/api/turns/1/stream";
+  const stream = { url: "/turns/1/stream", schema: eventSchema, isLast: (event: Event) => event.type === "finished" };
+  const hi = 'data: {"type":"text","text":"Hi"}\n\n';
+  const finished = 'data: {"type":"finished","outcome":"done"}\n\n';
+  const hiEvent = { type: "text", text: "Hi" };
+  const finishedEvent = { type: "finished", outcome: "done" };
+
+  /** Follows the stream, noting what the handlers are told and how long the pause before each new connection was. */
+  function follow(responses: (Response | Error)[], signal = new AbortController().signal) {
+    const told: unknown[] = [];
+    const pauses: number[] = [];
+    let lostAt: number | undefined;
+    const client = clientRouting({ [path]: responses }, () => {
+      if (lostAt !== undefined) pauses.push(Date.now() - lostAt);
+    });
+    const done = followEventStream(
+      client,
+      stream,
+      {
+        onOpen: () => told.push("open"),
+        onEvent: (event) => told.push(event),
+        onLost: () => {
+          told.push("lost");
+          lostAt = Date.now();
+        },
+      },
+      signal,
+    );
+    return { told, pauses, done };
+  }
+
+  /** Lets the pauses pass until the following is over. */
+  async function over(done: Promise<void>): Promise<void> {
+    const following = { over: false };
+    void done.then(() => {
+      following.over = true;
+    });
+    while (!following.over) await vi.advanceTimersByTimeAsync(500);
+  }
+
+  function useFakeTimers() {
+    // Only the clock and the pauses: the streams and the requests run on the real event loop.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("reports a connection and its events up to the last one", async () => {
+    const { told, done } = follow([streamResponse(hi, finished, hi)]);
+
+    await done;
+
+    expect(told).toEqual(["open", hiEvent, finishedEvent]);
+  });
+
+  it("connects again when the connection is lost, after a pause that doubles from 1 s to 10 s", async () => {
+    useFakeTimers();
+    const down = () => errorResponse(502, "BAD_GATEWAY", "Bad gateway");
+    const { told, pauses, done } = follow([
+      // Closed before the last event.
+      streamResponse(hi),
+      new Error("Network error"),
+      down(),
+      down(),
+      down(),
+      down(),
+      // A connection that is made starts the pauses over.
+      streamResponse(hi),
+      streamResponse(hi, finished),
+    ]);
+
+    await over(done);
+
+    expect(pauses).toEqual([1000, 2000, 4000, 8000, 10_000, 10_000, 1000]);
+    expect(told).toEqual([
+      "open",
+      hiEvent,
+      ...Array.from({ length: 6 }, () => "lost"),
+      "open",
+      hiEvent,
+      "lost",
+      "open",
+      hiEvent,
+      finishedEvent,
+    ]);
+  });
+
+  it("gives up on a refusal", async () => {
+    useFakeTimers();
+    const { told, pauses, done } = follow([
+      streamResponse(hi),
+      errorResponse(404, "NOT_FOUND", "Turn 1 not found"),
+      streamResponse(hi, finished),
+    ]);
+
+    await over(done);
+
+    expect(told).toEqual(["open", hiEvent, "lost"]);
+    expect(pauses).toEqual([1000]);
+  });
+
+  it("stops when aborted while the stream is open", async () => {
+    const controller = new AbortController();
+    // Stays open, and fails when the request is aborted, as a fetched body does.
+    const body = new ReadableStream<BufferSource>({
+      start(source) {
+        source.enqueue(encoder.encode(hi));
+        controller.signal.addEventListener("abort", () => {
+          source.error(controller.signal.reason);
+        });
+      },
+    });
+    const { told, pauses, done } = follow([new Response(body), streamResponse(hi, finished)], controller.signal);
+    await vi.waitFor(() => {
+      expect(told).toEqual(["open", hiEvent]);
+    });
+
+    controller.abort();
+    await done;
+
+    expect(told).toEqual(["open", hiEvent]);
+    expect(pauses).toEqual([]);
+  });
+
+  it("stops when aborted during a pause", async () => {
+    useFakeTimers();
+    const controller = new AbortController();
+    const requests = vi.fn<() => void>();
+    const client = clientRouting({ [path]: [streamResponse(hi), streamResponse(hi, finished)] }, requests);
+    const onOpen = vi.fn<() => void>();
+
+    const done = followEventStream(
+      client,
+      stream,
+      {
+        onOpen,
+        onEvent: () => undefined,
+        onLost: () => {
+          controller.abort();
+        },
+      },
+      controller.signal,
+    );
+    await over(done);
+
+    expect(requests).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });

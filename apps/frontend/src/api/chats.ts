@@ -3,6 +3,7 @@ import {
   type Chat,
   type ChatAvailability,
   type ChatPage,
+  type ChatStreamEvent,
   type ChatTurn,
   type ChatTurnList,
   type SendQuestionBody,
@@ -10,7 +11,7 @@ import {
 } from "@repo/contracts";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
 import { api } from "./client/api-client.ts";
-import { openEventStream } from "./client/event-stream.ts";
+import { followEventStream, type EventStreamHandlers } from "./client/event-stream.ts";
 
 const all = ["chats"] as const;
 
@@ -72,7 +73,16 @@ export const chatMutations = {
 };
 
 export const chatStreams = {
-  /** A turn's answer as events: all of it so far, then what follows, until the turn has finished. */
-  turn: (turnId: string, signal: AbortSignal) =>
-    openEventStream(api, `/chats/turns/${turnId}/stream`, chatStreamEventSchema, signal),
+  /** A turn's answer as events until the turn has finished: every connection gets all of it so far, then what follows. */
+  turn: (turnId: string, handlers: EventStreamHandlers<ChatStreamEvent>, signal: AbortSignal) =>
+    followEventStream(
+      api,
+      {
+        url: `/chats/turns/${turnId}/stream`,
+        schema: chatStreamEventSchema,
+        isLast: (event) => event.type === "finished",
+      },
+      handlers,
+      signal,
+    ),
 };
