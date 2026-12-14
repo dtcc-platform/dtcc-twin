@@ -23,8 +23,9 @@ export const maxKeptFileBytes = 100 * 1024 * 1024;
 export const maxKeptGeoJsonBytes = 50 * 1024 * 1024;
 // Read when each step, each wait and each task starts, so a test can shorten them.
 export const turnTimings = {
-  // All of one step: the request to the model from sending it to its last piece, the SDK's retries included.
-  stepLimitMs: 120_000,
+  // How long a step's request to the model may go with nothing arriving. The first wait starts when the request
+  // is sent, so the SDK's retries of it and the seconds of backoff between them are part of that wait.
+  stepSilenceLimitMs: 60_000,
   // How long the queue waits before it starts a turn again whose start broke off; twice as long the next time.
   retryDelayMs: 2000,
   // How long one start of a turn waits for jobs, over all its steps; a job still running then is left running.

@@ -21,11 +21,11 @@ async function stepEvents(events: ConverseStreamOutput[]): Promise<StepEvent[]> 
   return (await outcome(recorded(events))).events;
 }
 
-/** What a stream gave before it ended, and what it threw if it did not end well. */
+/** What a stream gave before it ended, its progress events left out, and what it threw if it did not end well. */
 async function outcome(stream: AsyncIterable<ConverseStreamOutput>): Promise<{ events: StepEvent[]; error?: unknown }> {
   const events: StepEvent[] = [];
   try {
-    for await (const event of toStepEvents(stream)) events.push(event);
+    for await (const event of toStepEvents(stream)) if (event.type !== "progress") events.push(event);
   } catch (error) {
     return { events, error };
   }
@@ -216,6 +216,30 @@ describe("toStepEvents", () => {
         reason: "tool-calls",
         usage: { inputTokens: 10, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 },
       },
+    ]);
+  });
+
+  it("gives a progress event for each event of the stream, so thinking and the pieces of a call's input are not silence", async () => {
+    const types: string[] = [];
+    const stream = recorded([
+      { contentBlockDelta: { delta: { reasoningContent: { text: "Now the parameters." } }, contentBlockIndex: 0 } },
+      { contentBlockStart: { start: { toolUse: { toolUseId: "call-1", name: "run_dataset" } }, contentBlockIndex: 1 } },
+      { contentBlockDelta: { delta: { toolUse: { input: '{"dataset": "buil' } }, contentBlockIndex: 1 } },
+      { contentBlockDelta: { delta: { toolUse: { input: 'dings"}' } }, contentBlockIndex: 1 } },
+      { contentBlockStop: { contentBlockIndex: 1 } },
+      { messageStop: { stopReason: "tool_use" } },
+    ]);
+    for await (const event of toStepEvents(stream)) types.push(event.type);
+
+    expect(types).toEqual([
+      "progress",
+      "progress",
+      "progress",
+      "progress",
+      "progress",
+      "tool-call",
+      "progress",
+      "finish",
     ]);
   });
 

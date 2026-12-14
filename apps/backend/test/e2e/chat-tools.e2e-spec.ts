@@ -674,9 +674,14 @@ describe("Chat tools (e2e)", () => {
       await stillAnswers(chat.id, where);
     });
 
-    it("gives up a step that takes longer than the limit, and ends the answer as unfinished", async () => {
-      const usual = turnTimings.stepLimitMs;
-      turnTimings.stepLimitMs = 60;
+    /** Resolves that long after it is made, which is when a test scripts a step: for a model that takes its time. */
+    function after(ms: number): Promise<void> {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    it("gives up a step from which nothing arrives within the limit, and ends the answer as unfinished", async () => {
+      const usual = turnTimings.stepSilenceLimitMs;
+      turnTimings.stepSilenceLimitMs = 60;
       try {
         const where = await workspace(ada);
         model.script({ wait: gate().wait }, { text: "Too late." });
@@ -688,29 +693,51 @@ describe("Chat tools (e2e)", () => {
         expect(model.requests).toHaveLength(1);
         expect(stream.events).toEqual([{ type: "finished", outcome: "failed" }]);
         expect((await stored(chat.id)).at(-1)).toMatchObject({ kind: "answer", text: "", ending: "unfinished" });
-        turnTimings.stepLimitMs = usual;
+        turnTimings.stepSilenceLimitMs = usual;
         await stillAnswers(chat.id, where);
       } finally {
-        turnTimings.stepLimitMs = usual;
+        turnTimings.stepSilenceLimitMs = usual;
       }
     });
 
-    it("keeps the text of a step that ran past the limit while it was speaking", async () => {
-      const usual = turnTimings.stepLimitMs;
-      turnTimings.stepLimitMs = 60;
+    it("gives up a step that goes silent after its first text, the limit counted from that text, and keeps the text", async () => {
+      const usual = turnTimings.stepSilenceLimitMs;
+      turnTimings.stepSilenceLimitMs = 300;
       try {
         const where = await workspace(ada);
-        model.script({ text: "There are " }, { wait: gate().wait });
+        const scripted = Date.now();
+        model.script({ wait: after(200) }, { text: "There are " }, { wait: gate().wait });
 
         await (
           await follow(await ask(ada, null, "How many Datasets?", where))
         ).ended;
         const chat = await lastChat(ada);
 
+        // The text came after 200 ms and the silence after it lasted the whole limit; a timer may be a few ms early.
+        expect(Date.now() - scripted).toBeGreaterThanOrEqual(490);
         expect(model.requests).toHaveLength(1);
         expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "There are ", ending: "unfinished" });
       } finally {
-        turnTimings.stepLimitMs = usual;
+        turnTimings.stepSilenceLimitMs = usual;
+      }
+    });
+
+    it("does not cut off a step that keeps producing for longer than the limit", async () => {
+      const usual = turnTimings.stepSilenceLimitMs;
+      turnTimings.stepSilenceLimitMs = 500;
+      try {
+        const where = await workspace(ada);
+        // A piece every 150 ms for 900 ms: longer in all than the limit, and never silent for as long.
+        model.script(...[1, 2, 3, 4, 5, 6].flatMap((piece) => [{ wait: after(piece * 150) }, { text: "la " }]));
+
+        const stream = await follow(await ask(ada, null, "Sing.", where));
+        const chat = await lastChat(ada);
+        await stream.ended;
+
+        expect(stream.events.at(-1)).toEqual({ type: "finished", outcome: "done" });
+        expect((await stored(chat.id)).at(-1)).toMatchObject({ text: "la la la la la la ", ending: "finished" });
+      } finally {
+        turnTimings.stepSilenceLimitMs = usual;
       }
     });
   });

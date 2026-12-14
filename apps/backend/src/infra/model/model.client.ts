@@ -39,6 +39,8 @@ export type StepEvent =
   | { type: "text"; text: string }
   /** One per call, complete: the adapter collects the fragments a provider streams. */
   | { type: "tool-call"; call: ToolCall }
+  /** Something arrived that is not passed on, such as thinking or a fragment of a call: the model is not silent. */
+  | { type: "progress" }
   | { type: "finish"; reason: FinishReason; usage: Usage };
 
 export type FinishReason = "end" | "tool-calls" | "max-tokens" | "refused";

@@ -1,3 +1,4 @@
+import { setTimeout as setTimer } from "node:timers";
 import { setTimeout } from "node:timers/promises";
 import { Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
 import type { QuestionContext } from "@repo/contracts";
@@ -170,9 +171,10 @@ export class TurnRunner implements OnApplicationShutdown {
   }
 
   /**
-   * One request to the model, cut off at the step's time limit. `said` is the text it wrote, already sent to the
-   * streams; `failure` says why it gave no usable end, and is absent when it did. A failed request never throws
-   * from here: the turn ends with what it has, since starting it again would repeat its tools and its cost.
+   * One request to the model, cut off when nothing has arrived from it for the silence limit. `said` is the text
+   * it wrote, already sent to the streams; `failure` says why it gave no usable end, and is absent when it did.
+   * A failed request never throws from here: the turn ends with what it has, since starting it again would
+   * repeat its tools and its cost.
    */
   private async ask(
     turnId: string,
@@ -181,24 +183,31 @@ export class TurnRunner implements OnApplicationShutdown {
     modelRequests: ModelRequest[],
   ): Promise<{ said: string; calls: ToolCall[]; reason?: FinishReason; failure?: string }> {
     if (!this.model) return { said: "", calls: [], failure: "no model is configured" };
-    const limit = AbortSignal.timeout(turnTimings.stepLimitMs);
+    const silent = new AbortController();
+    const timer = setTimer(() => {
+      silent.abort();
+    }, turnTimings.stepSilenceLimitMs);
     const calls: ToolCall[] = [];
     let said = "";
     let reason: FinishReason | undefined;
     try {
-      for await (const event of this.model.step(request, AbortSignal.any([signal, limit]))) {
+      for await (const event of this.model.step(request, AbortSignal.any([signal, silent.signal]))) {
+        timer.refresh();
         if (event.type === "text") {
           said += event.text;
           this.streams.add(turnId, { type: "text", text: event.text });
         } else if (event.type === "tool-call") {
           calls.push(event.call);
-        } else {
+        } else if (event.type === "finish") {
           modelRequests.push({ provider: this.model.provider, modelId: this.model.modelId, ...event.usage });
           reason = event.reason;
         }
       }
     } catch (error) {
-      return { said, calls: [], failure: limit.aborted ? "the model took longer than a step may" : String(error) };
+      const failure = silent.signal.aborted ? "the model was silent for longer than a step allows" : String(error);
+      return { said, calls: [], failure };
+    } finally {
+      clearTimeout(timer);
     }
     return { said, calls, ...(reason && { reason }) };
   }

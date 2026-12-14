@@ -110,6 +110,8 @@ export async function* toStepEvents(stream: AsyncIterable<ConverseStreamOutput>)
   let call: { id: string; name: string; input: string } | undefined;
 
   for await (const event of stream) {
+    // For every event: most of what arrives, such as thinking, passes nothing else on.
+    yield { type: "progress" };
     const text = event.contentBlockDelta?.delta?.text;
     const toolUse = event.contentBlockStart?.start?.toolUse;
     if (text !== undefined && text !== "") yield { type: "text", text };
