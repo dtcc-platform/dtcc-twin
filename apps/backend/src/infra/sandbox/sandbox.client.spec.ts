@@ -50,7 +50,7 @@ describe("toRun", () => {
 
 describe("SandboxClient", () => {
   it("signs with the key it is given and nothing else, a session token included", async () => {
-    const key = { AWS_REGION: "eu-north-1", AWS_ACCESS_KEY_ID: "AKIAEXAMPLE", AWS_SECRET_ACCESS_KEY: "secret" };
+    const key = { AWS_REGION: "eu-north-1", SANDBOX_ACCESS_KEY_ID: "AKIAEXAMPLE", SANDBOX_SECRET_ACCESS_KEY: "secret" };
     const signsAs = (env: Record<string, string>) => {
       const sandbox = new SandboxClient({ get: (name: string) => env[name] } as never);
       // The SDK's own client: what it would sign a request with.
@@ -64,7 +64,7 @@ describe("SandboxClient", () => {
 
     expect(await signsAs(key)).toMatchObject({ accessKeyId: "AKIAEXAMPLE", secretAccessKey: "secret" });
     expect((await signsAs(key)).sessionToken).toBeUndefined();
-    expect(await signsAs({ ...key, AWS_SESSION_TOKEN: "temporary" })).toMatchObject({
+    expect(await signsAs({ ...key, SANDBOX_SESSION_TOKEN: "temporary" })).toMatchObject({
       accessKeyId: "AKIAEXAMPLE",
       secretAccessKey: "secret",
       sessionToken: "temporary",
@@ -73,16 +73,16 @@ describe("SandboxClient", () => {
   });
 
   it("is on only with a region and both halves of an access key, and is otherwise unreachable", async () => {
-    const all = { AWS_REGION: "eu-north-1", AWS_ACCESS_KEY_ID: "AKIAEXAMPLE", AWS_SECRET_ACCESS_KEY: "secret" };
+    const all = { AWS_REGION: "eu-north-1", SANDBOX_ACCESS_KEY_ID: "AKIAEXAMPLE", SANDBOX_SECRET_ACCESS_KEY: "secret" };
     const client = (env: Record<string, string>) => new SandboxClient({ get: (name: string) => env[name] } as never);
-    const { AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY } = all;
+    const { AWS_REGION, SANDBOX_ACCESS_KEY_ID, SANDBOX_SECRET_ACCESS_KEY } = all;
     const off = client({ AWS_REGION });
 
     expect(off.enabled).toBe(false);
     // Half a key is no key: nothing else that could sign a request is looked for.
-    expect(client({ AWS_REGION, AWS_ACCESS_KEY_ID }).enabled).toBe(false);
-    expect(client({ AWS_REGION, AWS_SECRET_ACCESS_KEY }).enabled).toBe(false);
-    expect(client({ AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY }).enabled).toBe(false);
+    expect(client({ AWS_REGION, SANDBOX_ACCESS_KEY_ID }).enabled).toBe(false);
+    expect(client({ AWS_REGION, SANDBOX_SECRET_ACCESS_KEY }).enabled).toBe(false);
+    expect(client({ SANDBOX_ACCESS_KEY_ID, SANDBOX_SECRET_ACCESS_KEY }).enabled).toBe(false);
     expect(client(all).enabled).toBe(true);
     await expect(off.start()).rejects.toThrow(ServiceUnavailableException);
     await expect(off.start()).rejects.toThrow("The code sandbox is not reachable right now");

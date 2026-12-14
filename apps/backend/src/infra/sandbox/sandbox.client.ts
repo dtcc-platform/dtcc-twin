@@ -33,9 +33,9 @@ export class SandboxClient {
 
   constructor(config: ConfigService<Env, true>) {
     const region = config.get("AWS_REGION", { infer: true });
-    const accessKeyId = config.get("AWS_ACCESS_KEY_ID", { infer: true });
-    const secretAccessKey = config.get("AWS_SECRET_ACCESS_KEY", { infer: true });
-    const sessionToken = config.get("AWS_SESSION_TOKEN", { infer: true });
+    const accessKeyId = config.get("SANDBOX_ACCESS_KEY_ID", { infer: true });
+    const secretAccessKey = config.get("SANDBOX_SECRET_ACCESS_KEY", { infer: true });
+    const sessionToken = config.get("SANDBOX_SESSION_TOKEN", { infer: true });
     if (accessKeyId === undefined || secretAccessKey === undefined || region === undefined) return;
     // The key is handed to the SDK, which then looks nowhere else: left to itself it would sign as whatever it
     // finds, and prefers a profile to a key, so a developer's login or a host's role could run the sandbox.
