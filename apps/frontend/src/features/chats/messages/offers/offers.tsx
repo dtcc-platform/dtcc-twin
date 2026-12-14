@@ -39,7 +39,11 @@ export function Offers({ offers, askedIn }: OffersProps) {
           <p className="truncate text-xs text-muted-foreground">{own[0]?.title}</p>
           <div className="flex flex-wrap gap-2">
             {own.map((offer) => (
-              <OfferButton key={offer.kind} offer={offer} askedIn={askedIn} />
+              <OfferButton
+                key={"areaId" in offer ? `${offer.kind}:${offer.areaId}` : offer.kind}
+                offer={offer}
+                askedIn={askedIn}
+              />
             ))}
           </div>
         </li>
