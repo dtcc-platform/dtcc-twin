@@ -3,15 +3,37 @@ import { EventSourceParserStream } from "eventsource-parser/stream";
 import type { z } from "zod";
 import { ApiError } from "./api-error.ts";
 
+// The server sends a heartbeat every 20 s, so a connection silent this long is lost even if it looks open.
+const silenceLimitMs = 45_000;
+
 /**
  * The events in a server-sent event stream's body, as they arrive. A heartbeat, which is a comment, and an event
- * that does not match `schema` are skipped.
+ * that does not match `schema` are skipped. Fails when nothing has arrived for 45 s.
  */
 export async function* readEvents<Event>(
   body: ReadableStream<BufferSource>,
   schema: z.ZodType<Event>,
 ): AsyncGenerator<Event> {
-  const reader = body.pipeThrough(new TextDecoderStream()).pipeThrough(new EventSourceParserStream()).getReader();
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  const waitForBytes = (controller: TransformStreamDefaultController<BufferSource>) => {
+    clearTimeout(silence);
+    silence = setTimeout(() => {
+      controller.error(new Error("The event stream went silent"));
+    }, silenceLimitMs);
+  };
+  const reader = body
+    .pipeThrough(
+      new TransformStream<BufferSource, BufferSource>({
+        start: waitForBytes,
+        transform(chunk, controller) {
+          waitForBytes(controller);
+          controller.enqueue(chunk);
+        },
+      }),
+    )
+    .pipeThrough(new TextDecoderStream())
+    .pipeThrough(new EventSourceParserStream())
+    .getReader();
 
   try {
     for (;;) {
@@ -21,6 +43,7 @@ export async function* readEvents<Event>(
       if (event !== undefined) yield event;
     }
   } finally {
+    clearTimeout(silence);
     // Also when the caller stops reading: the connection is closed, not left open.
     void reader.cancel().catch(() => undefined);
   }

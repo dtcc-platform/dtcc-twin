@@ -245,6 +245,76 @@ describe("followEventStream", () => {
     expect(pauses).toEqual([]);
   });
 
+  /** A body that stays open, sends what the test sends, and fails when `signal` aborts, as a fetched body does. */
+  function openBody(signal: AbortSignal) {
+    let source: ReadableStreamDefaultController<BufferSource> | undefined;
+    const body = new ReadableStream<BufferSource>({
+      start(controller) {
+        source = controller;
+        signal.addEventListener("abort", () => {
+          controller.error(signal.reason);
+        });
+      },
+    });
+    const send = (piece: string) => {
+      source?.enqueue(encoder.encode(piece));
+    };
+    return { response: new Response(body), send };
+  }
+
+  it("connects again when nothing has arrived for 45 s", async () => {
+    useFakeTimers();
+    const silent = openBody(new AbortController().signal);
+    silent.send(hi);
+    const { told, done } = follow([silent.response, streamResponse(hi, finished)]);
+    await vi.waitFor(() => {
+      expect(told).toEqual(["open", hiEvent]);
+    });
+
+    await vi.advanceTimersByTimeAsync(44_000);
+    expect(told).toEqual(["open", hiEvent]);
+    await vi.advanceTimersByTimeAsync(1000);
+    await over(done);
+
+    expect(told).toEqual(["open", hiEvent, "lost", "open", hiEvent, finishedEvent]);
+  });
+
+  it("keeps a connection that sends only heartbeats", async () => {
+    useFakeTimers();
+    const quiet = openBody(new AbortController().signal);
+    const { told, done } = follow([quiet.response]);
+    await vi.waitFor(() => {
+      expect(told).toEqual(["open"]);
+    });
+
+    for (let beat = 0; beat < 6; beat++) {
+      await vi.advanceTimersByTimeAsync(20_000);
+      quiet.send(": heartbeat\n\n");
+    }
+    quiet.send(finished);
+    await done;
+
+    expect(told).toEqual(["open", finishedEvent]);
+  });
+
+  it("stops cleanly when aborted while waiting for something to arrive", async () => {
+    useFakeTimers();
+    const controller = new AbortController();
+    const silent = openBody(controller.signal);
+    const { told, pauses, done } = follow([silent.response, streamResponse(hi, finished)], controller.signal);
+    await vi.waitFor(() => {
+      expect(told).toEqual(["open"]);
+    });
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    controller.abort();
+    await done;
+
+    expect(told).toEqual(["open"]);
+    expect(pauses).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("stops when aborted during a pause", async () => {
     useFakeTimers();
     const controller = new AbortController();
