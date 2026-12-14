@@ -91,7 +91,7 @@ const maxPauseMs = 10_000;
 /**
  * Follows an event stream route up to the event `isLast` names, connecting again when the connection is lost: after
  * 1 s at first, doubling to 10 s until a connection is made. Gives up on a refusal, an `ApiError` below 500, and
- * when `signal` aborts.
+ * when `signal` aborts. An error thrown by a handler rejects.
  */
 export async function followEventStream<Event>(
   client: AxiosInstance,
@@ -101,22 +101,34 @@ export async function followEventStream<Event>(
 ): Promise<void> {
   let pauseMs = 1000;
   for (;;) {
+    let events: AsyncGenerator<Event> | undefined;
     try {
       // After an abort this fails at once, without a request.
-      const events = await openEventStream(client, url, schema, signal);
+      events = await openEventStream(client, url, schema, signal);
+    } catch (error) {
+      if (error instanceof ApiError && error.status < 500) return;
+    }
+    if (events) {
       onOpen();
       pauseMs = 1000;
-      for await (const event of events) {
+      for await (const event of untilLost(events)) {
         onEvent(event);
         if (isLast(event)) return;
       }
-    } catch (error) {
-      if (error instanceof ApiError && error.status < 500) return;
     }
     if (signal.aborted) return;
     onLost();
     // Not cut short by an abort: the next round ends the loop, with nothing done.
     await new Promise((resolve) => setTimeout(resolve, pauseMs));
     pauseMs = Math.min(pauseMs * 2, maxPauseMs);
+  }
+}
+
+/** The events up to a failure to read them, which ends them like a lost connection. */
+async function* untilLost<Event>(events: AsyncGenerator<Event>): AsyncGenerator<Event> {
+  try {
+    yield* events;
+  } catch {
+    return;
   }
 }

@@ -245,6 +245,28 @@ describe("followEventStream", () => {
     expect(pauses).toEqual([]);
   });
 
+  it.each(["onOpen", "onEvent"] as const)("fails, without connecting again, when %s throws", async (handler) => {
+    const requests = vi.fn<() => void>();
+    const client = clientRouting({ [path]: [streamResponse(hi), streamResponse(hi, finished)] }, requests);
+    const bug = new Error("A bug in the handler");
+    const handlers = { onOpen: () => undefined, onEvent: () => undefined, onLost: () => undefined };
+
+    const done = followEventStream(
+      client,
+      stream,
+      {
+        ...handlers,
+        [handler]: () => {
+          throw bug;
+        },
+      },
+      new AbortController().signal,
+    );
+
+    await expect(done).rejects.toBe(bug);
+    expect(requests).toHaveBeenCalledTimes(1);
+  });
+
   /** A body that stays open, sends what the test sends, and fails when `signal` aborts, as a fetched body does. */
   function openBody(signal: AbortSignal) {
     let source: ReadableStreamDefaultController<BufferSource> | undefined;
