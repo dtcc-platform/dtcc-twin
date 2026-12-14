@@ -6,7 +6,7 @@
 
 - Every Effect must be justified under [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect). Derive values during render and react to events in their handlers
 - Server data lives in TanStack Query only. Never copy it into `useState` or a store. Only do it for valid exceptions (use it as default state in an edit form).
-- The text of an answer that is still streaming is the one server data held outside the cache: one hook keeps it as state, built from the stream's events by a pure function, and never writes it into the query cache. When the stream reports the end, the hook invalidates the query that holds the stored record; the text is shown only until that record holds the answer. See `src/features/chats/use-turn-stream.ts`.
+- The text of an answer that is still streaming is the one server data held outside the cache: one hook keeps it as state, built from the stream's events by a pure function, and never writes it into the query cache. When following the stream ends, by its last event or by a refusal, the hook invalidates the query that holds the stored record; the text is shown only until that record holds the answer. See `src/features/chats/use-turn-stream.ts`.
 - Component state first. A Zustand store only when several components share client state, created per instance and handed down through context rather than as a global singleton, with its actions grouped under `actions`. Components select from it through its one hook, `use<Name>Store((state) => …)`; no per-field hooks. See `src/features/counter/`.
 
 ### API
