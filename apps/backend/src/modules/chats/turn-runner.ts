@@ -15,6 +15,7 @@ import { answerOffers } from "./answer-offers.js";
 import type { ModelRequest } from "./chat-turns.table.js";
 import {
   maxAttemptsPerTurn,
+  maxHistoryCharacters,
   maxOutputTokensPerStep,
   maxStepsPerTurn,
   shutdownWaitMs,
@@ -265,7 +266,7 @@ export class TurnRunner implements OnApplicationShutdown {
 /**
  * The chat as the model reads it. Providers want turns to alternate and no empty message, so neighbours of one
  * role join, and an answer with no text is left out. The turn's own question carries the workspace description;
- * an earlier one says only where it was asked.
+ * an earlier one says only where it was asked. Past `maxHistoryCharacters` the oldest turns are left out whole.
  */
 export function toModelMessages(turns: StoredTurn[], current: { turnId: string; description: string }): ModelMessage[] {
   const messages: ModelMessage[] = [];
@@ -281,7 +282,7 @@ export function toModelMessages(turns: StoredTurn[], current: { turnId: string; 
     }
   };
 
-  for (const turn of turns) {
+  for (const turn of latestWithinBudget(turns, current.turnId)) {
     const note = turn.id === current.turnId ? current.description : askedIn(turn.context);
     add({ role: "user", text: `${turn.question}\n\n${note}` });
     for (const step of turn.steps) {
@@ -291,6 +292,26 @@ export function toModelMessages(turns: StoredTurn[], current: { turnId: string; 
     if (turn.answer !== null && turn.answer !== "") add({ role: "assistant", text: turn.answer });
   }
   return messages;
+}
+
+// The latest turns that fit in the budget; the turn being answered is sent whatever its size.
+function latestWithinBudget(turns: StoredTurn[], turnId: string): StoredTurn[] {
+  let left = maxHistoryCharacters;
+  let first = turns.length;
+  for (const turn of turns.toReversed()) {
+    left -= characters(turn);
+    if (left < 0 && turn.id !== turnId) break;
+    first -= 1;
+  }
+  return turns.slice(first);
+}
+
+function characters({ question, answer, steps }: StoredTurn): number {
+  const parts = [question, answer ?? ""];
+  for (const { text, toolCalls } of steps) {
+    parts.push(text, ...toolCalls.flatMap(({ input, output }) => [JSON.stringify(input), output]));
+  }
+  return parts.reduce((sum, part) => sum + part.length, 0);
 }
 
 function askedIn({ projectName, versionName, areaName }: QuestionContext): string {

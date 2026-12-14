@@ -5,6 +5,8 @@ export const maxAttemptsPerTurn = 3;
 export const maxStepsPerTurn = 10;
 // Jobs one question may start; a run it reuses is not one.
 export const maxJobsPerTurn = 3;
+// How much of the chat each question sends the model, over its turns' texts and tool calls; older turns are left out.
+export const maxHistoryCharacters = 400_000;
 export const chatTitleLength = 60;
 // The largest area the agent creates, which is the largest the workspace lets a user draw.
 export const maxAreaSquareKilometres = 25;
