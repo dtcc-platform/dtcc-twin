@@ -1,6 +1,6 @@
 import type { Dataset } from "@repo/contracts";
 import { describe, expect, it } from "vitest";
-import { formatChoices, jobFormat, type FormatChoice } from "./dataset-formats.ts";
+import { formatChoices, jobFormat, packageOnly, type FormatChoice } from "./dataset-formats.ts";
 
 // smoke's products and formats, abridged from the catalog.
 const smoke: Pick<Dataset, "argsSchema" | "artifactFormats"> = {
@@ -79,7 +79,7 @@ describe("jobFormat", () => {
     expect(jobFormat(choices, "tif")).toBe("tif");
   });
 
-  it("falls back to the first available format when the chosen one isn't, or none was chosen", () => {
+  it("falls back to the first available map format when the chosen one isn't, or none was chosen", () => {
     expect(jobFormat(choices, "png")).toBe("geojson");
     expect(jobFormat(choices, null)).toBe("geojson");
   });
@@ -87,5 +87,50 @@ describe("jobFormat", () => {
   it("is null when no format is available", () => {
     expect(jobFormat([], null)).toBeNull();
     expect(jobFormat([{ format: "png", unavailable: "Needs Slice Axis = z" }], "png")).toBeNull();
+  });
+
+  // A file the map can't draw, such as point_cloud's GLB, can make the job fail where the package alone wouldn't.
+  it("sends a format the map can't draw only when it was chosen", () => {
+    expect(jobFormat([{ format: "glb", unavailable: null }], null)).toBeNull();
+    // GeoJSON first, so returning the first map format regardless of the choice fails.
+    const meshChoices: FormatChoice[] = [
+      { format: "geojson", unavailable: null },
+      { format: "glb", unavailable: null },
+    ];
+    expect(jobFormat(meshChoices, "glb")).toBe("glb");
+  });
+
+  it("is null when the package alone was chosen", () => {
+    const mapChoices: FormatChoice[] = [
+      { format: "png", unavailable: null },
+      { format: "geojson", unavailable: null },
+    ];
+    expect(jobFormat(mapChoices, packageOnly)).toBeNull();
+  });
+
+  it("is null when no map format is available and the choice is missing or unavailable", () => {
+    const tifOnly: FormatChoice[] = [
+      { format: "png", unavailable: "Needs Slice Axis = z" },
+      { format: "tif", unavailable: null },
+    ];
+    expect(jobFormat(tifOnly, "png")).toBeNull();
+    expect(jobFormat(tifOnly, null)).toBeNull();
+  });
+
+  it("picks a map format however the choices are ordered", () => {
+    const unsorted: FormatChoice[] = [
+      { format: "tif", unavailable: null },
+      { format: "geojson", unavailable: null },
+    ];
+    expect(jobFormat(unsorted, null)).toBe("geojson");
+  });
+
+  it("falls back from a chosen format that's no longer available to a map format", () => {
+    const stale: FormatChoice[] = [
+      { format: "glb", unavailable: "Needs Product = streamlines" },
+      { format: "tif", unavailable: null },
+      { format: "geojson", unavailable: null },
+    ];
+    expect(jobFormat(stale, "glb")).toBe("geojson");
   });
 });

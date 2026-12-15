@@ -832,8 +832,8 @@ not claims of passing runtime tests or a verified release combination.
 
 | Reference                                              | Inspected revision                         |
 | ------------------------------------------------------ | ------------------------------------------ |
-| `dtcc-core`, from Sim's `pyproject.toml` and `uv.lock` | `530fc78c3344b17f061f7441e63e9bec20b5e6cf` |
-| `dtcc-sim`                                             | `7daa2515c64fa9ce544435a30d0a2c1974c88fcc` |
+| `dtcc-core`, from Sim's `pyproject.toml` and `uv.lock` | `5a5d43486ceff05959f65d6aded9d50a310856e4` |
+| `dtcc-sim`                                             | `6d2f7ff1022330f6a27b5107c8326ba930ce346c` |
 | `dtcc-tetgen-wrapper`                                  | `1091f4c7092e0186d191929e8eba9b82b886f963` |
 
 ### Reusable interfaces
