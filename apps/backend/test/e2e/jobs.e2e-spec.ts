@@ -575,6 +575,16 @@ describe("Jobs (e2e)", () => {
       expect(sha256.digest("hex")).toBe(pngSha256);
     });
 
+    // A real package from DTCC Engine: smoke's streamlines as GLB.
+    it("serves a GLB with its media type", async () => {
+      const job = await completedWith(ada, await fixture("smoke-streamlines-glb.dtccpkg"));
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact`).buffer(true).parse(binary).expect(200);
+
+      expect(response.headers["content-type"]).toBe("model/gltf-binary");
+      expect(response.headers["content-disposition"]).toBe(`attachment; filename="smoke-${job.id}.glb"`);
+    });
+
     // The real package with its PNG relabelled: the manifest's media type isn't trusted for formats the API doesn't know.
     it("serves an extra file of a format it doesn't know as plain bytes, named after the format", async () => {
       const unknown = await fixture("smoke-slice-unknown-format.dtccpkg");
@@ -645,7 +655,34 @@ describe("Jobs (e2e)", () => {
       expect(response.body).toEqual({
         format: "png",
         boundsWgs84: [11.976970530546582, 57.70405950028257, 11.980747861783474, 57.70607764364638],
+        modelPlacement: null,
         legend: { field: "speed", unit: "m/s", valueRange: [0, 11.21410308244582], colormap: "viridis" },
+      });
+    });
+
+    // The values in the GLB's manifest entry, as Core wrote them.
+    it("says where a GLB's positions sit in their grid, and what its colors stand for", async () => {
+      const job = await completedWith(ada, await fixture("smoke-streamlines-glb.dtccpkg"));
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact/metadata`).expect(200);
+
+      expect(response.body).toEqual({
+        format: "glb",
+        boundsWgs84: [11.977080124513863, 57.70414843894024, 11.980574198223163, 57.70601883474912],
+        modelPlacement: {
+          crs: "EPSG:3006",
+          origin: [319990.81649732287, 6399890.183502678, 50.00000000000001],
+          bounds: [
+            319891.01065056794, 6399790.377655922, 0.2759719762062185, 320090.6223440778, 6399989.989349432,
+            99.72402802379379,
+          ],
+        },
+        legend: {
+          field: "speed",
+          unit: "m/s",
+          valueRange: [1.1284298849958645, 8.186023721689082],
+          colormap: "viridis",
+        },
       });
     });
 
@@ -655,7 +692,7 @@ describe("Jobs (e2e)", () => {
 
       const response = await ada.get(`/api/jobs/${job.id}/artifact/metadata`).expect(200);
 
-      expect(response.body).toEqual({ format: "geojson", boundsWgs84: null, legend: null });
+      expect(response.body).toEqual({ format: "geojson", boundsWgs84: null, modelPlacement: null, legend: null });
     });
 
     // Core's aerial photo fixture: a placed PNG in its own colors.
@@ -667,6 +704,7 @@ describe("Jobs (e2e)", () => {
       expect(response.body).toEqual({
         format: "png",
         boundsWgs84: [11.97089521245672, 57.701361749762576, 11.970962340229367, 57.70138865115344],
+        modelPlacement: null,
         legend: null,
       });
     });

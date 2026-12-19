@@ -96,6 +96,7 @@ describe("API docs (e2e)", () => {
         "application/geo+json": binary,
         "image/png": binary,
         "image/tiff": binary,
+        "model/gltf-binary": binary,
         "application/octet-stream": binary,
       },
     });

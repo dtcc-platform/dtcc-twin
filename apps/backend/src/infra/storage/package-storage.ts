@@ -16,7 +16,18 @@ const manifestArtifactSchema = z.object({
   path: z.string(),
   role: z.string(),
   format: z.string().regex(/^[a-z0-9]+$/),
-  placement: z.object({ bounds_wgs84: z.tuple([z.number(), z.number(), z.number(), z.number()]) }).nullish(),
+  // First match wins: the second would also match a GLB's placement, dropping its origin.
+  placement: z
+    .union([
+      z.object({
+        crs: z.string(),
+        origin: z.tuple([z.number(), z.number(), z.number()]),
+        bounds: z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()]),
+        bounds_wgs84: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+      }),
+      z.object({ bounds_wgs84: z.tuple([z.number(), z.number(), z.number(), z.number()]) }),
+    ])
+    .nullish(),
   rendering: z
     .object({
       field: z.string().nullable(),

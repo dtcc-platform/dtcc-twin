@@ -30,11 +30,22 @@ export type Job = z.infer<typeof jobSchema>;
 export const jobArtifactMetadataSchema = z.object({
   format: z.string(),
   /**
-   * A PNG's west, south, east and north edges in longitude and latitude, its corners on the map. A GeoTIFF's only
-   * enclose it, as its grid isn't north-up; null for GeoJSON, which places itself.
+   * A PNG's west, south, east and north edges in longitude and latitude, its corners on the map. A GeoTIFF's and a
+   * GLB's only enclose it, as their grid isn't north-up; null for GeoJSON, which places itself.
    */
   boundsWgs84: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(),
-  /** What an image's colors stand for; null for one in its own colors, such as an aerial photo. */
+  /**
+   * Where a GLB sits in `crs`: `origin` is `[x, y, z]` with z up, and `bounds` encloses it as `[minX, minY, minZ, maxX,
+   * maxY, maxZ]`. The file's root node repeats `origin` as its translation, in glTF's y-up axes. Null for other formats.
+   */
+  modelPlacement: z
+    .object({
+      crs: z.string(),
+      origin: z.tuple([z.number(), z.number(), z.number()]),
+      bounds: z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()]),
+    })
+    .nullable(),
+  /** What an image's or a GLB's colors stand for; null for one in its own colors, such as an aerial photo. */
   legend: z
     .object({
       field: z.string().nullable(),

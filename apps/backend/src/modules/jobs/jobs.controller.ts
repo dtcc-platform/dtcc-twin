@@ -53,7 +53,7 @@ export class JobsController {
   }
 
   @Get(":id/artifact")
-  @FileResponse("application/geo+json", "image/png", "image/tiff", "application/octet-stream")
+  @FileResponse("application/geo+json", "image/png", "image/tiff", "model/gltf-binary", "application/octet-stream")
   async artifact(
     @CurrentUser() user: AuthUser,
     @Param({ schema: idParamsSchema }) { id }: IdParams,

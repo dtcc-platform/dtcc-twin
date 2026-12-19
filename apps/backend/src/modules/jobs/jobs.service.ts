@@ -17,6 +17,7 @@ const artifactMediaTypes = new Map([
   ["geojson", "application/geo+json"],
   ["png", "image/png"],
   ["tif", "image/tiff"],
+  ["glb", "model/gltf-binary"],
 ]);
 const octetStream = "application/octet-stream";
 
@@ -94,6 +95,7 @@ export class JobsService {
     return {
       format: artifact.format,
       boundsWgs84: artifact.placement?.bounds_wgs84 ?? null,
+      modelPlacement: modelPlacementOf(artifact.placement),
       legend: legendOf(artifact.rendering),
     };
   }
@@ -135,6 +137,12 @@ export class JobsService {
     const completed = await this.repository.complete(job.id);
     return completed ?? job;
   }
+}
+
+function modelPlacementOf(placement: ManifestArtifact["placement"]): JobArtifactMetadata["modelPlacement"] {
+  if (!placement || !("origin" in placement)) return null;
+  const { crs, origin, bounds } = placement;
+  return { crs, origin, bounds };
 }
 
 // An image in its own colors, such as an aerial photo, has no colormap or value range, and so no legend.
