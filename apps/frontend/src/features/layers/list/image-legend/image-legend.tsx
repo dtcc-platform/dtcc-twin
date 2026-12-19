@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { Scope } from "@/api/client/scope";
 import { jobQueries } from "@/api/jobs";
 import { legendTitle, legendValue } from "./legend-text.ts";
 
@@ -9,8 +10,8 @@ const gradients: Record<string, string> = {
 };
 
 /** What an image result's colors stand for, from its lowest value to its highest. */
-export function ImageLegend({ jobId }: { jobId: string }) {
-  const metadata = useQuery(jobQueries.artifactMetadata(jobId));
+export function ImageLegend({ jobId, scope }: { jobId: string; scope: Scope }) {
+  const metadata = useQuery(jobQueries.artifactMetadata(jobId, scope));
   if (metadata.isError) return <p className="text-xs text-destructive">{metadata.error.message}</p>;
   const legend = metadata.data?.legend;
   if (!legend) return null;

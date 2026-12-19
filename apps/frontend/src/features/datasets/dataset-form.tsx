@@ -14,6 +14,7 @@ import { swerefBounds } from "@/features/area/area";
 import { usePendingDownloadsStore } from "@/features/jobs/pending-downloads-store";
 import { layerMutations } from "@/api/layers";
 import { useOpenArea } from "@/features/workspace/use-open-area";
+import { useAccess } from "@/features/workspace/use-open-project";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { drawsOnMap } from "@/lib/artifact-formats";
 import { DatasetFieldControl } from "./dataset-field-control.tsx";
@@ -48,7 +49,8 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
   const { setRight } = useWorkspaceStore((state) => state.actions);
   const createLayer = useMutation(layerMutations.create());
   const { add: addDownload } = usePendingDownloadsStore((state) => state.actions);
-  const runnable = area !== null && me.data?.status === "active" && !create.isPending;
+  const { canEdit } = useAccess();
+  const runnable = canEdit && area !== null && me.data?.status === "active" && !create.isPending;
 
   // The job is submitted by now, so a layer that can't be added can be tried again: nothing else attaches it.
   function addLayer(areaId: string, jobId: string) {
@@ -71,7 +73,7 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
   }
 
   function submit(values: DatasetFormValues, action: "add-to-area" | "download") {
-    if (!openArea || !area) return;
+    if (!canEdit || !openArea || !area) return;
     const areaId = openArea.id;
     const body: CreateJobBody = {
       dataset: dataset.name,
@@ -113,7 +115,7 @@ export function DatasetForm({ dataset }: { dataset: Dataset }) {
         {omitted.length > 0 && <p className="text-xs text-muted-foreground">Uses the default: {omitted.join(", ")}</p>}
         <DatasetFormatField choices={choices} value={format} onChange={setChosenFormat} />
         <FieldError errors={[form.formState.errors.root]} className="whitespace-pre-line" />
-        {!area && <p className="text-sm text-muted-foreground">Draw an area on the map first</p>}
+        {canEdit && !area && <p className="text-sm text-muted-foreground">Draw an area on the map first</p>}
         {me.data?.status === "pending" && (
           <p className="text-sm text-muted-foreground">You can run Datasets once an admin approves your account</p>
         )}

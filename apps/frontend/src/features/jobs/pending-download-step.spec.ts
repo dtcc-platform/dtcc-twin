@@ -5,7 +5,6 @@ import { pendingDownloadStep } from "./pending-download-step.ts";
 function job(state: JobState, artifactFormat: string | null = "tif"): Job {
   return {
     id: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8c",
-    userId: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b",
     dataset: "orthophoto",
     parameters: {},
     artifactFormat,

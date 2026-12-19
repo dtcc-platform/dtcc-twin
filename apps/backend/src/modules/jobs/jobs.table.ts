@@ -10,9 +10,8 @@ export const jobs = snakeCase.table(
     id: uuid()
       .primaryKey()
       .default(sql`uuidv7()`),
-    userId: uuid()
-      .notNull()
-      .references(() => users.id, { onDelete: "cascade" }),
+    // Null once its owner is deleted while a case study's layer uses it.
+    userId: uuid().references(() => users.id, { onDelete: "cascade" }),
     dataset: varchar({ length: 100 }).notNull(),
     parameters: jsonb().$type<Record<string, unknown>>().notNull(),
     artifactFormat: varchar({ length: 20 }),

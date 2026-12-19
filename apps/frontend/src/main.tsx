@@ -17,7 +17,8 @@ const router = createRouter({
   defaultPreloadStaleTime: 0,
   defaultNotFoundComponent: NotFound,
   defaultErrorComponent: RouteError,
-  scrollRestoration: true,
+  // Not on the map, whose search changes would otherwise put its panels' lists back where they were.
+  scrollRestoration: ({ location }) => location.pathname !== "/",
 });
 
 declare module "@tanstack/react-router" {

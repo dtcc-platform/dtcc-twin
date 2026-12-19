@@ -1,4 +1,4 @@
-import type { Area, Project, Version } from "@repo/contracts";
+import type { Area, CaseStudy, Project, Version } from "@repo/contracts";
 
 /** The project the address names, else the one the user last opened, else the most recently edited: the list's first. */
 export function pickProject(
@@ -11,6 +11,26 @@ export function pickProject(
     projects.find((project) => project.id === rememberedId) ??
     projects[0]
   );
+}
+
+export type PickedProject = { kind: "personal"; project: Project } | { kind: "case-study"; project: CaseStudy };
+
+/**
+ * The user's own project or the case study the address names; else one of the user's own, as `pickProject` picks it.
+ * A case study opens only when the address names it.
+ */
+export function pickOpenProject(
+  projects: Project[],
+  caseStudies: CaseStudy[],
+  linkedId: string | undefined,
+  rememberedId: string | null,
+): PickedProject | undefined {
+  const own = projects.find((project) => project.id === linkedId);
+  if (own) return { kind: "personal", project: own };
+  const caseStudy = caseStudies.find((study) => study.id === linkedId);
+  if (caseStudy) return { kind: "case-study", project: caseStudy };
+  const fallback = pickProject(projects, undefined, rememberedId);
+  return fallback && { kind: "personal", project: fallback };
 }
 
 /** The version the address names, else the one the user last opened, else the most recently edited. */

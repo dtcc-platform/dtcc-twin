@@ -13,7 +13,8 @@ const besidePanel = 18;
 type PanelSectionProps = {
   title: string;
   count?: number;
-  addLabel: string;
+  /** Leaving it out leaves out the add button, for a reader who can't add. */
+  addLabel?: string;
   /** Leaving it and `addMenu` out disables the add button. */
   onAdd?: () => void;
   /** The items of a menu the add button opens, in place of `onAdd`. */
@@ -22,6 +23,8 @@ type PanelSectionProps = {
   addActive?: boolean;
   /** Takes the height the panel has left, and scrolls its content inside it. */
   fill?: boolean;
+  /** The name the guided tour finds the section by. */
+  tour?: string;
   children?: ReactNode;
 };
 
@@ -34,6 +37,7 @@ export function PanelSection({
   addMenu,
   addActive = false,
   fill,
+  tour,
   children,
 }: PanelSectionProps) {
   const addButton = (
@@ -47,7 +51,7 @@ export function PanelSection({
       onClick={onAdd}
     />
   );
-  const add = (
+  const add = addLabel !== undefined && (
     <Tooltip>
       <TooltipTrigger render={addMenu ? <DropdownMenuTrigger render={addButton} /> : addButton}>
         <PlusIcon />
@@ -61,7 +65,7 @@ export function PanelSection({
   return (
     <Collapsible
       defaultOpen
-      render={<section aria-label={title} />}
+      render={<section aria-label={title} data-tour={tour} />}
       className={cn(
         "border-b py-2 last:border-b-0",
         // With content, it keeps room for a row of it; below that the panel scrolls instead.

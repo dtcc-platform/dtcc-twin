@@ -18,6 +18,7 @@ function AdminLayout() {
           Dashboard
         </Link>
         <Link to="/admin/users">Users</Link>
+        <Link to="/admin/case-studies">Case studies</Link>
         <Link to="/admin/dev">Dev</Link>
       </SubNav>
       <Outlet />

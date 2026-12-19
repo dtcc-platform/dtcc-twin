@@ -6,14 +6,14 @@ import { configModuleOptions } from "./config/config.module.js";
 import type { EnvConfigService } from "./config/env.schema.js";
 import { databaseModuleOptions } from "./infra/database/database.js";
 import { migrateDatabase } from "./infra/database/migrations.js";
-import { AccountsModule } from "./modules/accounts/accounts.module.js";
-import { AccountsService } from "./modules/accounts/accounts.service.js";
+import { UsersModule } from "./modules/users/users.module.js";
+import { UsersService } from "./modules/users/users.service.js";
 
 @Module({
   imports: [
     ConfigModule.forRoot(configModuleOptions()),
     DrizzleModule.forRootAsync(databaseModuleOptions),
-    AccountsModule,
+    UsersModule,
   ],
 })
 class MigrateModule {}
@@ -32,7 +32,7 @@ try {
     throw new Error("Set both ADMIN_EMAIL and ADMIN_PASSWORD, or neither");
   }
   if (email !== undefined && password !== undefined) {
-    const admin = await app.get(AccountsService).ensureAdmin(email, password);
+    const admin = await app.get(UsersService).ensureAdmin(email, password);
     logger.log(admin ? `Created the admin ${admin.email}` : "An active admin exists; ADMIN_EMAIL changed nothing");
   }
 } finally {

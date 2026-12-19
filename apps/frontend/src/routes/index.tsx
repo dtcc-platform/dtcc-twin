@@ -14,14 +14,11 @@ export const Route = createFileRoute("/")({
   beforeLoad: async ({ context, search, preload }) => {
     const selection = await resolveSelection(context.queryClient, search);
     if (!selection) return;
-    if (
-      selection.project !== search.project ||
-      selection.version !== search.version ||
-      selection.area !== search.area
-    ) {
-      throw redirect({ to: "/", search: { ...search, ...selection }, replace: true });
+    const { project, version, area, remember } = selection;
+    if (project !== search.project || version !== search.version || area !== search.area) {
+      throw redirect({ to: "/", search: { ...search, project, version, area }, replace: true });
     }
-    if (!preload) rememberSelection(context.queryClient, selection);
+    if (!preload && remember) rememberSelection(context.queryClient, selection);
   },
   component: WorkspacePage,
 });

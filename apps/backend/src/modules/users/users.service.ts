@@ -80,6 +80,15 @@ export class UsersService {
     return (await this.repository.countActiveAdmins()) > 0;
   }
 
+  /**
+   * Creates an active admin when there is none, as a deploy's migrate step does; otherwise changes nothing. Here, not
+   * in AccountsService, so that step loads only this module: accounts reaches jobs, the engine and Valkey.
+   */
+  async ensureAdmin(email: string, password: string): Promise<User | undefined> {
+    if (await this.hasActiveAdmin()) return undefined;
+    return this.create({ email, name: "Admin", password, role: "admin" });
+  }
+
   /** Row only: call it through AccountsService, which checks who may be deleted. */
   async remove(id: string): Promise<void> {
     // Settings and items go with the user: their foreign keys cascade.

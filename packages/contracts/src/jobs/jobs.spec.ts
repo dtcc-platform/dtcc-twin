@@ -3,7 +3,6 @@ import { createJobBodySchema, jobSchema } from "./jobs.js";
 
 const job = {
   id: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8c",
-  userId: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b",
   dataset: "smoke",
   parameters: { bounds: [319891, 6399790, 320091, 6399990] },
   artifactFormat: "geojson",
@@ -16,8 +15,13 @@ const job = {
 };
 
 describe("jobSchema", () => {
-  it("strips properties the API does not declare, such as the engine's job id", () => {
-    expect(jobSchema.parse({ ...job, engineJobId: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8d" })).toEqual(job);
+  it("strips properties the API does not declare, such as the engine's job id and the job's owner", () => {
+    const stored = {
+      ...job,
+      engineJobId: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8d",
+      userId: "0199a6b4-7c1e-7d2a-9f3b-2c4d5e6f7a8b",
+    };
+    expect(jobSchema.parse(stored)).toEqual(job);
   });
 });
 

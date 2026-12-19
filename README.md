@@ -32,7 +32,7 @@ Requires Node ^24.20.0, pnpm 10 or newer, and Docker.
 pnpm install --frozen-lockfile
 cp apps/backend/.env.example apps/backend/.env # first run only
 docker compose up -d --wait                    # Postgres and Valkey
-pnpm db:push && pnpm db:seed                   # tables and sample users
+pnpm db:push && pnpm db:seed                   # tables and sample data
 pnpm dev
 ```
 
@@ -67,7 +67,7 @@ From the repo root:
 | `pnpm format`                                | Format the repo with Prettier                                                                |
 | `pnpm db:push`                               | Sync the backend tables into `DATABASE_URL`                                                  |
 | `pnpm db:generate`                           | Write the migration for a table change into `apps/backend/drizzle`                           |
-| `pnpm db:seed`                               | Add the sample users; asks before wiping a non-empty database                                |
+| `pnpm db:seed`                               | Add the sample users and case studies; asks before wiping a non-empty database               |
 | `pnpm db:reset`                              | Recreate the database, push and seed; with Engine's profile on, deletes its volumes too      |
 | `pnpm engine:check`                          | Run the engine's tests in its image. Needs Docker                                            |
 | `pnpm dev:engine`                            | Engine API with automatic reload, Redis, and a worker requiring manual restart. Needs Docker |
