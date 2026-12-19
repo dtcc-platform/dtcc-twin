@@ -1,6 +1,6 @@
 import type { Dataset } from "@repo/contracts";
 import { z } from "zod";
-import { drawsOnMap, mapFormats } from "@/lib/artifact-formats";
+import { mapFormats } from "@/lib/artifact-formats";
 import { humanize } from "@/lib/humanize";
 
 /** A format the job's product offers, with why the job's parameters rule it out, or null when they don't. */
@@ -36,14 +36,14 @@ export function formatChoices(
 }
 
 /**
- * The format the job sends, or null for the package alone: the chosen one while it's available, or else the first
- * available one the map draws. A format the map can't draw is sent only when chosen.
+ * The format the job sends, or null for the package alone: the chosen one while it's available, or else the one the
+ * map prefers of those available. A format the map can't draw is sent only when chosen.
  */
 export function jobFormat(choices: FormatChoice[], chosen: string | null): string | null {
   if (chosen === packageOnly) return null;
   const available = choices.filter((choice) => choice.unavailable === null).map((choice) => choice.format);
   if (chosen !== null && available.includes(chosen)) return chosen;
-  return available.find(drawsOnMap) ?? null;
+  return mapFormats.find((format) => available.includes(format)) ?? null;
 }
 
 function rank(format: string): number {

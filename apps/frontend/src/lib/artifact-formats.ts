@@ -1,7 +1,7 @@
 const labels: Record<string, string> = { png: "PNG image", geojson: "GeoJSON", tif: "GeoTIFF" };
 
-/** The formats the map draws, in the order the form prefers them. */
-export const mapFormats = ["png", "geojson"];
+/** The formats the map draws, in the order the form prefers them: flat ones before a 3D model. */
+export const mapFormats = ["png", "geojson", "glb"];
 
 /** A format's name for people, such as "GeoJSON" for `geojson`. */
 export function artifactFormatLabel(format: string): string {

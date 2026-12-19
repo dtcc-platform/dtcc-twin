@@ -5,6 +5,7 @@ import type { Scope } from "@/api/client/scope";
 import { jobFileUrl, jobQueries } from "@/api/jobs";
 import { useAccess } from "@/features/workspace/use-open-project";
 import { useShownLayers } from "../use-open-layers.ts";
+import { ModelResult } from "./model-result/model-result.tsx";
 
 /** The open version's shown layers, on the map. */
 export function ResultLayers() {
@@ -18,6 +19,7 @@ function JobResult({ layer, scope }: { layer: AreaLayer; scope: Scope }) {
   if (job.data?.state !== "completed") return null;
   if (job.data.artifactFormat === "geojson") return <GeoJsonResult layer={layer} scope={scope} />;
   if (job.data.artifactFormat === "png") return <ImageResult layer={layer} scope={scope} />;
+  if (job.data.artifactFormat === "glb") return <ModelResult layer={layer} scope={scope} />;
   return null;
 }
 

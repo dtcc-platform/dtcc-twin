@@ -89,15 +89,26 @@ describe("jobFormat", () => {
     expect(jobFormat([{ format: "png", unavailable: "Needs Slice Axis = z" }], "png")).toBeNull();
   });
 
-  // A file the map can't draw, such as point_cloud's GLB, can make the job fail where the package alone wouldn't.
   it("sends a format the map can't draw only when it was chosen", () => {
-    expect(jobFormat([{ format: "glb", unavailable: null }], null)).toBeNull();
+    expect(jobFormat([{ format: "tif", unavailable: null }], null)).toBeNull();
     // GeoJSON first, so returning the first map format regardless of the choice fails.
-    const meshChoices: FormatChoice[] = [
+    const rasterChoices: FormatChoice[] = [
       { format: "geojson", unavailable: null },
-      { format: "glb", unavailable: null },
+      { format: "tif", unavailable: null },
     ];
-    expect(jobFormat(meshChoices, "glb")).toBe("glb");
+    expect(jobFormat(rasterChoices, "tif")).toBe("tif");
+  });
+
+  it("falls back to a 3D model when it's the only format the map draws, as for point_cloud", () => {
+    expect(jobFormat([{ format: "glb", unavailable: null }], null)).toBe("glb");
+  });
+
+  it("prefers a flat format the map draws to a 3D model", () => {
+    const meshChoices: FormatChoice[] = [
+      { format: "glb", unavailable: null },
+      { format: "geojson", unavailable: null },
+    ];
+    expect(jobFormat(meshChoices, null)).toBe("geojson");
   });
 
   it("is null when the package alone was chosen", () => {

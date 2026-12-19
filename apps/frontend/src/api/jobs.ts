@@ -1,5 +1,6 @@
 import type { CreateJobBody, Job, JobArtifactMetadata, JobPage } from "@repo/contracts";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { api, apiBaseUrl } from "./client/api-client.ts";
 import { scopedPath, type Scope } from "./client/scope.ts";
 
@@ -47,6 +48,19 @@ export const jobQueries = {
       queryKey: [...artifacts, "geojson", id, scope],
       queryFn: async ({ signal }) =>
         (await api.get<GeoJSON.GeoJSON>(scopedPath(scope, `/jobs/${id}/artifact`), { signal })).data,
+      staleTime: Infinity,
+    }),
+  /** A completed job's GLB artifact, as a Three.js scene; positions are relative to its placement's origin. */
+  model: (id: string, scope: Scope = "personal") =>
+    queryOptions({
+      queryKey: [...artifacts, "model", id, scope],
+      queryFn: async ({ signal }) => {
+        const glb = await api.get<ArrayBuffer>(scopedPath(scope, `/jobs/${id}/artifact`), {
+          responseType: "arraybuffer",
+          signal,
+        });
+        return (await new GLTFLoader().parseAsync(glb.data, "")).scene;
+      },
       staleTime: Infinity,
     }),
   /** Where the map places a completed job's artifact, and its legend. */
