@@ -50,7 +50,7 @@ export const jobQueries = {
         (await api.get<GeoJSON.GeoJSON>(scopedPath(scope, `/jobs/${id}/artifact`), { signal })).data,
       staleTime: Infinity,
     }),
-  /** A completed job's GLB artifact, as a Three.js scene; positions are relative to its placement's origin. */
+  /** A completed job's GLB artifact, as a Three.js scene, which the map draws a copy of. */
   model: (id: string, scope: Scope = "personal") =>
     queryOptions({
       queryKey: [...artifacts, "model", id, scope],

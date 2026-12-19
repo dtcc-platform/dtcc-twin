@@ -8,9 +8,8 @@ type ModelPlacement = NonNullable<JobArtifactMetadata["modelPlacement"]>;
 const step = 100;
 
 /**
- * The column-major matrix that takes a GLB's positions, glTF's y-up metres from its origin, to the map's mercator
- * units: turned from the grid's north to true north and scaled at the origin, and lowered so its lowest point is on
- * the map. Null for a grid other than SWEREF 99 TM.
+ * The matrix from a GLB's positions to the map: turned to true north and scaled at its origin, and lowered so its
+ * lowest point is on the map. Null for a grid other than SWEREF 99 TM.
  */
 export function modelMatrix({ crs, origin, bounds }: ModelPlacement): number[] | null {
   if (crs !== "EPSG:3006") return null;
