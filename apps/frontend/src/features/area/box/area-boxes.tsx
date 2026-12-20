@@ -1,15 +1,18 @@
 import type { AreaBox, CreateAreaBody } from "@repo/contracts";
 import { useMutationState } from "@tanstack/react-query";
 import type { ExpressionSpecification } from "maplibre-gl";
-import { Layer, Source } from "react-map-gl/maplibre";
+import { useEffect } from "react";
+import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { areaMutations } from "@/api/areas";
 import { useOpenArea } from "@/features/workspace/use-open-area";
+import { keepFillsBelow } from "./keep-fills-below.ts";
 
 const dtccPurple = "#7052eb";
 const isOpen: ExpressionSpecification = ["boolean", ["get", "open"], false];
 
 /** The open version's shown areas on the map, the open one stronger than the rest, and any being saved. */
 export function AreaBoxes() {
+  const map = useMap().current?.getMap();
   const { areas, area: open } = useOpenArea();
   const saving = useMutationState({
     filters: { mutationKey: areaMutations.create().mutationKey, status: "pending" },
@@ -19,6 +22,12 @@ export function AreaBoxes() {
     ...areas.filter((area) => area.visible).map((area) => toFeature(area.box, area.id === open?.id)),
     ...saving.map((box) => toFeature(box, true)),
   ];
+
+  // The map's layer order lives outside React.
+  useEffect(() => {
+    if (!map) return;
+    return keepFillsBelow(map);
+  }, [map]);
 
   return (
     <Source id="areas" type="geojson" data={{ type: "FeatureCollection", features: boxes }}>
