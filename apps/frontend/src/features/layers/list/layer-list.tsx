@@ -16,17 +16,19 @@ import {
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
 import { ColorPicker } from "./color-picker/color-picker.tsx";
+import { useGlbStatus } from "./glb-status.ts";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerProblem } from "./layer-status.ts";
 
-/** An area's layers, in the order they were added, each spinning until its job is done. */
-export function LayerList({ layers }: { layers: Layer[] }) {
+/** An area's layers, in the order they were added, each spinning until its job is done and, while shown, its 3D model has loaded. */
+export function LayerList({ layers, areaShown }: { layers: Layer[]; areaShown: boolean }) {
   return (
     <ul className="flex flex-col gap-1">
       {layers.map((layer) => (
         <LayerItem
           key={layer.id}
           layer={layer}
+          areaShown={areaShown}
           // The color the backend gives a new layer beside the area's others.
           resetColor={nextLayerColor(layers.filter((other) => other.id !== layer.id).map((other) => other.color))}
         />
@@ -35,12 +37,13 @@ export function LayerList({ layers }: { layers: Layer[] }) {
   );
 }
 
-function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) {
+function LayerItem({ layer, areaShown, resetColor }: { layer: Layer; areaShown: boolean; resetColor: string }) {
   const [expanded, setExpanded] = useState(false);
   const job = useQuery(jobQueries.detail(layer.jobId));
   const update = useMutation(layerMutations.update());
   const remove = useMutation(layerMutations.delete());
-  const problem = job.isError ? job.error.message : layerProblem(job.data);
+  const glb = useGlbStatus(layer, job.data, areaShown);
+  const problem = job.isError ? job.error.message : (layerProblem(job.data) ?? glb.problem);
   const waiting = !job.isError && (!job.data || isActiveJob(job.data));
 
   return (
@@ -66,7 +69,7 @@ function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) 
               </span>
             )}
           </span>
-          {waiting && <Spinner className="mr-1 size-3.5 text-muted-foreground" />}
+          {(waiting || glb.loading) && <Spinner className="mr-1 size-3.5 text-muted-foreground" />}
         </button>
         <Button
           variant="ghost"
@@ -103,7 +106,9 @@ function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) 
             <LayerColor layer={layer} resetColor={resetColor} />
             <OpacitySlider layer={layer} />
           </div>
-          {job.data?.state === "completed" && job.data.artifactFormat === "png" && <ImageLegend jobId={layer.jobId} />}
+          {((job.data?.state === "completed" && job.data.artifactFormat === "png") || glb.legendReady) && (
+            <ImageLegend jobId={layer.jobId} />
+          )}
         </div>
       )}
     </li>

@@ -24,6 +24,10 @@ describe("layerProblem", () => {
     expect(layerProblem(job("completed"))).toBeUndefined();
   });
 
+  it("has none once the job has completed with a 3D model", () => {
+    expect(layerProblem(job("completed", { artifactFormat: "glb" }))).toBeUndefined();
+  });
+
   it("has none while the job is loading, queued or running", () => {
     expect(layerProblem(undefined)).toBeUndefined();
     expect(layerProblem(job("queued"))).toBeUndefined();

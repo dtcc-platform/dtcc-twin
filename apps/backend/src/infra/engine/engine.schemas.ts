@@ -16,7 +16,10 @@ export const engineDescriptorSchema = z.object({
       z.object({
         product: z.string().nullable(),
         web_formats: z.array(z.string()),
-        constraints: z.record(z.string(), z.object({ arguments: z.record(z.string(), z.unknown()) })),
+        constraints: z.record(
+          z.string(),
+          z.object({ arguments: z.record(z.string(), z.unknown()), preconditions: z.array(z.string()) }),
+        ),
       }),
     )
     .optional(),

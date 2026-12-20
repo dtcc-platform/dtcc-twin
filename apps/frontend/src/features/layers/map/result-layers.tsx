@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Layer, Source } from "react-map-gl/maplibre";
 import { jobFileUrl, jobQueries } from "@/api/jobs";
 import { useShownLayers } from "../use-open-layers.ts";
+import { GlbResult } from "./glb/glb-result.tsx";
 
 /** The open version's shown layers, on the map. */
 export function ResultLayers() {
@@ -15,6 +16,7 @@ function JobResult({ layer }: { layer: AreaLayer }) {
   if (job.data?.state !== "completed") return null;
   if (job.data.artifactFormat === "geojson") return <GeoJsonResult layer={layer} />;
   if (job.data.artifactFormat === "png") return <ImageResult layer={layer} />;
+  if (job.data.artifactFormat === "glb") return <GlbResult layer={layer} />;
   return null;
 }
 
