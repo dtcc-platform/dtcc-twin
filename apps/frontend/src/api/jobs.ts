@@ -46,6 +46,15 @@ export const jobQueries = {
       queryFn: async ({ signal }) => (await api.get<GeoJSON.GeoJSON>(`/jobs/${id}/artifact`, { signal })).data,
       staleTime: Infinity,
     }),
+  /** A completed job's GLB artifact, as bytes, which aren't kept once nothing reads them. */
+  glb: (id: string) =>
+    queryOptions({
+      queryKey: [...artifacts, "glb", id],
+      queryFn: async ({ signal }) =>
+        (await api.get<ArrayBuffer>(`/jobs/${id}/artifact`, { responseType: "arraybuffer", signal })).data,
+      staleTime: Infinity,
+      gcTime: 0,
+    }),
   /** Where the map places a completed job's artifact, and its legend. */
   artifactMetadata: (id: string) =>
     queryOptions({
