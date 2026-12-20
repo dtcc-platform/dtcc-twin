@@ -14,6 +14,7 @@ export type JobFile = { content: Readable; fileName: string; mediaType: string }
 // Not the manifest's media type, which comes from the package: a format not listed here is served as plain bytes.
 const artifactMediaTypes = new Map([
   ["geojson", "application/geo+json"],
+  ["glb", "model/gltf-binary"],
   ["png", "image/png"],
   ["tif", "image/tiff"],
 ]);
@@ -89,6 +90,8 @@ export class JobsService {
       format: artifact.format,
       boundsWgs84: artifact.placement?.bounds_wgs84 ?? null,
       legend: legendOf(artifact.rendering),
+      crs: artifact.placement?.crs ?? null,
+      origin: artifact.placement?.origin ?? null,
     };
   }
 

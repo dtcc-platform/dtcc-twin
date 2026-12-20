@@ -44,6 +44,10 @@ export const jobArtifactMetadataSchema = z.object({
       colormap: z.string(),
     })
     .nullable(),
+  /** The CRS the file is placed in, such as EPSG:3857 for a PNG; null for GeoJSON, which is always WGS84. */
+  crs: z.string().nullable(),
+  /** A 3D model's origin `[x, y, z]` in `crs`, which its coordinates are relative to; only a GLB has one. */
+  origin: z.tuple([z.number(), z.number(), z.number()]).nullable(),
 });
 export type JobArtifactMetadata = z.infer<typeof jobArtifactMetadataSchema>;
 
