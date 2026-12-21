@@ -16,8 +16,8 @@ import type { MapFrame } from "./map-frame.ts";
 export type GlbScene = {
   object: Scene;
   frame: MapFrame;
-  setStyle(color: string, opacity: number): void;
-  dispose(): void;
+  setStyle: (color: string, opacity: number) => void;
+  dispose: () => void;
 };
 
 /** A new scene of `model` with a material of its own, so two layers of one job style apart. */
@@ -32,6 +32,8 @@ export function createGlbScene(model: GlbModel): GlbScene {
   const sun = new DirectionalLight(0xffffff, 2);
   sun.position.set(1, -1, 2);
   const object = new Scene().add(drawable, new AmbientLight(0xffffff, 0.25), sun);
+  // Until its first style, so no frame shows it uncoloured.
+  object.visible = false;
 
   return {
     object,
@@ -58,7 +60,8 @@ export function createGlbScene(model: GlbModel): GlbScene {
 }
 
 function materialFor(drawable: Drawable, vertexColors: boolean) {
-  if (drawable instanceof Points) return new PointsMaterial({ size: 1, sizeAttenuation: false, vertexColors });
+  if (drawable instanceof Points)
+    return new PointsMaterial({ size: 2 * devicePixelRatio, sizeAttenuation: false, vertexColors });
   if (drawable instanceof LineSegments) return new LineBasicMaterial({ vertexColors });
   return vertexColors ? new MeshBasicMaterial({ vertexColors }) : new MeshLambertMaterial({ flatShading: true });
 }

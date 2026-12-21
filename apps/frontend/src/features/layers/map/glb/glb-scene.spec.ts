@@ -9,9 +9,12 @@ import {
   MeshLambertMaterial,
   Points,
 } from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isDrawable, type Drawable, type GlbModel } from "./glb-model.ts";
 import { createGlbScene, type GlbScene } from "./glb-scene.ts";
+
+// The browser's, which the points' size follows.
+vi.stubGlobal("devicePixelRatio", 1);
 
 const frame = { anchor: [0.53, 0.31] as [number, number], scale: 5.3e-8 };
 
@@ -110,15 +113,16 @@ describe("setStyle", () => {
     expect(versions).toEqual([0, 1, 1, 2]);
   });
 
-  it("hides the scene at 0, and shows it again above 0", () => {
+  it("hides the scene until its first style and at 0, and shows it above 0", () => {
     const scene = createGlbScene(plainMesh);
+    const before = scene.object.visible;
 
     const visible = [1, 0, 0.01].map((opacity) => {
       scene.setStyle("#ff8800", opacity);
       return scene.object.visible;
     });
 
-    expect(visible).toEqual([true, false, true]);
+    expect([before, ...visible]).toEqual([false, true, false, true]);
   });
 
   // Three compares the cutoff with alpha after the opacity is applied, so a fixed cutoff hides valid faces when faded.

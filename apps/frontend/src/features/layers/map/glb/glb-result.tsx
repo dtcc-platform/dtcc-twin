@@ -1,53 +1,36 @@
-import type { Layer } from "@repo/contracts";
+import type { Layer as AreaLayer } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
-import { useMap } from "react-map-gl/maplibre";
+import { useEffect, useState } from "react";
+import { Layer, useMap } from "react-map-gl/maplibre";
 import type { Scope } from "@/api/client/scope";
 import { jobQueries } from "@/api/jobs";
 import { glbModelQuery, glbPlacement, type GlbDrawing } from "../../glb.ts";
-import type { GlbScene } from "./glb-scene.ts";
-import { keepOnMap } from "./keep-on-map.ts";
 
 /** A layer's 3D model on the map, once its metadata has placed it and the model has loaded. */
-export function GlbResult({ layer, scope }: { layer: Layer; scope: Scope }) {
+export function GlbResult({ layer, scope }: { layer: AreaLayer; scope: Scope }) {
   const metadata = useQuery(jobQueries.artifactMetadata(layer.jobId, scope));
   const placement = metadata.data && glbPlacement(metadata.data);
   const origin = placement && "origin" in placement ? placement.origin : null;
   const { data: drawing } = useQuery(glbModelQuery(layer.jobId, origin, scope));
   if (!drawing) return null;
 
-  return <GlbMapLayer id={`layer-${layer.id}`} drawing={drawing} color={layer.color} opacity={layer.opacity} />;
+  // The layer is made once for its model, so another model needs another component.
+  return <GlbMapLayer key={drawing.model.drawable.uuid} layer={layer} drawing={drawing} />;
 }
 
-type GlbMapLayerProps = { id: string; drawing: GlbDrawing; color: string; opacity: number };
-
-function GlbMapLayer({ id, drawing, color, opacity }: GlbMapLayerProps) {
+function GlbMapLayer({ layer: { id, color, opacity }, drawing }: { layer: AreaLayer; drawing: GlbDrawing }) {
   const map = useMap().current?.getMap();
-  const sceneRef = useRef<GlbScene | null>(null);
+  const [scene] = useState(() => drawing.createScene(drawing.model));
+  const [mapLayer] = useState(() => drawing.createLayer(`layer-${id}`, scene));
 
-  // The map is outside React: this layer's scene and custom layer live while it shows this model.
+  // Three keeps a model on the graphics card until told otherwise.
+  useEffect(() => scene.dispose, [scene]);
+
+  // The scene's material is outside React, and the map doesn't redraw by itself.
   useEffect(() => {
-    if (!map) return;
-    const scene = drawing.createScene(drawing.model);
-    const layer = drawing.createLayer(id, scene);
-    sceneRef.current = scene;
-    const detach = keepOnMap(map, layer);
-    return () => {
-      detach();
-      // Before the renderer, which frees the geometries' GPU buffers when they're disposed.
-      scene.dispose();
-      layer.dispose();
-      sceneRef.current = null;
-    };
-  }, [map, id, drawing]);
+    scene.setStyle(color, opacity);
+    map?.triggerRepaint();
+  }, [map, scene, color, opacity]);
 
-  // Every dependency of the Effect above, so a new scene gets the saved style before its first frame.
-  useEffect(() => {
-    if (!map) return;
-    sceneRef.current?.setStyle(color, opacity);
-    // MapLibre doesn't redraw a still map by itself.
-    map.triggerRepaint();
-  }, [map, id, drawing, color, opacity]);
-
-  return null;
+  return <Layer {...mapLayer} />;
 }
