@@ -6,6 +6,7 @@ import {
   areaSizeProblemText,
   areaSquareMetres,
   formatSquareMetres,
+  sameArea,
   type Area,
 } from "./area.ts";
 
@@ -86,5 +87,17 @@ describe("areaSizeProblem", () => {
   it("explains each problem with its limit", () => {
     expect(areaSizeProblemText["too-small"]).toBe("Under the 25 m² minimum");
     expect(areaSizeProblemText["too-large"]).toBe("Over the 25 km² limit");
+  });
+});
+
+describe("sameArea", () => {
+  it("matches a box with the same four sides", () => {
+    expect(sameArea(chalmers, { ...chalmers })).toBe(true);
+  });
+
+  it("tells apart boxes that differ in any side", () => {
+    for (const side of ["west", "south", "east", "north"] as const) {
+      expect(sameArea(chalmers, { ...chalmers, [side]: chalmers[side] + 0.000001 })).toBe(false);
+    }
   });
 });

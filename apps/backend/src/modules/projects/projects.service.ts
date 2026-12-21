@@ -6,7 +6,8 @@ import type {
   ProjectPage,
   UpdateProjectBody,
 } from "@repo/contracts";
-import { defaultName } from "./default-name.js";
+import { defaultName, firstVersionName } from "./default-name.js";
+import type { Caller } from "./caller.js";
 import { ProjectsRepository } from "./projects.repository.js";
 
 @Injectable()
@@ -18,25 +19,37 @@ export class ProjectsService {
     return { items, limit, offset, total };
   }
 
-  async get(userId: string, id: string): Promise<Project> {
-    const project = await this.repository.findById(userId, id);
+  async get(caller: Caller, id: string): Promise<Project> {
+    const project = await this.repository.findById(caller, id);
     if (!project) throw new NotFoundException(`Project ${id} not found`);
     return project;
   }
 
   async create(userId: string, body: CreateProjectBody): Promise<Project> {
     const name = body.name ?? defaultName("Project", await this.repository.findNames(userId));
-    return this.repository.insert(userId, name, "Version 1");
+    return this.repository.insert(userId, name, firstVersionName);
   }
 
-  async update(userId: string, id: string, changes: UpdateProjectBody): Promise<Project> {
-    const project = await this.repository.update(userId, id, changes);
+  // The two below are for the case-studies module, whose routes decide who may ask: they check no caller.
+
+  /** A project no user owns, with an empty first version. */
+  createCaseStudyProject(name: string): Promise<Project> {
+    return this.repository.insertCaseStudy(name, firstVersionName);
+  }
+
+  /** Every case study's project, drafts included, newest made first. */
+  listCaseStudyProjects(): Promise<Project[]> {
+    return this.repository.findCaseStudies();
+  }
+
+  async update(caller: Caller, id: string, changes: UpdateProjectBody): Promise<Project> {
+    const project = await this.repository.update(caller, id, changes);
     if (!project) throw new NotFoundException(`Project ${id} not found`);
     return project;
   }
 
-  async remove(userId: string, id: string): Promise<void> {
-    const deleted = await this.repository.delete(userId, id);
+  async remove(caller: Caller, id: string): Promise<void> {
+    const deleted = await this.repository.delete(caller, id);
     if (!deleted) throw new NotFoundException(`Project ${id} not found`);
   }
 }

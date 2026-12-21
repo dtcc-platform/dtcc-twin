@@ -1,5 +1,6 @@
 import type { JobArtifactMetadata } from "@repo/contracts";
 import { queryOptions, skipToken } from "@tanstack/react-query";
+import type { Scope } from "@/api/client/scope";
 import { jobQueries } from "@/api/jobs";
 import type { createGlbLayer } from "./map/glb/glb-layer.ts";
 import type { GlbModel } from "./map/glb/glb-model.ts";
@@ -26,14 +27,14 @@ export type GlbDrawing = { model: GlbModel; createScene: typeof createGlbScene; 
  * A job's GLB, read for the map at `origin`; nothing runs without one. The list and the map share it, so a layer's
  * model downloads and converts once. A download's error passes through unchanged.
  */
-export function glbModelQuery(jobId: string, origin: GlbOrigin | null) {
+export function glbModelQuery(jobId: string, origin: GlbOrigin | null, scope: Scope = "personal") {
   return queryOptions({
-    queryKey: [...jobQueries.glb(jobId).queryKey, "model", origin] as const,
+    queryKey: [...jobQueries.glb(jobId, scope).queryKey, "model", origin] as const,
     queryFn:
       origin === null
         ? skipToken
         : async ({ client }): Promise<GlbDrawing> => {
-            const bytes = await client.query(jobQueries.glb(jobId));
+            const bytes = await client.query(jobQueries.glb(jobId, scope));
             // Three.js loads only once a 3D layer is shown, and a failed chunk is this layer's error, not the page's.
             const three = await import("./map/glb/glb-three.ts").catch((error: unknown) => {
               throw new Error("The 3D viewer couldn't load. Reload the page", { cause: error });

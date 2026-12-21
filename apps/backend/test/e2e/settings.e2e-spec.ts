@@ -12,6 +12,7 @@ import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { UsersService } from "../../src/modules/users/users.service.js";
 import { authHeader } from "../helpers/auth.js";
+import { insertCaseStudy } from "../helpers/case-studies.js";
 import { createTestApp } from "../helpers/create-test-app.js";
 import { truncateAllTables } from "../helpers/database.js";
 
@@ -150,6 +151,18 @@ describe("Settings (e2e)", () => {
     expect(errorResponseSchema.parse(response.body).error.errors?.map((issue) => issue.path)).toEqual([
       "lastProjectId",
     ]);
+  });
+
+  it("answers NOT_FOUND for a case study, to an admin too: it is never anyone's last project", async () => {
+    const caseStudy = await insertCaseStudy();
+    const admin = request.agent(app.getHttpServer()).set(await authHeader("admin", { userId: adaId }));
+
+    await ada.patch("/api/settings").send({ lastProjectId: caseStudy.id }).expect(404);
+    await admin.patch("/api/settings").send({ lastProjectId: caseStudy.id }).expect(404);
+    await admin.patch("/api/settings").send({ lastVersionId: caseStudy.versionId }).expect(404);
+
+    expect(await lastProjectId(ada)).toBeNull();
+    expect(await lastVersionId(ada)).toBeNull();
   });
 
   it("remembers one of the user's versions as the last one opened", async () => {

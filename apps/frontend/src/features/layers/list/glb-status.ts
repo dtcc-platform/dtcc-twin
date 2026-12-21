@@ -1,5 +1,6 @@
 import type { Job, JobArtifactMetadata, Layer } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
+import type { Scope } from "@/api/client/scope";
 import { jobQueries } from "@/api/jobs";
 import { glbModelQuery, glbPlacement, type GlbPlacement } from "../glb.ts";
 
@@ -19,7 +20,7 @@ export function glbProblem({ metadataError, placement, modelError }: GlbProblems
 }
 
 export type GlbLoadingInputs = {
-  /** The map shows the layer: its area is shown and so is the layer. */
+  /** The map shows the layer, whether or not it shows its area. */
   shown: boolean;
   problem: string | undefined;
   modelReady: boolean;
@@ -52,21 +53,20 @@ export type GlbStatus = {
  * A layer's GLB status, for a completed GLB job; for any other, none. It never starts a download, which only the map
  * does for a layer it shows.
  */
-export function useGlbStatus(layer: Layer, job: Job | undefined, areaShown: boolean): GlbStatus {
+export function useGlbStatus(layer: Layer, job: Job | undefined, scope: Scope): GlbStatus {
   const isGlb = job?.state === "completed" && job.artifactFormat === "glb";
-  const metadata = useQuery({ ...jobQueries.artifactMetadata(layer.jobId), enabled: isGlb });
+  const metadata = useQuery({ ...jobQueries.artifactMetadata(layer.jobId, scope), enabled: isGlb });
   // trap: a disabled observer still sees metadata another layer cached, such as a PNG's.
   const loaded = isGlb ? metadata.data : undefined;
   const placement = loaded && glbPlacement(loaded);
-  const shown = areaShown && layer.visible;
-  const origin = shown && placement && "origin" in placement ? placement.origin : null;
-  const model = useQuery({ ...glbModelQuery(layer.jobId, origin), enabled: false });
+  const origin = layer.visible && placement && "origin" in placement ? placement.origin : null;
+  const model = useQuery({ ...glbModelQuery(layer.jobId, origin, scope), enabled: false });
 
   if (!isGlb) return { problem: undefined, loading: false, legendReady: false };
   const problem = glbProblem({ metadataError: metadata.error, placement, modelError: model.error });
   return {
     problem,
-    loading: glbLoading({ shown, problem, modelReady: model.data !== undefined }),
+    loading: glbLoading({ shown: layer.visible, problem, modelReady: model.data !== undefined }),
     legendReady: glbLegendReady({ metadata: loaded, metadataError: metadata.error }),
   };
 }

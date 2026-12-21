@@ -3,8 +3,10 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { useState, type ReactNode } from "react";
 import { Map, type MapProps } from "react-map-gl/maplibre";
+import { authQueries } from "@/api/auth";
 import { api, apiBaseUrl } from "@/api/client/api-client";
 import { isApiUrl } from "@/api/client/api-url";
+import { queryClient } from "@/api/client/query-client";
 import { useTheme } from "@/hooks/use-theme";
 import { HidePointsOfInterest } from "./hide-points-of-interest";
 
@@ -16,6 +18,8 @@ setWorkerUrl(workerUrl);
 const transformRequest: MapProps["transformRequest"] = (url) => {
   if (!isApiUrl(url, apiBaseUrl, window.location.href)) return { url };
   const withCookies = { url, credentials: "include" } as const;
+  // Nobody logged in, viewing a case study: there is no login to renew.
+  if (queryClient.getQueryData(authQueries.me().queryKey) === null) return withCookies;
   return api.get("/auth/me").then(
     () => withCookies,
     () => withCookies,

@@ -3,7 +3,6 @@ import { userSchema } from "@repo/contracts";
 import request from "supertest";
 import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AccountsService } from "../../src/modules/accounts/accounts.service.js";
 import { UsersService } from "../../src/modules/users/users.service.js";
 import { createTestApp } from "../helpers/create-test-app.js";
 import { query, truncateAllTables } from "../helpers/database.js";
@@ -28,7 +27,7 @@ describe("The first administrator (e2e)", () => {
   it("is created active when the database has no active admin, and can log in", async () => {
     await app.get(UsersService).register({ email: "early@example.com", name: "Early", password });
 
-    const admin = await app.get(AccountsService).ensureAdmin("admin@example.com", password);
+    const admin = await app.get(UsersService).ensureAdmin("admin@example.com", password);
 
     expect(admin).toMatchObject({ email: "admin@example.com", role: "admin", status: "active" });
     const login = await request(app.getHttpServer())
@@ -41,14 +40,14 @@ describe("The first administrator (e2e)", () => {
   it("is left alone once an active admin exists, whatever the email", async () => {
     await app.get(UsersService).create({ email: "first@example.com", name: "First", password, role: "admin" });
 
-    expect(await app.get(AccountsService).ensureAdmin("admin@example.com", password)).toBeUndefined();
+    expect(await app.get(UsersService).ensureAdmin("admin@example.com", password)).toBeUndefined();
     expect(await query("select email from users")).toEqual([{ email: "first@example.com" }]);
   });
 
   it("is left alone when run again", async () => {
-    await app.get(AccountsService).ensureAdmin("admin@example.com", password);
+    await app.get(UsersService).ensureAdmin("admin@example.com", password);
 
-    expect(await app.get(AccountsService).ensureAdmin("admin@example.com", "another-long-password")).toBeUndefined();
+    expect(await app.get(UsersService).ensureAdmin("admin@example.com", "another-long-password")).toBeUndefined();
     await request(app.getHttpServer())
       .post("/api/auth/login")
       .send({ email: "admin@example.com", password })

@@ -48,11 +48,19 @@ test/                     e2e specs and their helpers
 - Disabling revokes the user's API keys and ends their sessions, and login answers 403 `ACCOUNT_DISABLED` once the password matches. An access token already issued keeps working until it expires, up to 15 minutes. Enabling again restores no keys.
 - Admins can't change their own status or delete themselves, and the last active admin can't be disabled or deleted.
 
+## Case studies
+
+A case study is a project that admins prepare for everyone to open. It belongs to no user, and starts as a draft that only admins see.
+
+- **Editing:** the project, version, area and layer routes reach the caller's own projects and, for an admin, every case study. A user gets 404 for a case study there, and nobody reaches another user's project.
+- **Read routes** (`/case-studies`): anyone lists the published case studies and reads what is in one, on the same paths as the project and job routes: `/:id/versions`, `/versions/:id/areas`, `/areas/:id/layers`, and a layer's job and its file under `/jobs/:id`. Admins read drafts the same way under `/admin/case-studies`.
+- **Admin routes** (`/admin/case-studies`): list them all, create one, change its name, tag, description and date with `PATCH /:id`, and publish or unpublish with `PUT /:id/published`. Deleting is `DELETE /projects/:id`.
+
 ## Database
 
 - `compose.yaml` runs Postgres 18. `pnpm db:push` syncs the `*.table.ts` files into it.
 - Deploys apply the migrations in `drizzle/` with `node dist/migrate.js`, before the backend starts. `pnpm db:generate` writes the migration for a table change; `test/e2e/migrations.e2e-spec.ts` fails while one is missing, since it migrates an empty database and expects push to find nothing left to do. A generated migration is reviewed like code: a rename can come out as a drop and an add.
-- `pnpm db:seed` adds the active `admin@example.com`, `ada@example.com` (elevated tier) and `alan@example.com`, the pending `katherine@example.com` and the disabled `charles@example.com`, all with the password `password`.
+- `pnpm db:seed` adds the active `admin@example.com`, `ada@example.com` (elevated tier) and `alan@example.com`, the pending `katherine@example.com` and the disabled `charles@example.com`, all with the password `password`. It also adds two case studies: a published one with an area and no layers, and a draft.
 - The app boots without a reachable database or Valkey; `/api/health/ready` answers 503 until both are up.
 
 ## Valkey

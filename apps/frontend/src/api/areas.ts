@@ -1,6 +1,7 @@
 import type { Area, AreaPage, CreateAreaBody, OffsetPaginationQuery, UpdateAreaBody } from "@repo/contracts";
 import { mutationOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "./client/api-client.ts";
+import { scopedPath, type Scope } from "./client/scope.ts";
 import { projectQueries } from "./projects.ts";
 import { versionQueries } from "./versions.ts";
 
@@ -8,11 +9,11 @@ const all = ["areas"] as const;
 
 export const areaQueries = {
   all,
-  list: (versionId: string, query: Partial<OffsetPaginationQuery> = {}) =>
+  list: (versionId: string, query: Partial<OffsetPaginationQuery> = {}, scope: Scope = "personal") =>
     queryOptions({
-      queryKey: [...all, "list", versionId, query],
+      queryKey: [...all, "list", versionId, query, scope],
       queryFn: async ({ signal }) =>
-        (await api.get<AreaPage>(`/versions/${versionId}/areas`, { params: query, signal })).data,
+        (await api.get<AreaPage>(scopedPath(scope, `/versions/${versionId}/areas`), { params: query, signal })).data,
     }),
 };
 

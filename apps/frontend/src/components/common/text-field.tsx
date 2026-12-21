@@ -6,7 +6,7 @@ type TextFieldProps<TValues extends FieldValues, TOutput> = {
   control: Control<TValues, unknown, TOutput>;
   name: FieldPath<TValues>;
   label: string;
-  type?: "text" | "email" | "password";
+  type?: "text" | "email" | "password" | "date";
   autoComplete?: string;
   /** The input's id, for a page with two forms that share a field name; the name by default. */
   id?: string;

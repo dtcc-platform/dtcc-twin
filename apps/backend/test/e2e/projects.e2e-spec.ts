@@ -11,6 +11,7 @@ import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { UsersService } from "../../src/modules/users/users.service.js";
 import { authHeader } from "../helpers/auth.js";
+import { insertCaseStudy } from "../helpers/case-studies.js";
 import { createTestApp } from "../helpers/create-test-app.js";
 import { query, truncateAllTables } from "../helpers/database.js";
 
@@ -214,6 +215,64 @@ describe("Projects (e2e)", () => {
       expect(errorResponseSchema.parse(other.body).error.code).toBe("NOT_FOUND");
       expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
       expect(await names(grace)).toEqual(["Grace's"]);
+    });
+  });
+
+  it("leaves an admin their own projects, like any user, and other users' out of reach", async () => {
+    const owner = await app
+      .get(UsersService)
+      .create({ email: "root@example.com", name: "Root", password: "correct horse" });
+    const admin = request.agent(app.getHttpServer()).set(await authHeader("admin", { userId: owner.id }));
+    const mine = await create(admin, { name: "Mine" });
+    const adas = await create(ada, { name: "Ada's" });
+
+    expect(await get(admin, mine.id)).toEqual(mine);
+    await admin.patch(`/api/projects/${mine.id}`).send({ name: "Still mine" }).expect(200);
+    await admin.get(`/api/projects/${mine.id}/versions`).expect(200);
+    expect(await names(admin)).toEqual(["Still mine"]);
+
+    await admin.patch(`/api/projects/${adas.id}`).send({ name: "Taken" }).expect(404);
+    await admin.delete(`/api/projects/${adas.id}`).expect(404);
+    expect(await names(ada)).toEqual(["Ada's"]);
+  });
+
+  describe("a case study", () => {
+    let admin: Agent;
+
+    beforeEach(async () => {
+      admin = request.agent(app.getHttpServer()).set(await authHeader("admin"));
+    });
+
+    it("is an admin's to open, rename and delete, though it has no owner", async () => {
+      const caseStudy = await insertCaseStudy("Lindholmen");
+
+      expect(await get(admin, caseStudy.id)).toMatchObject({ id: caseStudy.id, name: "Lindholmen" });
+      const renamed = await admin.patch(`/api/projects/${caseStudy.id}`).send({ name: "Frihamnen" }).expect(200);
+      expect(projectSchema.parse(renamed.body).name).toBe("Frihamnen");
+      const unchanged = await admin.patch(`/api/projects/${caseStudy.id}`).send({}).expect(200);
+      expect(projectSchema.parse(unchanged.body).name).toBe("Frihamnen");
+
+      await admin.delete(`/api/projects/${caseStudy.id}`).expect(204);
+      expect(await query("select id from projects")).toEqual([]);
+      expect(await query("select project_id from case_studies")).toEqual([]);
+    });
+
+    it("answers NOT_FOUND to a user, and stays as it is", async () => {
+      const caseStudy = await insertCaseStudy("Lindholmen");
+
+      const opened = await ada.get(`/api/projects/${caseStudy.id}`).expect(404);
+      await ada.patch(`/api/projects/${caseStudy.id}`).send({ name: "Mine now" }).expect(404);
+      await ada.delete(`/api/projects/${caseStudy.id}`).expect(404);
+
+      expect(errorResponseSchema.parse(opened.body).error.code).toBe("NOT_FOUND");
+      expect(await query("select name from projects")).toEqual([{ name: "Lindholmen" }]);
+    });
+
+    it("is in nobody's list of projects, an admin's included", async () => {
+      await insertCaseStudy();
+
+      expect(await names(admin)).toEqual([]);
+      expect(await names(ada)).toEqual([]);
     });
   });
 });

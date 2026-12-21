@@ -2,6 +2,7 @@ import type { Layer } from "@repo/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useMap } from "react-map-gl/maplibre";
+import type { Scope } from "@/api/client/scope";
 import { jobQueries } from "@/api/jobs";
 import { glbModelQuery, glbPlacement, type GlbDrawing } from "../../glb.ts";
 import type { GlbScene } from "./glb-scene.ts";
@@ -9,11 +10,11 @@ import { keepOnMap } from "./keep-on-map.ts";
 import { capZoom } from "./zoom-cap.ts";
 
 /** A layer's 3D model on the map, once its metadata has placed it and the model has loaded. */
-export function GlbResult({ layer }: { layer: Layer }) {
-  const metadata = useQuery(jobQueries.artifactMetadata(layer.jobId));
+export function GlbResult({ layer, scope }: { layer: Layer; scope: Scope }) {
+  const metadata = useQuery(jobQueries.artifactMetadata(layer.jobId, scope));
   const placement = metadata.data && glbPlacement(metadata.data);
   const origin = placement && "origin" in placement ? placement.origin : null;
-  const { data: drawing } = useQuery(glbModelQuery(layer.jobId, origin));
+  const { data: drawing } = useQuery(glbModelQuery(layer.jobId, origin, scope));
   if (!drawing) return null;
 
   return <GlbMapLayer id={`layer-${layer.id}`} drawing={drawing} color={layer.color} opacity={layer.opacity} />;

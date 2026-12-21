@@ -17,7 +17,7 @@ vi.stubEnv("ENGINE_API_TOKEN", engine.token);
 vi.stubEnv("PACKAGE_STORAGE_DIR", packageDir);
 const { createTestApp } = await import("../helpers/create-test-app.js");
 const { authHeader } = await import("../helpers/auth.js");
-const { truncateAllTables } = await import("../helpers/database.js");
+const { query, truncateAllTables } = await import("../helpers/database.js");
 const { waitForValkey } = await import("../helpers/valkey.js");
 const { UsersService } = await import("../../src/modules/users/users.service.js");
 
@@ -117,8 +117,10 @@ describe("Jobs (e2e)", () => {
         .send({ dataset: "smoke", parameters: { bounds, source: "LM" } })
         .expect(201);
 
+      // The owner is stored, and is not in the response.
+      expect(await query("select user_id from jobs")).toEqual([{ user_id: adaId }]);
+      expect(response.body).not.toHaveProperty("userId");
       expect(jobSchema.parse(response.body)).toMatchObject({
-        userId: adaId,
         dataset: "smoke",
         parameters: { bounds, source: "LM" },
         state: "queued",

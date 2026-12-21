@@ -33,6 +33,7 @@ export function DatasetsPanel({ kind, onClose }: { kind: CatalogueKind; onClose:
     return (
       <FloatingCard
         title={selected.title}
+        tour={kind}
         onClose={onClose}
         onBack={() => {
           setSelectedName(null);
@@ -47,7 +48,7 @@ export function DatasetsPanel({ kind, onClose }: { kind: CatalogueKind; onClose:
   }
 
   return (
-    <FloatingCard title={titles[kind]} description="Description" onClose={onClose}>
+    <FloatingCard title={titles[kind]} description="Description" tour={kind} onClose={onClose}>
       {query.isPending && <Spinner className="mx-auto my-4" />}
       {query.isError && (
         <div className="flex flex-col items-start gap-2 text-sm">

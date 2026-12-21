@@ -1,11 +1,9 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { authQueries } from "@/api/auth";
 import { datasetQueries } from "@/api/datasets";
 import { jobQueries } from "@/api/jobs";
 import { FloatingCard } from "@/components/common/floating-card";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { JobItem } from "./job-item.tsx";
 
@@ -15,20 +13,9 @@ const maxJobs = 100;
 
 /** The user's jobs, newest first, with their progress and packages. */
 export function DownloadsPanel({ onClose }: { onClose: () => void }) {
-  const me = useQuery(authQueries.me());
-
   return (
     <FloatingCard title="Downloads" onClose={onClose}>
-      {me.isPending && <Spinner className="mx-auto my-4" />}
-      {me.data === null && (
-        <div className="flex flex-col items-start gap-3 text-sm">
-          <p className="text-muted-foreground">Log in to see your jobs and download their packages.</p>
-          <Link to="/" search={{ auth: "login" }} className={buttonVariants({ size: "sm" })}>
-            Log in
-          </Link>
-        </div>
-      )}
-      {me.data && <JobList />}
+      <JobList />
     </FloatingCard>
   );
 }

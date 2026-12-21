@@ -24,12 +24,27 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-/** A version's three dots: deleting it, once confirmed; its other actions aren't available yet. */
+/** A version's three dots: duplicating it, which opens the copy, or deleting it, once confirmed. */
 export function VersionMenu({ version }: { version: Version }) {
   const [confirming, setConfirming] = useState(false);
+  const duplicate = useMutation(versionMutations.duplicate());
   const remove = useMutation(versionMutations.delete());
   const navigate = useNavigate();
   const router = useRouter();
+
+  // The promise, not mutate's callbacks: closing the panel before the request answers unmounts this menu.
+  function duplicateVersion() {
+    duplicate.mutateAsync(version.id).then(
+      (copy) => {
+        void navigate({ to: "/", search: (search) => ({ ...search, version: copy.id, area: undefined }) });
+      },
+      (error: unknown) => {
+        toast.error("Couldn't duplicate the version", {
+          description: error instanceof Error ? error.message : undefined,
+        });
+      },
+    );
+  }
 
   // The promise, not mutate's callbacks: the deleted version's row, and this menu with it, unmounts first.
   function deleteVersion() {
@@ -51,7 +66,9 @@ export function VersionMenu({ version }: { version: Version }) {
       <DropdownMenu>
         <DropdownMenuTrigger render={<MoreButton name={version.name} />} />
         <DropdownMenuContent side="right" align="start" className="w-48">
-          <DropdownMenuItem disabled>Duplicate</DropdownMenuItem>
+          <DropdownMenuItem disabled={duplicate.isPending} onClick={duplicateVersion}>
+            Duplicate
+          </DropdownMenuItem>
           <DropdownMenuItem disabled>View Version history</DropdownMenuItem>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger disabled>Export</DropdownMenuSubTrigger>

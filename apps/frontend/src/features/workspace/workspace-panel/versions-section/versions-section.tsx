@@ -4,13 +4,19 @@ import { toast } from "sonner";
 import { versionMutations } from "@/api/versions";
 import { VersionMenu } from "./version-menu/version-menu";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { scrollIntoView } from "@/lib/scroll-into-view";
+import { useOpenProject } from "@/features/workspace/use-open-project";
 import { useOpenVersion, projectVersions } from "@/features/workspace/use-open-version";
 import { PanelSection } from "@/features/workspace/workspace-panel/panel-section";
 
-/** The open project's versions; choosing one opens it, and + adds an empty one. */
-export function VersionsSection({ projectId }: { projectId: string | null }) {
-  const versions = useQuery({ ...projectVersions(projectId ?? ""), enabled: projectId !== null });
-  const open = useOpenVersion(projectId);
+/** The open project's versions; choosing one opens it, and + adds an empty one, for a reader who may edit. */
+export function VersionsSection() {
+  const project = useOpenProject();
+  const opened = project.status === "open" ? project : null;
+  const projectId = opened?.project.id ?? null;
+  const { canEdit } = project;
+  const versions = useQuery({ ...projectVersions(projectId ?? "", opened?.scope), enabled: projectId !== null });
+  const open = useOpenVersion();
   const openId = open.status === "open" ? open.version.id : null;
   const navigate = useNavigate();
   const create = useMutation(versionMutations.create());
@@ -30,8 +36,9 @@ export function VersionsSection({ projectId }: { projectId: string | null }) {
   return (
     <PanelSection
       title="Versions"
+      tour="versions"
       count={versions.data?.items.length}
-      addLabel="Add new Version"
+      addLabel={canEdit ? "Add new Version" : undefined}
       onAdd={
         projectId === null || create.isPending
           ? undefined
@@ -45,6 +52,7 @@ export function VersionsSection({ projectId }: { projectId: string | null }) {
           {versions.data.items.map((version) => (
             <li
               key={version.id}
+              ref={version.id === openId ? scrollIntoView : undefined}
               data-open={version.id === openId || undefined}
               className="group flex items-center rounded-md border border-transparent pr-1 hover:bg-muted data-open:border-primary/70 data-open:bg-primary/10"
             >
@@ -63,12 +71,15 @@ export function VersionsSection({ projectId }: { projectId: string | null }) {
                 />
                 <span className="min-w-0">
                   <span className="block truncate text-[13px] font-medium">{version.name}</span>
-                  <span className="block truncate text-[10px] text-slate-400">
-                    Edited {formatRelativeTime(version.updatedAt)}
-                  </span>
+                  {/* A case study shows no edited time, to an admin either. */}
+                  {opened?.scope === "personal" && (
+                    <span className="block truncate text-[10px] text-slate-400">
+                      Edited {formatRelativeTime(version.updatedAt)}
+                    </span>
+                  )}
                 </span>
               </button>
-              <VersionMenu version={version} />
+              {canEdit && <VersionMenu version={version} />}
             </li>
           ))}
         </ul>

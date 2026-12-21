@@ -70,6 +70,14 @@ describe("glbModelQuery's options", () => {
 
 // A plain client, so none of Twin's query defaults, such as its retries, play a part.
 describe("glbModelQuery's model", () => {
+  // Anyone else's job answers 404 on the user's own routes, so a case study's model has to come from the case study's.
+  it("downloads a case study's model through the case-study routes", async () => {
+    const get = vi.spyOn(api, "get").mockRejectedValueOnce(new ApiError(404, undefined));
+
+    await expect(new QueryClient().query(glbModelQuery(jobId, origin, "case-study"))).rejects.toThrow();
+    expect(get).toHaveBeenCalledWith(`/case-studies/jobs/${jobId}/artifact`, expect.anything());
+  });
+
   it("says it couldn't read bytes that aren't a GLB it can read, with the loader's error as the cause", async () => {
     const client = new QueryClient();
     // A GLB header claiming version 1, which Three's loader refuses.

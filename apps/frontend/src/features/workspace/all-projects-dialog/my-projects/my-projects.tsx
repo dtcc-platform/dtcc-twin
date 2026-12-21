@@ -2,36 +2,18 @@ import { useQuery } from "@tanstack/react-query";
 import { PlusIcon, SearchIcon, StarIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { recentProjects, useOpenProject } from "@/features/workspace/use-open-project";
-import { NewProjectDialog } from "../new-project-dialog/new-project-dialog";
+import { NewProjectDialog } from "@/features/workspace/new-project-dialog/new-project-dialog";
+import { recentProjects } from "@/features/workspace/use-open-project";
 import { ProjectCard } from "./project-card/project-card";
 import { shownProjects, type ProjectSort } from "./shown-projects.ts";
 
-type AllProjectsDialogProps = { open: boolean; onOpenChange: (open: boolean) => void };
+type MyProjectsProps = { openId: string | null; onOpened: () => void };
 
 /** The user's projects as cards, to open, add, rename or delete one. */
-export function AllProjectsDialog({ open, onOpenChange }: AllProjectsDialogProps) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] flex-col gap-4 sm:max-w-[54rem]">
-        {/* Inside the content, which unmounts on closing, so each opening starts without a search. */}
-        <AllProjects
-          onOpened={() => {
-            onOpenChange(false);
-          }}
-        />
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function AllProjects({ onOpened }: { onOpened: () => void }) {
+export function MyProjects({ openId, onOpened }: MyProjectsProps) {
   const projects = useQuery(recentProjects);
-  const open = useOpenProject();
   const [creating, setCreating] = useState(false);
   // null while the search field is closed.
   const [search, setSearch] = useState<string | null>(null);
@@ -40,17 +22,6 @@ function AllProjects({ onOpened }: { onOpened: () => void }) {
 
   return (
     <>
-      <DialogTitle className="sr-only">Projects</DialogTitle>
-      <Tabs defaultValue="mine">
-        <TabsList variant="line" className="w-full justify-start border-b">
-          <TabsTrigger value="mine" className="flex-none px-3 text-base data-active:text-primary">
-            My Projects
-          </TabsTrigger>
-          <TabsTrigger value="case-studies" disabled className="flex-none px-3 text-base">
-            Case Studies
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
       <div className="flex items-center gap-2">
         <span className="rounded-full bg-primary/10 px-3 py-1 text-sm font-medium text-primary">
           All ({projects.data?.total ?? 0})
@@ -113,11 +84,7 @@ function AllProjects({ onOpened }: { onOpened: () => void }) {
         </li>
         {shown.map((project) => (
           <li key={project.id}>
-            <ProjectCard
-              project={project}
-              active={open.status === "open" && open.project.id === project.id}
-              onOpened={onOpened}
-            />
+            <ProjectCard project={project} active={project.id === openId} onOpened={onOpened} />
           </li>
         ))}
       </ul>

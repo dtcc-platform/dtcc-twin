@@ -1,6 +1,7 @@
 import type { CreateLayerBody, Layer, LayerPage, OffsetPaginationQuery, UpdateLayerBody } from "@repo/contracts";
 import { mutationOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "./client/api-client.ts";
+import { scopedPath, type Scope } from "./client/scope.ts";
 import { projectQueries } from "./projects.ts";
 import { versionQueries } from "./versions.ts";
 
@@ -8,11 +9,11 @@ const all = ["layers"] as const;
 
 export const layerQueries = {
   all,
-  list: (areaId: string, query: Partial<OffsetPaginationQuery> = {}) =>
+  list: (areaId: string, query: Partial<OffsetPaginationQuery> = {}, scope: Scope = "personal") =>
     queryOptions({
-      queryKey: [...all, "list", areaId, query],
+      queryKey: [...all, "list", areaId, query, scope],
       queryFn: async ({ signal }) =>
-        (await api.get<LayerPage>(`/areas/${areaId}/layers`, { params: query, signal })).data,
+        (await api.get<LayerPage>(scopedPath(scope, `/areas/${areaId}/layers`), { params: query, signal })).data,
     }),
 };
 
