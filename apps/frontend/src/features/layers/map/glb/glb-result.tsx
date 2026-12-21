@@ -7,7 +7,6 @@ import { jobQueries } from "@/api/jobs";
 import { glbModelQuery, glbPlacement, type GlbDrawing } from "../../glb.ts";
 import type { GlbScene } from "./glb-scene.ts";
 import { keepOnMap } from "./keep-on-map.ts";
-import { capZoom } from "./zoom-cap.ts";
 
 /** A layer's 3D model on the map, once its metadata has placed it and the model has loaded. */
 export function GlbResult({ layer, scope }: { layer: Layer; scope: Scope }) {
@@ -49,8 +48,6 @@ function GlbMapLayer({ id, drawing, color, opacity }: GlbMapLayerProps) {
     // MapLibre doesn't redraw a still map by itself.
     map.triggerRepaint();
   }, [map, id, drawing, color, opacity]);
-
-  useEffect(() => (map ? capZoom(map, drawing.model) : undefined), [map, drawing]);
 
   return null;
 }

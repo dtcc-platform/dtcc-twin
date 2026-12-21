@@ -57,7 +57,6 @@ export function createGlbScene(model: GlbModel): GlbScene {
         if (tinted) material.color.set(color);
         material.opacity = opacity;
         material.alphaTest = alphaTest * opacity;
-        material.depthWrite = !transparent;
         if (material.transparent !== transparent) {
           material.transparent = transparent;
           // Opaque shaders fix alpha at 1, so crossing 1 needs a new program.

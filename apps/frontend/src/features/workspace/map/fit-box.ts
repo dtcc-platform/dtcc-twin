@@ -4,26 +4,14 @@ import type { Area } from "@/features/area/area";
 // Clear of the Workspace panel on the left.
 const padding = { top: 100, bottom: 100, left: 380, right: 100 };
 
-/** The map methods `fitBox` uses; a react-map-gl `MapRef` fits. */
-export type FitBoxMap = {
-  getMaxZoom(): number;
-  fitBounds(
-    bounds: [[number, number], [number, number]],
-    options: { padding: typeof padding; maxZoom: number },
-  ): unknown;
-};
-
 /** Moves the map to show the whole box, clear of the Workspace panel. */
-export function fitBox(map: FitBoxMap | undefined, { west, south, east, north }: Area): void {
-  if (!map) return;
-  map.fitBounds(
+export function fitBox(map: MapRef | undefined, { west, south, east, north }: Area): void {
+  map?.fitBounds(
     [
       [west, south],
       [east, north],
     ],
-    // trap: MapLibre fits for this zoom before lowering it to the map's greatest, such as a 3D layer's cap, which would
-    // shift the box left, towards the panel.
-    { padding, maxZoom: Math.min(17, map.getMaxZoom()) },
+    { padding, maxZoom: 17 },
   );
 }
 

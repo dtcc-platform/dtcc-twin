@@ -183,13 +183,14 @@ describe("setStyle", () => {
     expect(restored).toEqual([1, 1, 1, 1, 1]);
   });
 
-  it("is transparent without writing depth below 1, and opaque with depth at 1", () => {
+  // Without depth, a wall or the ground behind a building shows through it, whichever is drawn last.
+  it("is transparent below 1 and opaque at 1, writing depth in both", () => {
     const scene = createGlbScene(model);
     scene.setStyle("#ff8800", 1);
 
     scene.setStyle("#ff8800", 0.5);
     const below = drawablesOf(scene).map(materialOf);
-    expect(below.map((material) => [material.transparent, material.depthWrite])).toEqual(Array(5).fill([true, false]));
+    expect(below.map((material) => [material.transparent, material.depthWrite])).toEqual(Array(5).fill([true, true]));
     scene.setStyle("#ff8800", 1);
     expect(below.map((material) => [material.transparent, material.depthWrite])).toEqual(Array(5).fill([false, true]));
   });
