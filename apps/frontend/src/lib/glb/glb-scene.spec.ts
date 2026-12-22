@@ -138,3 +138,17 @@ describe("setStyle", () => {
     expect(cutoffs).toEqual([0.5, 0.125, 0.5]);
   });
 });
+
+describe("dispose", () => {
+  it("frees the geometry and the material, which Three otherwise keeps on the graphics card", () => {
+    const scene = createGlbScene(plainMesh);
+    const drawable = drawableOf(scene);
+    const freed = vi.fn();
+    drawable.geometry.addEventListener("dispose", freed);
+    drawable.material.addEventListener("dispose", freed);
+
+    scene.dispose();
+
+    expect(freed).toHaveBeenCalledTimes(2);
+  });
+});
