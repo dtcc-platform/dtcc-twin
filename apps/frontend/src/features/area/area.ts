@@ -20,6 +20,10 @@ export function roundArea({ west, south, east, north }: Area): Area {
   };
 }
 
+export function sameArea(a: Area, b: Area): boolean {
+  return a.west === b.west && a.south === b.south && a.east === b.east && a.north === b.north;
+}
+
 export const minSquareMetres = 25;
 export const maxSquareMetres = 25_000_000;
 

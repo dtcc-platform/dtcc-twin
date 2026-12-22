@@ -17,7 +17,7 @@ import { CurrentUser, Roles, type AuthUser } from "../../common/decorators/auth.
 import { Serialize } from "../../common/decorators/serialize.decorator.js";
 import { ProjectsService } from "./projects.service.js";
 
-// The logged-in user's own projects; nobody, admins included, reaches another user's here.
+// The logged-in user's own projects, and for an admin every case study; nobody reaches another user's here.
 @Controller("projects")
 @Roles("user")
 export class ProjectsController {
@@ -35,7 +35,7 @@ export class ProjectsController {
   @Get(":id")
   @Serialize(projectSchema)
   get(@CurrentUser() user: AuthUser, @Param({ schema: idParamsSchema }) { id }: IdParams): Promise<Project> {
-    return this.projects.get(user.userId, id);
+    return this.projects.get(user, id);
   }
 
   @Post()
@@ -54,12 +54,12 @@ export class ProjectsController {
     @Param({ schema: idParamsSchema }) { id }: IdParams,
     @Body({ schema: updateProjectBodySchema }) body: UpdateProjectBody,
   ): Promise<Project> {
-    return this.projects.update(user.userId, id, body);
+    return this.projects.update(user, id, body);
   }
 
   @Delete(":id")
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@CurrentUser() user: AuthUser, @Param({ schema: idParamsSchema }) { id }: IdParams): Promise<void> {
-    return this.projects.remove(user.userId, id);
+    return this.projects.remove(user, id);
   }
 }

@@ -17,7 +17,7 @@ import { CurrentUser, Roles, type AuthUser } from "../../../common/decorators/au
 import { Serialize } from "../../../common/decorators/serialize.decorator.js";
 import { AreasService } from "./areas.service.js";
 
-// Areas in the logged-in user's own projects; nobody, admins included, reaches another user's here.
+// Areas in the logged-in user's own projects, and for an admin in every case study; nobody reaches another user's here.
 @Controller()
 @Roles("user")
 export class AreasController {
@@ -30,7 +30,7 @@ export class AreasController {
     @Param({ schema: idParamsSchema }) { id: versionId }: IdParams,
     @Query({ schema: offsetPaginationQuerySchema }) query: OffsetPaginationQuery,
   ): Promise<AreaPage> {
-    return this.areas.list(user.userId, versionId, query);
+    return this.areas.list(user, versionId, query);
   }
 
   @Post("versions/:id/areas")
@@ -40,7 +40,7 @@ export class AreasController {
     @Param({ schema: idParamsSchema }) { id: versionId }: IdParams,
     @Body({ schema: createAreaBodySchema }) body: CreateAreaBody,
   ): Promise<Area> {
-    return this.areas.create(user.userId, versionId, body);
+    return this.areas.create(user, versionId, body);
   }
 
   @Patch("areas/:id")
@@ -50,12 +50,12 @@ export class AreasController {
     @Param({ schema: idParamsSchema }) { id }: IdParams,
     @Body({ schema: updateAreaBodySchema }) body: UpdateAreaBody,
   ): Promise<Area> {
-    return this.areas.update(user.userId, id, body);
+    return this.areas.update(user, id, body);
   }
 
   @Delete("areas/:id")
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@CurrentUser() user: AuthUser, @Param({ schema: idParamsSchema }) { id }: IdParams): Promise<void> {
-    return this.areas.remove(user.userId, id);
+    return this.areas.remove(user, id);
   }
 }

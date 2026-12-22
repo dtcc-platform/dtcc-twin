@@ -31,6 +31,18 @@ export {
   type Session,
   type SessionList,
 } from "./auth/auth.js";
+export {
+  caseStudyListSchema,
+  caseStudySchema,
+  createCaseStudyBodySchema,
+  setCaseStudyPublishedBodySchema,
+  updateCaseStudyBodySchema,
+  type CaseStudy,
+  type CaseStudyList,
+  type CreateCaseStudyBody,
+  type SetCaseStudyPublishedBody,
+  type UpdateCaseStudyBody,
+} from "./case-studies/case-studies.js";
 export { errorCodeSchema, type ErrorCode } from "./common/error-code.js";
 export { offsetPage, offsetPaginationQuerySchema, type OffsetPaginationQuery } from "./common/pagination.js";
 export { idParamsSchema, type IdParams } from "./common/params.js";

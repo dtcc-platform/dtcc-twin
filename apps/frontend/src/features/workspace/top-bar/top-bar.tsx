@@ -1,6 +1,10 @@
 import { LayoutGridIcon, SearchIcon } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
+import { authQueries } from "@/api/auth";
+import { cn } from "@/lib/utils";
 import { AccountButton } from "@/features/auth/account-button/account-button";
+import { CaseStudiesButton } from "./case-studies-button/case-studies-button";
 import { DtccMenu } from "./dtcc-menu";
 import { ProjectMenu } from "./project-menu/project-menu";
 import { ServerStatus } from "./server-status";
@@ -10,11 +14,12 @@ const box =
 
 export function TopBar() {
   const nameBox = useRef<HTMLDivElement>(null);
+  const me = useQuery(authQueries.me());
 
   return (
     <header className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between *:pointer-events-auto">
-      {/* As wide as the Workspace panel under it. */}
-      <div className="flex w-80 items-start gap-2">
+      {/* As wide as the Workspace panel under it; wider for nobody logged in, whose box has to fit "Case Studies". */}
+      <div className={cn("flex items-start gap-2", me.data === null ? "w-96" : "w-80")}>
         <DtccMenu />
         <div
           ref={nameBox}
@@ -22,7 +27,7 @@ export function TopBar() {
         >
           <ServerStatus />
           <span className="font-semibold whitespace-nowrap">DTCC Twin</span>
-          <ProjectMenu anchor={nameBox} />
+          {me.data === null ? <CaseStudiesButton /> : <ProjectMenu anchor={nameBox} />}
         </div>
       </div>
       <div className="flex items-start gap-2">

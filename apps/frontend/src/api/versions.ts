@@ -1,17 +1,23 @@
 import type { CreateVersionBody, OffsetPaginationQuery, Version, VersionPage } from "@repo/contracts";
 import { mutationOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api } from "./client/api-client.ts";
+import { scopedPath, type Scope } from "./client/scope.ts";
 import { projectQueries } from "./projects.ts";
 
 const all = ["versions"] as const;
 
+/** A user's own project lists its versions under `/projects`; a case study, straight under its own routes. */
+export function versionsPath(projectId: string, scope: Scope): string {
+  return scope === "personal" ? `/projects/${projectId}/versions` : scopedPath(scope, `/${projectId}/versions`);
+}
+
 export const versionQueries = {
   all,
-  list: (projectId: string, query: Partial<OffsetPaginationQuery> = {}) =>
+  list: (projectId: string, query: Partial<OffsetPaginationQuery> = {}, scope: Scope = "personal") =>
     queryOptions({
-      queryKey: [...all, "list", projectId, query],
+      queryKey: [...all, "list", projectId, query, scope],
       queryFn: async ({ signal }) =>
-        (await api.get<VersionPage>(`/projects/${projectId}/versions`, { params: query, signal })).data,
+        (await api.get<VersionPage>(versionsPath(projectId, scope), { params: query, signal })).data,
     }),
 };
 
@@ -21,6 +27,11 @@ export const versionMutations = {
       mutationFn: async ({ projectId, body }: { projectId: string; body: CreateVersionBody }) =>
         (await api.post<Version>(`/projects/${projectId}/versions`, body)).data,
       onSuccess: (_version, _variables, _onMutateResult, { client }) => invalidate(client),
+    }),
+  duplicate: () =>
+    mutationOptions({
+      mutationFn: async (id: string) => (await api.post<Version>(`/versions/${id}/duplicate`)).data,
+      onSuccess: (_version, _id, _onMutateResult, { client }) => invalidate(client),
     }),
   delete: () =>
     mutationOptions({

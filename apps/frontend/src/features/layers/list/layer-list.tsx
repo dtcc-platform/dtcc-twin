@@ -1,8 +1,7 @@
 import { nextLayerColor, type Layer } from "@repo/contracts";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon, LockOpenIcon } from "lucide-react";
+import { ChevronRightIcon, ChevronUpIcon, EyeIcon, EyeOffIcon } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 import { isActiveJob, jobQueries } from "@/api/jobs";
 import { layerMutations } from "@/api/layers";
 import { MoreButton } from "@/components/common/more-button";
@@ -15,18 +14,28 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Slider } from "@/components/ui/slider";
 import { Spinner } from "@/components/ui/spinner";
+import type { Access } from "@/features/workspace/access";
+import { useAccess } from "@/features/workspace/use-open-project";
+import { scrollIntoView } from "@/lib/scroll-into-view";
 import { ColorPicker } from "./color-picker/color-picker.tsx";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerProblem } from "./layer-status.ts";
+import { changeFailed, useLayerChange } from "./use-layer-change.ts";
 
 /** An area's layers, in the order they were added, each spinning until its job is done. */
 export function LayerList({ layers }: { layers: Layer[] }) {
+  const access = useAccess();
+  // Layers that arrive after the first render were just added, and scroll into view.
+  const [firstIds] = useState(() => new Set(layers.map((layer) => layer.id)));
+
   return (
     <ul className="flex flex-col gap-1">
       {layers.map((layer) => (
         <LayerItem
           key={layer.id}
           layer={layer}
+          access={access}
+          added={!firstIds.has(layer.id)}
           // The color the backend gives a new layer beside the area's others.
           resetColor={nextLayerColor(layers.filter((other) => other.id !== layer.id).map((other) => other.color))}
         />
@@ -35,16 +44,19 @@ export function LayerList({ layers }: { layers: Layer[] }) {
   );
 }
 
-function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) {
+type LayerItemProps = { layer: Layer; access: Access; added: boolean; resetColor: string };
+
+function LayerItem({ layer, access: { scope, canEdit }, added, resetColor }: LayerItemProps) {
   const [expanded, setExpanded] = useState(false);
-  const job = useQuery(jobQueries.detail(layer.jobId));
-  const update = useMutation(layerMutations.update());
+  const job = useQuery(jobQueries.detail(layer.jobId, scope));
+  const view = useLayerChange(canEdit);
   const remove = useMutation(layerMutations.delete());
   const problem = job.isError ? job.error.message : layerProblem(job.data);
   const waiting = !job.isError && (!job.data || isActiveJob(job.data));
 
   return (
     <li
+      ref={added ? scrollIntoView : undefined}
       className="rounded-lg hover:bg-muted data-expanded:bg-neutral-200 dark:data-expanded:bg-muted"
       data-expanded={expanded || undefined}
     >
@@ -73,47 +85,49 @@ function LayerItem({ layer, resetColor }: { layer: Layer; resetColor: string }) 
           size="icon-sm"
           className="text-neutral-600 dark:text-muted-foreground"
           aria-label={layer.visible ? `Hide ${layer.name}` : `Show ${layer.name}`}
-          disabled={update.isPending}
+          disabled={view.pending !== undefined}
           onClick={() => {
-            update.mutate({ id: layer.id, body: { visible: !layer.visible } }, { onError: changeFailed });
+            view.change(layer.id, { visible: !layer.visible });
           }}
         >
           {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
         </Button>
-        {/* Locking a layer isn't there yet, so the lock only shows. */}
-        <LockOpenIcon aria-hidden className="mx-1.5 size-4 shrink-0 text-neutral-400" />
-        <DropdownMenu>
-          <DropdownMenuTrigger render={<MoreButton name={layer.name} />} />
-          <DropdownMenuContent side="right" align="start" className="w-48">
-            <DropdownMenuItem
-              variant="destructive"
-              disabled={remove.isPending}
-              onClick={() => {
-                remove.mutate(layer.id, { onError: changeFailed });
-              }}
-            >
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {canEdit && (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<MoreButton name={layer.name} />} />
+            <DropdownMenuContent side="right" align="start" className="w-48">
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={remove.isPending}
+                onClick={() => {
+                  remove.mutate(layer.id, { onError: changeFailed });
+                }}
+              >
+                Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
       {expanded && (
         <div className="flex flex-col gap-2 px-3 pb-3">
           <div className="flex items-center gap-2.5">
-            <LayerColor layer={layer} resetColor={resetColor} />
-            <OpacitySlider layer={layer} />
+            <LayerColor layer={layer} canEdit={canEdit} resetColor={resetColor} />
+            <OpacitySlider layer={layer} canEdit={canEdit} />
           </div>
-          {job.data?.state === "completed" && job.data.artifactFormat === "png" && <ImageLegend jobId={layer.jobId} />}
+          {job.data?.state === "completed" && job.data.artifactFormat === "png" && (
+            <ImageLegend jobId={layer.jobId} scope={scope} />
+          )}
         </div>
       )}
     </li>
   );
 }
 
-function LayerColor({ layer, resetColor }: { layer: Layer; resetColor: string }) {
-  const save = useMutation(layerMutations.update());
+function LayerColor({ layer, canEdit, resetColor }: { layer: Layer; canEdit: boolean; resetColor: string }) {
+  const view = useLayerChange(canEdit);
   // What was sent while it saves, so the swatch changes at once.
-  const color = (save.isPending ? save.variables.body.color : undefined) ?? layer.color;
+  const color = view.pending?.color ?? layer.color;
 
   return (
     <ColorPicker
@@ -121,18 +135,18 @@ function LayerColor({ layer, resetColor }: { layer: Layer; resetColor: string })
       color={color}
       resetColor={resetColor}
       onChange={(next) => {
-        save.mutate({ id: layer.id, body: { color: next } }, { onError: changeFailed });
+        view.change(layer.id, { color: next });
       }}
     />
   );
 }
 
-/** Follows the pointer in a draft of its own, and saves the opacity once it is let go. */
-function OpacitySlider({ layer }: { layer: Layer }) {
-  const save = useMutation(layerMutations.update());
+/** Follows the pointer in a draft of its own, and changes the opacity once it is let go. */
+function OpacitySlider({ layer, canEdit }: { layer: Layer; canEdit: boolean }) {
+  const view = useLayerChange(canEdit);
   const [draft, setDraft] = useState<number | null>(null);
-  // The draft while dragging, what was sent while it saves, and the saved opacity otherwise.
-  const opacity = draft ?? (save.isPending ? save.variables.body.opacity : undefined) ?? layer.opacity;
+  // The draft while dragging, what was sent while it saves, and the layer's opacity otherwise.
+  const opacity = draft ?? view.pending?.opacity ?? layer.opacity;
   const percent = Math.round(opacity * 100);
 
   return (
@@ -146,10 +160,7 @@ function OpacitySlider({ layer }: { layer: Layer }) {
         }}
         onValueCommitted={(value) => {
           setDraft(null);
-          save.mutate(
-            { id: layer.id, body: { opacity: (typeof value === "number" ? value : (value[0] ?? percent)) / 100 } },
-            { onError: changeFailed },
-          );
+          view.change(layer.id, { opacity: (typeof value === "number" ? value : (value[0] ?? percent)) / 100 });
         }}
       />
       <span className="w-9 shrink-0 rounded-sm border bg-card py-0.5 text-center text-[10px] text-neutral-600 tabular-nums dark:text-muted-foreground">
@@ -157,8 +168,4 @@ function OpacitySlider({ layer }: { layer: Layer }) {
       </span>
     </div>
   );
-}
-
-function changeFailed(error: Error) {
-  toast.error("Couldn't change the layer", { description: error.message });
 }

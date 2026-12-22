@@ -17,7 +17,7 @@ import { CurrentUser, Roles, type AuthUser } from "../../../common/decorators/au
 import { Serialize } from "../../../common/decorators/serialize.decorator.js";
 import { LayersService } from "./layers.service.js";
 
-// Layers in the logged-in user's own projects; nobody, admins included, reaches another user's here.
+// Layers in the logged-in user's own projects, and for an admin in every case study; nobody reaches another user's here.
 @Controller()
 @Roles("user")
 export class LayersController {
@@ -30,7 +30,7 @@ export class LayersController {
     @Param({ schema: idParamsSchema }) { id: areaId }: IdParams,
     @Query({ schema: offsetPaginationQuerySchema }) query: OffsetPaginationQuery,
   ): Promise<LayerPage> {
-    return this.layers.list(user.userId, areaId, query);
+    return this.layers.list(user, areaId, query);
   }
 
   @Post("areas/:id/layers")
@@ -40,7 +40,7 @@ export class LayersController {
     @Param({ schema: idParamsSchema }) { id: areaId }: IdParams,
     @Body({ schema: createLayerBodySchema }) body: CreateLayerBody,
   ): Promise<Layer> {
-    return this.layers.create(user.userId, areaId, body);
+    return this.layers.create(user, areaId, body);
   }
 
   @Patch("layers/:id")
@@ -50,12 +50,12 @@ export class LayersController {
     @Param({ schema: idParamsSchema }) { id }: IdParams,
     @Body({ schema: updateLayerBodySchema }) body: UpdateLayerBody,
   ): Promise<Layer> {
-    return this.layers.update(user.userId, id, body);
+    return this.layers.update(user, id, body);
   }
 
   @Delete("layers/:id")
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(@CurrentUser() user: AuthUser, @Param({ schema: idParamsSchema }) { id }: IdParams): Promise<void> {
-    return this.layers.remove(user.userId, id);
+    return this.layers.remove(user, id);
   }
 }

@@ -13,6 +13,7 @@ import type { App } from "supertest/types.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { UsersService } from "../../src/modules/users/users.service.js";
 import { authHeader } from "../helpers/auth.js";
+import { insertCaseStudy } from "../helpers/case-studies.js";
 import { createTestApp } from "../helpers/create-test-app.js";
 import { query, truncateAllTables } from "../helpers/database.js";
 
@@ -274,6 +275,53 @@ describe("Areas (e2e)", () => {
       expect(errorResponseSchema.parse(missing.body).error.code).toBe("NOT_FOUND");
       expect(await areas(grace, graces.id)).toEqual([area]);
       expect(await editedAt(grace, graces)).toEqual(before);
+    });
+  });
+
+  describe("in a case study", () => {
+    let admin: Agent;
+
+    beforeEach(async () => {
+      admin = request.agent(app.getHttpServer()).set(await authHeader("admin"));
+    });
+
+    it("lets an admin list, draw, hide and delete areas", async () => {
+      const caseStudy = await insertCaseStudy();
+
+      const area = await createArea(admin, caseStudy.versionId);
+      expect(await areas(admin, caseStudy.versionId)).toEqual([area]);
+      const hidden = await admin.patch(`/api/areas/${area.id}`).send({ visible: false }).expect(200);
+      expect(areaSchema.parse(hidden.body).visible).toBe(false);
+      const unchanged = await admin.patch(`/api/areas/${area.id}`).send({}).expect(200);
+      expect(areaSchema.parse(unchanged.body).visible).toBe(false);
+
+      await admin.delete(`/api/areas/${area.id}`).expect(204);
+      expect(await areas(admin, caseStudy.versionId)).toEqual([]);
+    });
+
+    it("gives an admin no way into a user's project: only case studies are theirs to edit", async () => {
+      const adas = await newVersion(ada);
+      const area = await createArea(ada, adas.id);
+
+      await admin.get(`/api/versions/${adas.id}/areas`).expect(404);
+      await admin.post(`/api/versions/${adas.id}/areas`).send({ box }).expect(404);
+      await admin.patch(`/api/areas/${area.id}`).send({ visible: false }).expect(404);
+      await admin.delete(`/api/areas/${area.id}`).expect(404);
+
+      expect(await areas(ada, adas.id)).toEqual([area]);
+    });
+
+    it("answers NOT_FOUND to a user for each, and changes nothing", async () => {
+      const caseStudy = await insertCaseStudy();
+      const area = await createArea(admin, caseStudy.versionId);
+
+      const listed = await ada.get(`/api/versions/${caseStudy.versionId}/areas`).expect(404);
+      await ada.post(`/api/versions/${caseStudy.versionId}/areas`).send({ box }).expect(404);
+      await ada.patch(`/api/areas/${area.id}`).send({ visible: false }).expect(404);
+      await ada.delete(`/api/areas/${area.id}`).expect(404);
+
+      expect(errorResponseSchema.parse(listed.body).error.code).toBe("NOT_FOUND");
+      expect(await areas(admin, caseStudy.versionId)).toEqual([area]);
     });
   });
 });

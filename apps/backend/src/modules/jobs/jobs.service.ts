@@ -1,15 +1,16 @@
-import type { Readable } from "node:stream";
 import { isDeepStrictEqual } from "node:util";
 import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import type { CreateJobBody, Job, JobArtifactMetadata, JobPage, OffsetPaginationQuery } from "@repo/contracts";
+import type { FileToSend } from "../../common/files/send-file.js";
 import { EngineClient, type EngineJob } from "../../infra/engine/engine.client.js";
 import { EngineUnavailableError } from "../../infra/engine/engine.errors.js";
 import { PackageStorage, type ManifestArtifact } from "../../infra/storage/package-storage.js";
 import { UsersService } from "../users/users.service.js";
 import { JobLimit } from "./job-limit.js";
+import type { JobReader } from "./job-reader.js";
 import { JobsRepository, type JobChanges, type StoredJob } from "./jobs.repository.js";
 
-export type JobFile = { content: Readable; fileName: string; mediaType: string };
+export type JobFile = FileToSend;
 
 // Not the manifest's media type, which comes from the package: a format not listed here is served as plain bytes.
 const artifactMediaTypes = new Map([
@@ -52,8 +53,8 @@ export class JobsService {
     return { items, limit, offset, total };
   }
 
-  async get(userId: string, id: string): Promise<Job> {
-    const job = await this.repository.findById(userId, id);
+  async get(reader: JobReader, id: string): Promise<Job> {
+    const job = await this.repository.findById(reader, id);
     if (!job) throw new NotFoundException(`Job ${id} not found`);
     return this.refresh(job);
   }
@@ -61,6 +62,11 @@ export class JobsService {
   /** Whether the user has the job, without asking the engine about it as `get` does. */
   async exists(userId: string, id: string): Promise<boolean> {
     return (await this.repository.findById(userId, id)) !== undefined;
+  }
+
+  /** Leaves those of the user's jobs that are among `ids` with no owner, so that deleting the user keeps them. */
+  release(userId: string, ids: string[]): Promise<void> {
+    return this.repository.release(userId, ids);
   }
 
   /** The completed job's package, from storage: the engine deletes its own copy after 30 days. */
@@ -72,8 +78,8 @@ export class JobsService {
   }
 
   /** The extra file in the completed job's package, such as its GeoJSON, from storage. */
-  async artifact(userId: string, id: string): Promise<JobFile> {
-    const job = await this.completed(userId, id);
+  async artifact(reader: JobReader, id: string): Promise<JobFile> {
+    const job = await this.completed(reader, id);
     const artifact = await this.storage.openArtifact(job.id);
     if (!artifact) throw new NotFoundException(`Job ${id} has no artifact`);
     const fileName = `${job.dataset}-${job.id}.${artifact.format}`;
@@ -81,8 +87,8 @@ export class JobsService {
   }
 
   /** Where the map places the extra file in the completed job's package, and its legend. */
-  async artifactMetadata(userId: string, id: string): Promise<JobArtifactMetadata> {
-    const job = await this.completed(userId, id);
+  async artifactMetadata(reader: JobReader, id: string): Promise<JobArtifactMetadata> {
+    const job = await this.completed(reader, id);
     const artifact = await this.storage.artifactEntry(job.id);
     if (!artifact) throw new NotFoundException(`Job ${id} has no artifact`);
     return {
@@ -92,8 +98,8 @@ export class JobsService {
     };
   }
 
-  private async completed(userId: string, id: string): Promise<Job> {
-    const job = await this.get(userId, id);
+  private async completed(reader: JobReader, id: string): Promise<Job> {
+    const job = await this.get(reader, id);
     if (job.state !== "completed") throw new ConflictException(`Job ${id} has not completed`);
     return job;
   }
@@ -115,7 +121,7 @@ export class JobsService {
 
     const changes = changesFrom(engineJob);
     if (isUnchanged(job, changes)) return job;
-    return (await this.repository.update(job.userId, job.id, changes)) ?? job;
+    return (await this.repository.update(job.id, changes)) ?? job;
   }
 
   /** Stores the job's package, then marks it completed, so a completed job's package can always be downloaded. */
@@ -126,7 +132,7 @@ export class JobsService {
       this.logger.warn(`Storing the package of job ${job.id} failed: ${String(error)}`);
       return job;
     }
-    const completed = await this.repository.complete(job.userId, job.id);
+    const completed = await this.repository.complete(job.id);
     return completed ?? job;
   }
 }
