@@ -1,8 +1,7 @@
 import { MercatorCoordinate } from "maplibre-gl";
 import { describe, expect, it } from "vitest";
 import { sweref } from "@/lib/sweref";
-import type { GlbOrigin } from "../../glb.ts";
-import { frameToMercator, mapFrameAt, toMapFrame, type MapFrame } from "./map-frame.ts";
+import { frameToMercator, mapFrameAt, toMapFrame, type GlbOrigin, type MapFrame } from "./map-frame.ts";
 
 type Vertex = [x: number, y: number, z: number];
 

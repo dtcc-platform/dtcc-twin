@@ -18,7 +18,6 @@ import type { Access } from "@/features/workspace/access";
 import { useAccess } from "@/features/workspace/use-open-project";
 import { scrollIntoView } from "@/lib/scroll-into-view";
 import { ColorPicker } from "./color-picker/color-picker.tsx";
-import { useGlbStatus } from "./glb-status.ts";
 import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerProblem } from "./layer-status.ts";
 import { changeFailed, useLayerChange } from "./use-layer-change.ts";
@@ -52,9 +51,11 @@ function LayerItem({ layer, access: { scope, canEdit }, added, resetColor }: Lay
   const job = useQuery(jobQueries.detail(layer.jobId, scope));
   const view = useLayerChange(canEdit);
   const remove = useMutation(layerMutations.delete());
-  const glb = useGlbStatus(layer, job.data, scope);
-  const problem = job.isError ? job.error.message : (layerProblem(job.data) ?? glb.problem);
-  const waiting = !job.isError && (!job.data || isActiveJob(job.data));
+  const format = job.data?.state === "completed" ? job.data.artifactFormat : null;
+  // The map's own query, for its progress and its error.
+  const model = useQuery({ ...jobQueries.model(layer.jobId, scope), enabled: format === "glb" && layer.visible });
+  const problem = job.isError ? job.error.message : (layerProblem(job.data) ?? model.error?.message);
+  const waiting = model.isFetching || (!job.isError && (!job.data || isActiveJob(job.data)));
 
   return (
     <li
@@ -80,7 +81,7 @@ function LayerItem({ layer, access: { scope, canEdit }, added, resetColor }: Lay
               </span>
             )}
           </span>
-          {(waiting || glb.loading) && <Spinner className="mr-1 size-3.5 text-muted-foreground" />}
+          {waiting && <Spinner className="mr-1 size-3.5 text-muted-foreground" />}
         </button>
         <Button
           variant="ghost"
@@ -117,9 +118,7 @@ function LayerItem({ layer, access: { scope, canEdit }, added, resetColor }: Lay
             <LayerColor layer={layer} canEdit={canEdit} resetColor={resetColor} />
             <OpacitySlider layer={layer} canEdit={canEdit} />
           </div>
-          {((job.data?.state === "completed" && job.data.artifactFormat === "png") || glb.legendReady) && (
-            <ImageLegend jobId={layer.jobId} scope={scope} />
-          )}
+          {(format === "png" || format === "glb") && <ImageLegend jobId={layer.jobId} scope={scope} />}
         </div>
       )}
     </li>

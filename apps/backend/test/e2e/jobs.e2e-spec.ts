@@ -658,8 +658,7 @@ describe("Jobs (e2e)", () => {
         format: "png",
         boundsWgs84: [11.976970530546582, 57.70405950028257, 11.980747861783474, 57.70607764364638],
         legend: { field: "speed", unit: "m/s", valueRange: [0, 11.21410308244582], colormap: "viridis" },
-        crs: "EPSG:3857",
-        origin: null,
+        modelPlacement: null,
       });
     });
 
@@ -669,7 +668,7 @@ describe("Jobs (e2e)", () => {
 
       const response = await ada.get(`/api/jobs/${job.id}/artifact/metadata`).expect(200);
 
-      expect(response.body).toEqual({ format: "geojson", boundsWgs84: null, legend: null, crs: null, origin: null });
+      expect(response.body).toEqual({ format: "geojson", boundsWgs84: null, legend: null, modelPlacement: null });
     });
 
     // Core's aerial photo fixture: a placed PNG in its own colors.
@@ -682,8 +681,7 @@ describe("Jobs (e2e)", () => {
         format: "png",
         boundsWgs84: [11.97089521245672, 57.701361749762576, 11.970962340229367, 57.70138865115344],
         legend: null,
-        crs: "EPSG:3857",
-        origin: null,
+        modelPlacement: null,
       });
     });
 
@@ -702,8 +700,7 @@ describe("Jobs (e2e)", () => {
           valueRange: [1.1346005354534983, 8.018372918550064],
           colormap: "viridis",
         },
-        crs: "EPSG:3006",
-        origin: [319988.5333973891, 6399892.46660261, 50],
+        modelPlacement: { crs: "EPSG:3006", origin: [319988.5333973891, 6399892.46660261, 50] },
       });
     });
 

@@ -1,6 +1,8 @@
 import { MercatorCoordinate } from "maplibre-gl";
 import { sweref } from "@/lib/sweref";
-import type { GlbOrigin } from "../../glb.ts";
+
+/** A 3D model's origin, `[x, y, z]` in EPSG:3006 metres. */
+export type GlbOrigin = [x: number, y: number, z: number];
 
 /** Where a model's stored coordinates start: the origin in Mercator units, and Mercator units per metre there. */
 export type MapFrame = { anchor: [x: number, y: number]; scale: number };

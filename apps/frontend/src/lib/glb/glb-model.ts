@@ -1,8 +1,7 @@
 import { BufferAttribute, LineSegments, Mesh, Points, type BufferGeometry, type Material, type Object3D } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import type { GlbOrigin } from "../../glb.ts";
-import { mapFrameAt, toMapFrame, type MapFrame } from "./map-frame.ts";
+import { mapFrameAt, toMapFrame, type GlbOrigin, type MapFrame } from "./map-frame.ts";
 
 export type Drawable =
   Mesh<BufferGeometry, Material> | LineSegments<BufferGeometry, Material> | Points<BufferGeometry, Material>;

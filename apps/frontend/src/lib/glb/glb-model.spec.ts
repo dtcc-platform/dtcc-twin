@@ -3,8 +3,8 @@ import type { BufferGeometry } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { describe, expect, it } from "vitest";
 import { sweref } from "@/lib/sweref";
-import type { GlbOrigin } from "../../glb.ts";
 import { isDrawable, readGlbModel, type Drawable, type GlbModel } from "./glb-model.ts";
+import type { GlbOrigin } from "./map-frame.ts";
 
 // Made-up shapes, written by Core's own GLB writer, each with its origin.
 const files = {

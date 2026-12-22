@@ -1,6 +1,7 @@
 import type { CustomLayerInterface, Map as MapLibreMap } from "maplibre-gl";
 import { Camera, Matrix4, WebGLRenderer } from "three";
-import type { GlbScene } from "./glb-scene.ts";
+import type { GlbModel } from "./glb-model.ts";
+import { createGlbScene } from "./glb-scene.ts";
 import { frameToMercator } from "./map-frame.ts";
 
 const renderers = new WeakMap<MapLibreMap, WebGLRenderer>();
@@ -17,14 +18,22 @@ function rendererOf(map: MapLibreMap, gl: WebGL2RenderingContext): WebGLRenderer
   return renderer;
 }
 
-/** A model's custom layer, drawn in the map's own WebGL context and depth buffer. */
-export function createGlbLayer(id: string, scene: GlbScene): CustomLayerInterface {
+/** A model as a map layer with a style of its own; `dispose` frees what it keeps on the graphics card. */
+export type GlbLayer = {
+  mapLayer: CustomLayerInterface;
+  setStyle: (color: string, opacity: number) => void;
+  dispose: () => void;
+};
+
+/** Draws `model` in the map's own WebGL context and depth buffer. */
+export function createGlbLayer(id: string, model: GlbModel): GlbLayer {
+  const scene = createGlbScene(model);
   const camera = new Camera();
   const toMercator = new Matrix4().fromArray(frameToMercator(scene.frame));
   let renderer: WebGLRenderer | null = null;
 
   // trap: react-map-gl hands the map a copy of this object, so its methods must not use `this`.
-  return {
+  const mapLayer: CustomLayerInterface = {
     id,
     type: "custom",
     renderingMode: "3d",
@@ -39,4 +48,5 @@ export function createGlbLayer(id: string, scene: GlbScene): CustomLayerInterfac
       renderer.render(scene.object, camera);
     },
   };
+  return { mapLayer, setStyle: scene.setStyle, dispose: scene.dispose };
 }

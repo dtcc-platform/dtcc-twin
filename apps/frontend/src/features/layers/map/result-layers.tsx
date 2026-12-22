@@ -5,7 +5,7 @@ import type { Scope } from "@/api/client/scope";
 import { jobFileUrl, jobQueries } from "@/api/jobs";
 import { useAccess } from "@/features/workspace/use-open-project";
 import { useShownLayers } from "../use-open-layers.ts";
-import { GlbResult } from "./glb/glb-result.tsx";
+import { GlbResult } from "./glb-result.tsx";
 
 /** The open version's shown layers, on the map. */
 export function ResultLayers() {
