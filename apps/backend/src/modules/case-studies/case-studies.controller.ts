@@ -87,7 +87,7 @@ abstract class CaseStudyReadsController {
   }
 
   @Get("jobs/:id/artifact")
-  @FileResponse("application/geo+json", "image/png", "image/tiff", "application/octet-stream")
+  @FileResponse("application/geo+json", "image/png", "image/tiff", "model/gltf-binary", "application/octet-stream")
   async jobArtifact(
     @Param({ schema: idParamsSchema }) { id }: IdParams,
     @Res({ passthrough: true }) response: Response,

@@ -18,6 +18,7 @@ import { Tour } from "@/features/tour/tour";
 import { AllProjectsDialog } from "@/features/workspace/all-projects-dialog/all-projects-dialog";
 import { MapControls } from "@/features/workspace/map-controls/map-controls";
 import { MapLegend } from "@/features/workspace/map-legend/map-legend";
+import { LayerOrder } from "@/features/workspace/map/layer-order";
 import { MapView } from "@/features/workspace/map/map-view";
 import { PanelButtons } from "@/features/workspace/panel-buttons/panel-buttons";
 import { TopBar } from "@/features/workspace/top-bar/top-bar";
@@ -79,6 +80,7 @@ export function Workspace() {
               {drawing && <AreaDraw key={drawingNumber} />}
               <AreaSizeLabel />
               <ResultLayers />
+              <LayerOrder />
             </MapView>
             <TopBar />
             <div className="pointer-events-none absolute top-17 bottom-3 left-3 z-10 flex flex-col items-start gap-2 *:pointer-events-auto">

@@ -586,6 +586,18 @@ describe("Jobs (e2e)", () => {
       expect(response.headers["content-disposition"]).toBe(`attachment; filename="smoke-${job.id}.xyz"`);
     });
 
+    // Core's smoke streamlines as GLB; the SHA-256 is that of the GLB in the package.
+    it("serves a 3D model as model/gltf-binary", async () => {
+      const job = await completedWith(ada, await fixture("smoke-streamlines-glb.dtccpkg"));
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact`).buffer(true).parse(binary).expect(200);
+
+      expect(response.headers["content-type"]).toBe("model/gltf-binary");
+      expect(response.headers["content-disposition"]).toBe(`attachment; filename="smoke-${job.id}.glb"`);
+      const sha256 = createHash("sha256").update(response.body as Buffer);
+      expect(sha256.digest("hex")).toBe("296ab94c0e1b9a214f6dc1f0e412cb876d40fc543a27bf1de74ebaca7d13b6af");
+    });
+
     it("answers NOT_FOUND for a completed job whose package has no extra file", async () => {
       const job = await completedWith(ada, withoutArtifact);
 
@@ -646,6 +658,7 @@ describe("Jobs (e2e)", () => {
         format: "png",
         boundsWgs84: [11.976970530546582, 57.70405950028257, 11.980747861783474, 57.70607764364638],
         legend: { field: "speed", unit: "m/s", valueRange: [0, 11.21410308244582], colormap: "viridis" },
+        modelPlacement: null,
       });
     });
 
@@ -655,7 +668,7 @@ describe("Jobs (e2e)", () => {
 
       const response = await ada.get(`/api/jobs/${job.id}/artifact/metadata`).expect(200);
 
-      expect(response.body).toEqual({ format: "geojson", boundsWgs84: null, legend: null });
+      expect(response.body).toEqual({ format: "geojson", boundsWgs84: null, legend: null, modelPlacement: null });
     });
 
     // Core's aerial photo fixture: a placed PNG in its own colors.
@@ -668,6 +681,26 @@ describe("Jobs (e2e)", () => {
         format: "png",
         boundsWgs84: [11.97089521245672, 57.701361749762576, 11.970962340229367, 57.70138865115344],
         legend: null,
+        modelPlacement: null,
+      });
+    });
+
+    // Core's smoke streamlines as GLB: the values in its manifest entry, as Core wrote them.
+    it("places a 3D model by its origin in its CRS, with its legend", async () => {
+      const job = await completedWith(ada, await fixture("smoke-streamlines-glb.dtccpkg"));
+
+      const response = await ada.get(`/api/jobs/${job.id}/artifact/metadata`).expect(200);
+
+      expect(response.body).toEqual({
+        format: "glb",
+        boundsWgs84: [11.977091334814629, 57.70419539840082, 11.980483064252066, 57.70601100780466],
+        legend: {
+          field: "speed",
+          unit: "m/s",
+          valueRange: [1.1346005354534983, 8.018372918550064],
+          colormap: "viridis",
+        },
+        modelPlacement: { crs: "EPSG:3006", origin: [319988.5333973891, 6399892.46660261, 50] },
       });
     });
 

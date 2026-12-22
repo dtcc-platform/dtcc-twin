@@ -16,7 +16,13 @@ const manifestArtifactSchema = z.object({
   path: z.string(),
   role: z.string(),
   format: z.string().regex(/^[a-z0-9]+$/),
-  placement: z.object({ bounds_wgs84: z.tuple([z.number(), z.number(), z.number(), z.number()]) }).nullish(),
+  placement: z
+    .object({
+      bounds_wgs84: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+      crs: z.string().nullish(),
+      origin: z.tuple([z.number(), z.number(), z.number()]).nullish(),
+    })
+    .nullish(),
   rendering: z
     .object({
       field: z.string().nullable(),

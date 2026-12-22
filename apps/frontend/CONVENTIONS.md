@@ -13,7 +13,7 @@
 - Every file directly in `src/api/` is a backend module, named after it; the client they build on lives in `src/api/client/`.
 - A module file exports `<resource>Queries` and `<resource>Mutations`, such as `itemQueries` and `itemMutations` in `items.ts`: factories of `queryOptions` and `mutationOptions`, typed with contract types, passing `signal` on to axios.
 - Query keys start from the module's `all` key: `[...all, "list", query]`, `[...all, "detail", id]`. A mutation invalidates `{ queryKey: all }`. Data that never changes, such as a job's artifact, goes under a key of its own beside `all`, so those invalidations don't refetch it.
-- Components use the factories as they are, `useQuery(itemQueries.list(…))`, and pass per-call callbacks to `mutate`.
+- Components use the factories as they are, `useQuery(itemQueries.list(…))`, adding only options such as `enabled` or `placeholderData`, and pass per-call callbacks to `mutate`.
 - When the outcome must outlive the component, such as a form that can close before its request answers, use `mutateAsync(…).then(onSuccess, onError)` instead: `mutate`'s per-call callbacks don't run once the component has unmounted.
 
 ### Routing
@@ -33,7 +33,7 @@
 ### Code
 
 - A feature's folders follow what you see on screen. Its root holds its top component, if it has one, and the state and logic its parts share; each part you can see gets a folder named after it, holding its component and everything shown inside it or used only by it, nested the same way.
-- Code used by several features goes outside them: components in `src/components/common/`, hooks in `src/hooks/`, the rest in `src/lib/`.
+- Code used by several features, or by `src/api/`, goes outside them: components in `src/components/common/`, hooks in `src/hooks/`, the rest in `src/lib/`. `src/api/` and `src/lib/` never import from `src/features/`.
 - Import through `@/` from outside the current feature folder; relative imports only for files next to each other.
 - Style with Tailwind utilities; merge a `className` prop with `cn()` from `@/lib/utils`.
 

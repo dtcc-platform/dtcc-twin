@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { formatChoices, jobFormat, packageOnly, type FormatChoice } from "./dataset-formats.ts";
 
 // smoke's products and formats, abridged from the catalog.
-const smoke: Pick<Dataset, "argsSchema" | "artifactFormats"> = {
+const smoke: Pick<Dataset, "name" | "argsSchema" | "artifactFormats"> = {
+  name: "smoke",
   argsSchema: {
     properties: {
       bounds: { type: "array" },
@@ -16,9 +17,9 @@ const smoke: Pick<Dataset, "argsSchema" | "artifactFormats"> = {
     {
       product: "slice",
       formats: [
-        { format: "geojson", requires: {} },
-        { format: "png", requires: { slice_axis: "z" } },
-        { format: "tif", requires: { slice_axis: "z" } },
+        { format: "geojson", requires: {}, preconditions: [] },
+        { format: "png", requires: { slice_axis: "z" }, preconditions: [] },
+        { format: "tif", requires: { slice_axis: "z" }, preconditions: [] },
       ],
     },
   ],
@@ -55,12 +56,32 @@ describe("formatChoices", () => {
   });
 
   it("finds the formats of a Dataset with one product, listed under a null product", () => {
-    const roads: Pick<Dataset, "argsSchema" | "artifactFormats"> = {
+    const roads: Pick<Dataset, "name" | "argsSchema" | "artifactFormats"> = {
+      name: "roads",
       argsSchema: { properties: { bounds: { type: "array" } } },
-      artifactFormats: [{ product: null, formats: [{ format: "geojson", requires: {} }] }],
+      artifactFormats: [{ product: null, formats: [{ format: "geojson", requires: {}, preconditions: [] }] }],
     };
 
     expect(formatChoices(roads, {})).toEqual([{ format: "geojson", unavailable: null }]);
+  });
+
+  // The catalog says its GeoJSON needs a flat mesh, which terrain and buildings never are: that job always fails.
+  it("lists a GeoJSON that always fails last, except city_flat_mesh's, whose mesh is flat", () => {
+    const formatsOf = (name: string) => {
+      const artifactFormats = [
+        {
+          product: null,
+          formats: [
+            { format: "geojson", requires: {}, preconditions: ["flat_in_exported_frame"] },
+            { format: "glb", requires: {}, preconditions: [] },
+          ],
+        },
+      ];
+      return formatChoices({ name, argsSchema: {}, artifactFormats }, {}).map((choice) => choice.format);
+    };
+
+    expect(formatsOf("city_surface_mesh")).toEqual(["glb", "geojson"]);
+    expect(formatsOf("city_flat_mesh")).toEqual(["geojson", "glb"]);
   });
 
   it("offers nothing for a Dataset the engine lists no formats for", () => {
@@ -89,15 +110,13 @@ describe("jobFormat", () => {
     expect(jobFormat([{ format: "png", unavailable: "Needs Slice Axis = z" }], "png")).toBeNull();
   });
 
-  // A file the map can't draw, such as point_cloud's GLB, can make the job fail where the package alone wouldn't.
   it("sends a format the map can't draw only when it was chosen", () => {
-    expect(jobFormat([{ format: "glb", unavailable: null }], null)).toBeNull();
-    // GeoJSON first, so returning the first map format regardless of the choice fails.
-    const meshChoices: FormatChoice[] = [
-      { format: "geojson", unavailable: null },
-      { format: "glb", unavailable: null },
-    ];
-    expect(jobFormat(meshChoices, "glb")).toBe("glb");
+    expect(jobFormat([{ format: "tif", unavailable: null }], null)).toBeNull();
+    expect(jobFormat(choices, "tif")).toBe("tif");
+  });
+
+  it("falls back to a 3D model when it's the only format the map draws, as for point_cloud", () => {
+    expect(jobFormat([{ format: "glb", unavailable: null }], null)).toBe("glb");
   });
 
   it("is null when the package alone was chosen", () => {

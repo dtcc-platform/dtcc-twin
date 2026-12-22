@@ -15,6 +15,7 @@ export type JobFile = FileToSend;
 // Not the manifest's media type, which comes from the package: a format not listed here is served as plain bytes.
 const artifactMediaTypes = new Map([
   ["geojson", "application/geo+json"],
+  ["glb", "model/gltf-binary"],
   ["png", "image/png"],
   ["tif", "image/tiff"],
 ]);
@@ -95,6 +96,7 @@ export class JobsService {
       format: artifact.format,
       boundsWgs84: artifact.placement?.bounds_wgs84 ?? null,
       legend: legendOf(artifact.rendering),
+      modelPlacement: modelPlacementOf(artifact.placement),
     };
   }
 
@@ -135,6 +137,11 @@ export class JobsService {
     const completed = await this.repository.complete(job.id);
     return completed ?? job;
   }
+}
+
+function modelPlacementOf(placement: ManifestArtifact["placement"]): JobArtifactMetadata["modelPlacement"] {
+  if (!placement?.crs || !placement.origin) return null;
+  return { crs: placement.crs, origin: placement.origin };
 }
 
 // An image in its own colors, such as an aerial photo, has no colormap or value range, and so no legend.

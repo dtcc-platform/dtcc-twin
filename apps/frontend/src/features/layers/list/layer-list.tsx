@@ -22,7 +22,7 @@ import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerProblem } from "./layer-status.ts";
 import { changeFailed, useLayerChange } from "./use-layer-change.ts";
 
-/** An area's layers, in the order they were added, each spinning until its job is done. */
+/** An area's layers, in the order they were added, each spinning while its result is on its way. */
 export function LayerList({ layers }: { layers: Layer[] }) {
   const access = useAccess();
   // Layers that arrive after the first render were just added, and scroll into view.
@@ -51,8 +51,11 @@ function LayerItem({ layer, access: { scope, canEdit }, added, resetColor }: Lay
   const job = useQuery(jobQueries.detail(layer.jobId, scope));
   const view = useLayerChange(canEdit);
   const remove = useMutation(layerMutations.delete());
-  const problem = job.isError ? job.error.message : layerProblem(job.data);
-  const waiting = !job.isError && (!job.data || isActiveJob(job.data));
+  const format = job.data?.state === "completed" ? job.data.artifactFormat : null;
+  // The map's own query, for its progress and its error.
+  const model = useQuery({ ...jobQueries.model(layer.jobId, scope), enabled: format === "glb" && layer.visible });
+  const problem = job.isError ? job.error.message : (layerProblem(job.data) ?? model.error?.message);
+  const waiting = model.isFetching || (!job.isError && (!job.data || isActiveJob(job.data)));
 
   return (
     <li
@@ -115,9 +118,7 @@ function LayerItem({ layer, access: { scope, canEdit }, added, resetColor }: Lay
             <LayerColor layer={layer} canEdit={canEdit} resetColor={resetColor} />
             <OpacitySlider layer={layer} canEdit={canEdit} />
           </div>
-          {job.data?.state === "completed" && job.data.artifactFormat === "png" && (
-            <ImageLegend jobId={layer.jobId} scope={scope} />
-          )}
+          {(format === "png" || format === "glb") && <ImageLegend jobId={layer.jobId} scope={scope} />}
         </div>
       )}
     </li>

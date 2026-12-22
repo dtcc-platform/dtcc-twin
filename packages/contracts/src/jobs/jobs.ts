@@ -30,11 +30,11 @@ export type Job = z.infer<typeof jobSchema>;
 export const jobArtifactMetadataSchema = z.object({
   format: z.string(),
   /**
-   * A PNG's west, south, east and north edges in longitude and latitude, its corners on the map. A GeoTIFF's only
-   * enclose it, as its grid isn't north-up; null for GeoJSON, which places itself.
+   * A PNG's west, south, east and north edges in longitude and latitude, its corners on the map. A GeoTIFF's or 3D
+   * model's only enclose it, as its grid isn't north-up; null for GeoJSON, which places itself.
    */
   boundsWgs84: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(),
-  /** What an image's colors stand for; null for one in its own colors, such as an aerial photo. */
+  /** What the colors stand for; null for a file in its own colors, such as an aerial photo, or without any. */
   legend: z
     .object({
       field: z.string().nullable(),
@@ -43,6 +43,8 @@ export const jobArtifactMetadataSchema = z.object({
       colormap: z.string(),
     })
     .nullable(),
+  /** Where a 3D model goes: its coordinates are relative to `origin`, `[x, y, z]` in `crs`; null for flat formats. */
+  modelPlacement: z.object({ crs: z.string(), origin: z.tuple([z.number(), z.number(), z.number()]) }).nullable(),
 });
 export type JobArtifactMetadata = z.infer<typeof jobArtifactMetadataSchema>;
 

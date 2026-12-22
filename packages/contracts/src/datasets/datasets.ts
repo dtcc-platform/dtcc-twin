@@ -16,6 +16,8 @@ export const datasetSchema = z.object({
           format: z.string(),
           /** The parameter values the format needs, such as `{ slice_axis: "z" }`. */
           requires: z.record(z.string(), z.unknown()),
+          /** Conditions the result must satisfy for this format, such as `flat_in_exported_frame`. */
+          preconditions: z.array(z.string()),
         }),
       ),
     }),

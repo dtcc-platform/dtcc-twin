@@ -1,5 +1,6 @@
 import type { CreateJobBody, Job, JobArtifactMetadata, JobPage } from "@repo/contracts";
 import { mutationOptions, queryOptions } from "@tanstack/react-query";
+import type { GlbDrawing } from "@/lib/glb/glb-three";
 import { api, apiBaseUrl } from "./client/api-client.ts";
 import { scopedPath, type Scope } from "./client/scope.ts";
 
@@ -48,6 +49,38 @@ export const jobQueries = {
       queryFn: async ({ signal }) =>
         (await api.get<GeoJSON.GeoJSON>(scopedPath(scope, `/jobs/${id}/artifact`), { signal })).data,
       staleTime: Infinity,
+    }),
+  /** A completed job's GLB artifact, as bytes, which aren't kept once nothing reads them. */
+  glb: (id: string, scope: Scope = "personal") =>
+    queryOptions({
+      queryKey: [...artifacts, "glb", id, scope],
+      queryFn: async ({ signal }) =>
+        (await api.get<ArrayBuffer>(scopedPath(scope, `/jobs/${id}/artifact`), { responseType: "arraybuffer", signal }))
+          .data,
+      staleTime: Infinity,
+      gcTime: 0,
+    }),
+  /** A completed job's GLB artifact as a model on the map. The map and the layer list share its progress and error. */
+  model: (id: string, scope: Scope = "personal") =>
+    queryOptions({
+      queryKey: [...artifacts, "model", id, scope],
+      queryFn: async ({ client }): Promise<GlbDrawing> => {
+        const { modelPlacement } = await client.query(jobQueries.artifactMetadata(id, scope));
+        if (modelPlacement?.crs !== "EPSG:3006") throw new Error("No file the map can draw");
+        const bytes = await client.query(jobQueries.glb(id, scope));
+        try {
+          const { readGlbModel, createGlbLayer } = await import("@/lib/glb/glb-three");
+          return { model: await readGlbModel(bytes, modelPlacement.origin), createLayer: createGlbLayer };
+        } catch (error) {
+          throw new Error("The 3D model couldn't be read", { cause: error });
+        }
+      },
+      staleTime: Infinity,
+      // The requests retry on their own; a file that can't be read downloads again only when its layer is shown again.
+      retry: false,
+      retryOnMount: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
     }),
   /** Where the map places a completed job's artifact, and its legend. */
   artifactMetadata: (id: string, scope: Scope = "personal") =>

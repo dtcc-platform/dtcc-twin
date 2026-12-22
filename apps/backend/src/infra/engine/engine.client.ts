@@ -205,6 +205,7 @@ function toDataset(descriptor: EngineDescriptor): Dataset {
       formats: entry.web_formats.map((format) => ({
         format,
         requires: entry.constraints[format]?.arguments ?? {},
+        preconditions: entry.constraints[format]?.preconditions ?? [],
       })),
     })),
     timeoutHint: descriptor.timeout_hint,

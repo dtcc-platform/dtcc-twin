@@ -13,6 +13,7 @@ import type { Area } from "@/features/area/area";
 import { AreaStoreContext, type AreaStore } from "@/features/area/area-store";
 
 const dtccPurple = "#7052eb";
+// LayerOrder finds the layers by this prefix.
 const prefixId = "new-area";
 
 /**

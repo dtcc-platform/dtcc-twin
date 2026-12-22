@@ -8,7 +8,9 @@ const dataset = {
   dataCategory: "simulation",
   resultKind: "field",
   argsSchema: { type: "object", properties: { bounds: { type: "array" } } },
-  artifactFormats: [{ product: "slice", formats: [{ format: "png", requires: { slice_axis: "z" } }] }],
+  artifactFormats: [
+    { product: "slice", formats: [{ format: "png", requires: { slice_axis: "z" }, preconditions: [] }] },
+  ],
   timeoutHint: null,
 };
 

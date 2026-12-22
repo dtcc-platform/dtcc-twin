@@ -139,11 +139,11 @@ describe("Datasets (e2e)", () => {
         {
           product: "slice",
           formats: [
-            { format: "geojson", requires: {} },
-            { format: "png", requires: { slice_axis: "z" } },
+            { format: "geojson", requires: {}, preconditions: ["crs_resolvable"] },
+            { format: "png", requires: { slice_axis: "z" }, preconditions: ["translation_only_root_transform"] },
           ],
         },
-        { product: "streamlines", formats: [{ format: "geojson", requires: {} }] },
+        { product: "streamlines", formats: [{ format: "geojson", requires: {}, preconditions: [] }] },
       ]);
     });
 
