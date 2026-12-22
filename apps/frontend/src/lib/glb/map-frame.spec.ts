@@ -1,5 +1,5 @@
 import { MercatorCoordinate } from "maplibre-gl";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sweref } from "@/lib/sweref";
 import { frameToMercator, mapFrameAt, toMapFrame, type GlbOrigin, type MapFrame } from "./map-frame.ts";
 
@@ -51,6 +51,15 @@ function verticesOf(width: number, depth: number): Vertex[] {
   return fractions.map(([x, y, z]) => [x * width, y, z * depth]);
 }
 
+// Points spread evenly over an area, most of them away from its edges and from any corner placed exactly.
+function spreadOver(width: number, depth: number, count: number): Vertex[] {
+  return Array.from({ length: count }, (_, i) => [
+    (((i * 0.6180339887) % 1) - 0.5) * width,
+    (i % 90) + 1,
+    ((i + 0.5) / count - 0.5) * depth,
+  ]);
+}
+
 const chalmers: GlbOrigin = [319686, 6398167, 61.83380342133294];
 const areas: { name: string; origin: GlbOrigin; vertices: Vertex[] }[] = [
   { name: "a 626 × 641 m area", origin: chalmers, vertices: verticesOf(626, 641) },
@@ -63,6 +72,8 @@ const areas: { name: string; origin: GlbOrigin; vertices: Vertex[] }[] = [
   },
   // A synthetic stress case: Twin caps an area's size, not its shape.
   { name: "a 25 × 1 km strip", origin: [320011.5, 6400023.25, 12.5], vertices: verticesOf(25_000, 1000) },
+  // Far east, where the national grid leans the most and an estimate is furthest off.
+  { name: "a 25 × 1 km strip in Haparanda", origin: [916500, 7318000, 12.5], vertices: spreadOver(25_000, 1000, 2000) },
 ];
 
 describe("mapFrameAt", () => {
@@ -88,11 +99,22 @@ describe("toMapFrame", () => {
       expect(converted).toHaveLength(vertices.length * 3);
       vertices.forEach((vertex, index) => {
         const errors = errorsOf(mercatorOf(frame, vertexAt(converted, index)), expectedMercator(origin, vertex));
-        expect(errors.horizontal).toBeLessThan(0.05);
+        expect(errors.horizontal).toBeLessThan(0.01);
         expect(errors.vertical).toBeLessThan(0.01);
       });
     });
   }
+
+  // Projecting a point is slow: a point cloud's 2,000,000 one by one would freeze the page for a second.
+  it("projects a few points of an area, however many it has", () => {
+    const frame = mapFrameAt(chalmers);
+    const inverse = vi.spyOn(sweref, "inverse");
+
+    toMapFrame(spreadOver(300, 300, 10_000).flat(), chalmers, frame);
+
+    expect(inverse.mock.calls.length).toBeLessThan(50);
+    inverse.mockRestore();
+  });
 
   it("stores a right-handed frame: east × north is up", () => {
     const frame = mapFrameAt(chalmers);
@@ -129,7 +151,7 @@ describe("frameToMercator", () => {
       expect([matrix[3], matrix[7], matrix[11], matrix[15]]).toEqual([0, 0, 0, 1]);
       vertices.forEach((vertex, index) => {
         const errors = errorsOf(applyMatrix(matrix, vertexAt(converted, index)), expectedMercator(origin, vertex));
-        expect(errors.horizontal).toBeLessThan(0.05);
+        expect(errors.horizontal).toBeLessThan(0.01);
         expect(errors.vertical).toBeLessThan(0.01);
       });
     });
