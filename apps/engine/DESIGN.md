@@ -359,7 +359,10 @@ holds only the canonical model. After Core's `validate(...)` and before target
 observation, Engine answers HTTP `422` when none of the Dataset's
 `export_capabilities` products lists the format among its web formats, naming
 the formats it does list. A product's further constraints on a format are
-Core's to enforce during export, where a violation fails the job.
+Core's to enforce during export, where a violation fails the job. Above
+`DTCC_GLB_POINT_CAP` points (default 5,000,000), Core draws a point cloud's GLB
+from a seeded sample: the manifest's warnings count the points left out, and the
+package's canonical cloud stays whole.
 
 Engine also refuses Dataset parameters that name worker filesystem paths
 (`output_dir`, `mesh_cache_dir`, `mesh_path`, `tetgen_debug_output_dir`,
@@ -371,6 +374,9 @@ solver or mesher options (`tetgen_extra`, `tetgen_switches`, `petsc_options`,
 `validate(...)`, returning HTTP `422` naming the parameter and reason. Because
 `output_dir` is refused, `urban_flood_simulation` and `urban_noise_simulation`
 cannot run through Engine while Sim requires callers to supply `output_dir`.
+`weather_history` cannot produce a package either: it takes `location`, not
+`bounds`, and Engine accepts a valid request, but the job fails at export,
+because Core has no canonical exchange for its time series, one or several.
 Engine still exposes Core's `describe()` schema verbatim for offered Datasets,
 while the Twin frontend hides those same parameter names alongside `bounds` and
 `format` from its Dataset form.
@@ -832,8 +838,8 @@ not claims of passing runtime tests or a verified release combination.
 
 | Reference                                              | Inspected revision                         |
 | ------------------------------------------------------ | ------------------------------------------ |
-| `dtcc-core`, from Sim's `pyproject.toml` and `uv.lock` | `5a5d43486ceff05959f65d6aded9d50a310856e4` |
-| `dtcc-sim`                                             | `6d2f7ff1022330f6a27b5107c8326ba930ce346c` |
+| `dtcc-core`, from Sim's `pyproject.toml` and `uv.lock` | `ba560768d9ceb03e5b230ddcb8ca67f34dfe5cf3` |
+| `dtcc-sim`                                             | `a07b840643f0f6be685dbab69fcafd2def15a641` |
 | `dtcc-tetgen-wrapper`                                  | `1091f4c7092e0186d191929e8eba9b82b886f963` |
 
 ### Reusable interfaces
