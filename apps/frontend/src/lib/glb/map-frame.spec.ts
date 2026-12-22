@@ -53,7 +53,7 @@ function verticesOf(width: number, depth: number): Vertex[] {
 
 const chalmers: GlbOrigin = [319686, 6398167, 61.83380342133294];
 const areas: { name: string; origin: GlbOrigin; vertices: Vertex[] }[] = [
-  { name: "the spike's 626 × 641 m", origin: chalmers, vertices: verticesOf(626, 641) },
+  { name: "a 626 × 641 m area", origin: chalmers, vertices: verticesOf(626, 641) },
   {
     name: "a 5 × 5 km square",
     origin: chalmers,

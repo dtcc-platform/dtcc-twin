@@ -22,7 +22,7 @@ import { ImageLegend } from "./image-legend/image-legend.tsx";
 import { layerProblem } from "./layer-status.ts";
 import { changeFailed, useLayerChange } from "./use-layer-change.ts";
 
-/** An area's layers, in the order they were added, each spinning until its job is done and, while shown, its 3D model has loaded. */
+/** An area's layers, in the order they were added, each spinning while its result is on its way. */
 export function LayerList({ layers }: { layers: Layer[] }) {
   const access = useAccess();
   // Layers that arrive after the first render were just added, and scroll into view.

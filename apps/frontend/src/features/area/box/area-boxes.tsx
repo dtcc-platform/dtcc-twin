@@ -20,6 +20,7 @@ export function AreaBoxes() {
     ...saving.map((box) => toFeature(box, true)),
   ];
 
+  // LayerOrder finds both layers by their ids.
   return (
     <Source id="areas" type="geojson" data={{ type: "FeatureCollection", features: boxes }}>
       <Layer

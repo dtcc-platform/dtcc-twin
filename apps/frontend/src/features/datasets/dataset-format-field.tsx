@@ -39,9 +39,6 @@ export function DatasetFormatField({ choices, value, onChange }: DatasetFormatFi
           </NativeSelectOption>
         ))}
       </NativeSelect>
-      <FieldDescription className="text-xs">
-        Download saves the selected file or the whole package; Downloads offers the package once the job completes
-      </FieldDescription>
     </Field>
   );
 }

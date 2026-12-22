@@ -32,32 +32,17 @@ describe("formatChoices", () => {
 
   it("offers the chosen product's formats, those the map draws first, PNG before GeoJSON", () => {
     expect(formatChoices(smoke, { product: "slice" })).toEqual([
-      { format: "png", unavailable: null, preconditions: [] },
-      { format: "geojson", unavailable: null, preconditions: [] },
-      { format: "tif", unavailable: null, preconditions: [] },
+      { format: "png", unavailable: null },
+      { format: "geojson", unavailable: null },
+      { format: "tif", unavailable: null },
     ]);
-  });
-
-  it("lists a 3D model after PNG and GeoJSON, and before formats the map doesn't draw", () => {
-    const mesh: Pick<Dataset, "name" | "argsSchema" | "artifactFormats"> = {
-      name: "city",
-      argsSchema: { properties: { bounds: { type: "array" } } },
-      artifactFormats: [
-        {
-          product: null,
-          formats: ["tif", "glb", "geojson", "png"].map((format) => ({ format, requires: {}, preconditions: [] })),
-        },
-      ],
-    };
-
-    expect(formatChoices(mesh, {}).map((choice) => choice.format)).toEqual(["png", "geojson", "glb", "tif"]);
   });
 
   it("says why a format the chosen parameters rule out isn't available, naming the parameter by its title", () => {
     expect(formatChoices(smoke, { product: "slice", slice_axis: "x" })).toEqual([
-      { format: "png", unavailable: "Needs Slice Axis = z", preconditions: [] },
-      { format: "geojson", unavailable: null, preconditions: [] },
-      { format: "tif", unavailable: "Needs Slice Axis = z", preconditions: [] },
+      { format: "png", unavailable: "Needs Slice Axis = z" },
+      { format: "geojson", unavailable: null },
+      { format: "tif", unavailable: "Needs Slice Axis = z" },
     ]);
   });
 
@@ -77,14 +62,13 @@ describe("formatChoices", () => {
       artifactFormats: [{ product: null, formats: [{ format: "geojson", requires: {}, preconditions: [] }] }],
     };
 
-    expect(formatChoices(roads, {})).toEqual([{ format: "geojson", unavailable: null, preconditions: [] }]);
+    expect(formatChoices(roads, {})).toEqual([{ format: "geojson", unavailable: null }]);
   });
 
-  it("carries what each format's result must satisfy, such as a mesh's GeoJSON needing the mesh flat", () => {
-    const mesh: Pick<Dataset, "name" | "argsSchema" | "artifactFormats"> = {
-      name: "city_surface_mesh",
-      argsSchema: { properties: { bounds: { type: "array" } } },
-      artifactFormats: [
+  // The catalog says its GeoJSON needs a flat mesh, which terrain and buildings never are: that job always fails.
+  it("lists a GeoJSON that always fails last, except city_flat_mesh's, whose mesh is flat", () => {
+    const formatsOf = (name: string) => {
+      const artifactFormats = [
         {
           product: null,
           formats: [
@@ -92,32 +76,12 @@ describe("formatChoices", () => {
             { format: "glb", requires: {}, preconditions: [] },
           ],
         },
-      ],
+      ];
+      return formatChoices({ name, argsSchema: {}, artifactFormats }, {}).map((choice) => choice.format);
     };
 
-    expect(formatChoices(mesh, {})).toEqual([
-      { format: "geojson", unavailable: null, preconditions: ["flat_in_exported_frame"] },
-      { format: "glb", unavailable: null, preconditions: [] },
-    ]);
-  });
-
-  // The catalog marks city_flat_mesh's GeoJSON as needing a flat mesh, like the other meshes', though it's built flat.
-  it("keeps city_flat_mesh's GeoJSON as the default, unlike city_surface_mesh's", () => {
-    const meshFormats: Pick<Dataset, "argsSchema" | "artifactFormats"> = {
-      argsSchema: { properties: { bounds: { type: "array" } } },
-      artifactFormats: [
-        {
-          product: null,
-          formats: [
-            { format: "geojson", requires: {}, preconditions: ["flat_in_exported_frame"] },
-            { format: "glb", requires: {}, preconditions: [] },
-          ],
-        },
-      ],
-    };
-
-    expect(jobFormat(formatChoices({ ...meshFormats, name: "city_flat_mesh" }, {}), null)).toBe("geojson");
-    expect(jobFormat(formatChoices({ ...meshFormats, name: "city_surface_mesh" }, {}), null)).toBe("glb");
+    expect(formatsOf("city_surface_mesh")).toEqual(["glb", "geojson"]);
+    expect(formatsOf("city_flat_mesh")).toEqual(["geojson", "glb"]);
   });
 
   it("offers nothing for a Dataset the engine lists no formats for", () => {
@@ -127,9 +91,9 @@ describe("formatChoices", () => {
 
 describe("jobFormat", () => {
   const choices: FormatChoice[] = [
-    { format: "png", unavailable: "Needs Slice Axis = z", preconditions: [] },
-    { format: "geojson", unavailable: null, preconditions: [] },
-    { format: "tif", unavailable: null, preconditions: [] },
+    { format: "png", unavailable: "Needs Slice Axis = z" },
+    { format: "geojson", unavailable: null },
+    { format: "tif", unavailable: null },
   ];
 
   it("keeps the chosen format while it's available", () => {
@@ -143,61 +107,30 @@ describe("jobFormat", () => {
 
   it("is null when no format is available", () => {
     expect(jobFormat([], null)).toBeNull();
-    expect(jobFormat([{ format: "png", unavailable: "Needs Slice Axis = z", preconditions: [] }], "png")).toBeNull();
+    expect(jobFormat([{ format: "png", unavailable: "Needs Slice Axis = z" }], "png")).toBeNull();
   });
 
-  // A format that isn't a default, such as point_cloud's GLB, can make the job fail where the package alone wouldn't.
-  it("sends a format that isn't a default only when it was chosen", () => {
-    expect(jobFormat([{ format: "glb", unavailable: null, preconditions: [] }], null)).toBeNull();
-    // GeoJSON first, so returning the first map format regardless of the choice fails.
-    const meshChoices: FormatChoice[] = [
-      { format: "geojson", unavailable: null, preconditions: [] },
-      { format: "glb", unavailable: null, preconditions: [] },
-    ];
-    expect(jobFormat(meshChoices, "glb")).toBe("glb");
+  it("sends a format the map can't draw only when it was chosen", () => {
+    expect(jobFormat([{ format: "tif", unavailable: null }], null)).toBeNull();
+    expect(jobFormat(choices, "tif")).toBe("tif");
   });
 
-  // city_surface_mesh's formats: a mesh built from terrain or buildings is never flat, so its GeoJSON fails once the
-  // job has run.
-  const cityMesh: FormatChoice[] = [
-    { format: "geojson", unavailable: null, preconditions: ["flat_in_exported_frame"] },
-    { format: "glb", unavailable: null, preconditions: [] },
-  ];
-
-  it("defaults to the 3D model in place of a GeoJSON that needs a flat mesh", () => {
-    expect(jobFormat(cityMesh, null)).toBe("glb");
-    expect(jobFormat(cityMesh, "png")).toBe("glb");
-  });
-
-  it("sends a GeoJSON that needs a flat mesh when it was chosen", () => {
-    expect(jobFormat(cityMesh, "geojson")).toBe("geojson");
-  });
-
-  it("keeps a GeoJSON default whose result needs no flat mesh, with a 3D model offered too", () => {
-    const buildings: FormatChoice[] = [
-      { format: "geojson", unavailable: null, preconditions: [] },
-      { format: "glb", unavailable: null, preconditions: [] },
-    ];
-    const streamlines: FormatChoice[] = [
-      { format: "geojson", unavailable: null, preconditions: ["crs_resolvable"] },
-      { format: "glb", unavailable: null, preconditions: ["crs_resolvable", "projected_metre_crs"] },
-    ];
-    expect(jobFormat(buildings, null)).toBe("geojson");
-    expect(jobFormat(streamlines, null)).toBe("geojson");
+  it("falls back to a 3D model when it's the only format the map draws, as for point_cloud", () => {
+    expect(jobFormat([{ format: "glb", unavailable: null }], null)).toBe("glb");
   });
 
   it("is null when the package alone was chosen", () => {
     const mapChoices: FormatChoice[] = [
-      { format: "png", unavailable: null, preconditions: [] },
-      { format: "geojson", unavailable: null, preconditions: [] },
+      { format: "png", unavailable: null },
+      { format: "geojson", unavailable: null },
     ];
     expect(jobFormat(mapChoices, packageOnly)).toBeNull();
   });
 
   it("is null when no map format is available and the choice is missing or unavailable", () => {
     const tifOnly: FormatChoice[] = [
-      { format: "png", unavailable: "Needs Slice Axis = z", preconditions: [] },
-      { format: "tif", unavailable: null, preconditions: [] },
+      { format: "png", unavailable: "Needs Slice Axis = z" },
+      { format: "tif", unavailable: null },
     ];
     expect(jobFormat(tifOnly, "png")).toBeNull();
     expect(jobFormat(tifOnly, null)).toBeNull();
@@ -205,46 +138,18 @@ describe("jobFormat", () => {
 
   it("picks a map format however the choices are ordered", () => {
     const unsorted: FormatChoice[] = [
-      { format: "tif", unavailable: null, preconditions: [] },
-      { format: "geojson", unavailable: null, preconditions: [] },
+      { format: "tif", unavailable: null },
+      { format: "geojson", unavailable: null },
     ];
     expect(jobFormat(unsorted, null)).toBe("geojson");
   });
 
   it("falls back from a chosen format that's no longer available to a map format", () => {
     const stale: FormatChoice[] = [
-      { format: "glb", unavailable: "Needs Product = streamlines", preconditions: [] },
-      { format: "tif", unavailable: null, preconditions: [] },
-      { format: "geojson", unavailable: null, preconditions: [] },
+      { format: "glb", unavailable: "Needs Product = streamlines" },
+      { format: "tif", unavailable: null },
+      { format: "geojson", unavailable: null },
     ];
     expect(jobFormat(stale, "glb")).toBe("geojson");
-  });
-
-  it("defaults terrain_surface_mesh's mesh to the 3D model, and its raster to PNG", () => {
-    // terrain_surface_mesh's products, abridged from the catalog; its default product is the mesh.
-    const terrain: Pick<Dataset, "name" | "argsSchema" | "artifactFormats"> = {
-      name: "terrain_surface_mesh",
-      argsSchema: { properties: { bounds: { type: "array" }, product: { default: "mesh", title: "Product" } } },
-      artifactFormats: [
-        {
-          product: "mesh",
-          formats: [
-            { format: "geojson", requires: {}, preconditions: ["flat_in_exported_frame"] },
-            { format: "glb", requires: {}, preconditions: [] },
-          ],
-        },
-        {
-          product: "raster",
-          formats: [
-            { format: "png", requires: {}, preconditions: [] },
-            { format: "tif", requires: {}, preconditions: [] },
-          ],
-        },
-      ],
-    };
-
-    expect(jobFormat(formatChoices(terrain, {}), null)).toBe("glb");
-    // The GLB chosen for the mesh isn't offered for the raster.
-    expect(jobFormat(formatChoices(terrain, { product: "raster" }), "glb")).toBe("png");
   });
 });

@@ -13,7 +13,7 @@ export function ResultLayers() {
   return useShownLayers().map((layer) => <JobResult key={layer.id} layer={layer} scope={scope} />);
 }
 
-/** One layer's result, once its job has completed with a file the map draws. */
+/** One layer's result, once its job has completed with a file the map draws. LayerOrder finds it by its `layer-` id. */
 function JobResult({ layer, scope }: { layer: AreaLayer; scope: Scope }) {
   const job = useQuery(jobQueries.detail(layer.jobId, scope));
   if (job.data?.state !== "completed") return null;
