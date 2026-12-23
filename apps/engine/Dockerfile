@@ -17,9 +17,9 @@ RUN pip install --no-cache-dir \
     "dtcc-tetgen-wrapper @ git+https://github.com/dtcc-platform/dtcc-tetgen-wrapper.git@${TETGEN_WRAPPER_COMMIT}"
 
 # Core is the commit pinned in Sim's pyproject.toml and uv.lock at DTCC_SIM_COMMIT.
-ARG DTCC_CORE_COMMIT=5a5d43486ceff05959f65d6aded9d50a310856e4
-# Reachable on Sim's develop, from dtcc-sim#27, before that branch merged People from develop.
-ARG DTCC_SIM_COMMIT=6d2f7ff1022330f6a27b5107c8326ba930ce346c
+ARG DTCC_CORE_COMMIT=ba560768d9ceb03e5b230ddcb8ca67f34dfe5cf3
+# Reachable on Sim's develop, from dtcc-sim#28, before that branch merged develop.
+ARG DTCC_SIM_COMMIT=a07b840643f0f6be685dbab69fcafd2def15a641
 # Sim's only dependency is Core; --no-deps ensures only the build arguments choose Core, enforced by the commit check.
 RUN pip install --no-cache-dir \
         "dtcc-core @ git+https://github.com/dtcc-platform/dtcc-core.git@${DTCC_CORE_COMMIT}" \

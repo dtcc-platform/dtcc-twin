@@ -54,6 +54,8 @@ ALLOWED_MATCHING_PARAMETERS: dict[str, str] = {
     # ARPACK Krylov basis size on urban_noise_simulation's nested HelmholtzParameters,
     # an integer capped by the problem size, not a raw option.
     "arpack_ncv_min_extra": "ARPACK Krylov basis size on HelmholtzParameters",
+    # How long Core's in-memory cache keeps weather_history responses, a duration, not a cache path.
+    "cache_ttl_s": "in-memory cache lifetime in seconds",
 }
 
 
