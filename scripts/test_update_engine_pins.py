@@ -69,14 +69,15 @@ def make_sim_pyproject(core_tag: str = "v0.9.8", extra_tag: str | None = None) -
     )
 
 
-def make_sim_lock(core_tag: str = "v0.9.8", core_sha: str = CORE_SHA) -> str:
+def make_sim_lock(core_tag: str = "v0.9.8", core_sha: str = CORE_SHA, selector: str = "rev") -> str:
+    query = f"?{selector}={core_tag}" if selector else ""
     return (
         "version = 1\n"
         "revision = 5\n\n"
         "[[package]]\n"
         'name = "dtcc-core"\n'
         f'version = "{core_tag.removeprefix("v")}"\n'
-        f'source = {{ git = "https://github.com/dtcc-platform/dtcc-core.git?tag={core_tag}#{core_sha}" }}\n'
+        f'source = {{ git = "https://github.com/dtcc-platform/dtcc-core.git{query}#{core_sha}" }}\n'
     )
 
 
@@ -89,6 +90,18 @@ class DockerfileAndVersionsParsingTests(unittest.TestCase):
         duplicate_core = make_dockerfile(CORE_SHA, SIM_SHA) + f"ARG DTCC_CORE_COMMIT={CORE_SHA}\n"
         with self.assertRaisesRegex(ValueError, "Expected exactly 1 ARG DTCC_CORE_COMMIT"):
             update_pins.parse_dockerfile_pins(duplicate_core)
+        for shadowed in (
+            make_dockerfile(CORE_SHA, SIM_SHA) + f"  arg  DTCC_CORE_COMMIT={'9' * 40}\n",
+            make_dockerfile(CORE_SHA, SIM_SHA) + f"\targ DTCC_SIM_COMMIT={'9' * 40}\n",
+            make_dockerfile(CORE_SHA, SIM_SHA) + f"ARG FOO=1 DTCC_CORE_COMMIT={'9' * 40}\n",
+        ):
+            with self.subTest(shadowed=shadowed):
+                with self.assertRaisesRegex(ValueError, "Expected exactly 1 ARG DTCC_"):
+                    update_pins.parse_dockerfile_pins(shadowed)
+        with self.assertRaisesRegex(ValueError, "single canonical"):
+            update_pins.parse_dockerfile_pins(
+                f"  arg  DTCC_CORE_COMMIT={CORE_SHA}\nARG DTCC_SIM_COMMIT={SIM_SHA}\n"
+            )
         with self.assertRaisesRegex(ValueError, "Expected exactly 1 ARG DTCC_SIM_COMMIT"):
             update_pins.parse_dockerfile_pins(f"ARG DTCC_CORE_COMMIT={CORE_SHA}\n")
         with self.assertRaisesRegex(ValueError, "full lowercase 40-character SHA"):
@@ -125,26 +138,74 @@ class DockerfileAndVersionsParsingTests(unittest.TestCase):
 
 
 class SimMetadataExtractionTests(unittest.TestCase):
-    def test_extract_core_pin_from_sim_validates_pyproject_and_lock(self) -> None:
-        self.assertEqual(
-            update_pins.extract_core_pin_from_sim(make_sim_pyproject(), make_sim_lock()),
-            ("v0.9.8", CORE_SHA),
-        )
+    def test_extract_core_pin_from_sim_validates_rev_and_tag_selectors(self) -> None:
+        for selector in ("rev", "tag"):
+            with self.subTest(selector=selector):
+                self.assertEqual(
+                    update_pins.extract_core_pin_from_sim(
+                        make_sim_pyproject(), make_sim_lock(selector=selector)
+                    ),
+                    ("v0.9.8", CORE_SHA),
+                )
 
     def test_extract_core_pin_from_sim_rejects_mismatches_and_non_release_pins(self) -> None:
+        with self.subTest("missing base dtcc-core dependency"):
+            no_base = (
+                '[project]\nname = "dtcc-sim"\ndependencies = ["openpyxl>=3.1.5,<4"]\n'
+                "[project.optional-dependencies]\n"
+                'helmholtz-mesh = ["dtcc-core[volume] @ git+https://github.com/dtcc-platform/dtcc-core.git@v0.9.8"]\n'
+            )
+            with self.assertRaisesRegex(ValueError, "Expected exactly 1 base dtcc-core"):
+                update_pins.extract_core_pin_from_sim(no_base, make_sim_lock())
+        with self.subTest("missing helmholtz-mesh volume extra"):
+            no_volume = (
+                '[project]\nname = "dtcc-sim"\n'
+                'dependencies = ["dtcc-core @ git+https://github.com/dtcc-platform/dtcc-core.git@v0.9.8"]\n'
+                "[project.optional-dependencies]\n"
+                'test = ["pytest"]\n'
+            )
+            with self.assertRaisesRegex(ValueError, "missing \\[project\\.optional-dependencies\\]\\.helmholtz-mesh"):
+                update_pins.extract_core_pin_from_sim(no_volume, make_sim_lock())
+        with self.subTest("wrong extra name in helmholtz-mesh"):
+            wrong_extra = make_sim_pyproject().replace("dtcc-core[volume]", "dtcc-core[test]")
+            with self.assertRaisesRegex(ValueError, "helmholtz-mesh must pin dtcc-core\\[volume\\]"):
+                update_pins.extract_core_pin_from_sim(wrong_extra, make_sim_lock())
         with self.subTest("conflicting base and extra tags"):
             with self.assertRaisesRegex(ValueError, "conflicting dtcc-core tags"):
                 update_pins.extract_core_pin_from_sim(
                     make_sim_pyproject("v0.9.8", extra_tag="v0.9.9"), make_sim_lock()
                 )
+        with self.subTest("conflicting tag in another optional group"):
+            extra_conflict = make_sim_pyproject("v0.9.8") + (
+                'extra = ["dtcc-core @ git+https://github.com/dtcc-platform/dtcc-core.git@v0.9.9"]\n'
+            )
+            with self.assertRaisesRegex(ValueError, "conflicting dtcc-core tags"):
+                update_pins.extract_core_pin_from_sim(extra_conflict, make_sim_lock())
         with self.subTest("raw sha instead of release tag"):
             pyproject = make_sim_pyproject().replace("@v0.9.8", f"@{CORE_SHA}")
             with self.assertRaisesRegex(ValueError, "must pin a release tag"):
                 update_pins.extract_core_pin_from_sim(pyproject, make_sim_lock())
+        with self.subTest("lock missing query selector"):
+            with self.assertRaisesRegex(ValueError, "missing a rev or tag selector"):
+                update_pins.extract_core_pin_from_sim(
+                    make_sim_pyproject("v0.9.8"), make_sim_lock("v0.9.8", CORE_SHA, selector="")
+                )
+        with self.subTest("lock conflicting rev and tag selectors"):
+            both_lock = make_sim_lock("v0.9.8", CORE_SHA, selector="rev").replace(
+                "?rev=v0.9.8#", "?rev=v0.9.8&tag=v0.9.8#"
+            )
+            with self.assertRaisesRegex(ValueError, "exactly one rev or tag selector"):
+                update_pins.extract_core_pin_from_sim(make_sim_pyproject("v0.9.8"), both_lock)
         with self.subTest("lock tag mismatch"):
-            with self.assertRaisesRegex(ValueError, "does not match pyproject.toml tag"):
+            with self.assertRaisesRegex(ValueError, "exactly one rev or tag selector matching"):
                 update_pins.extract_core_pin_from_sim(
                     make_sim_pyproject("v0.9.8"), make_sim_lock("v0.9.9", CORE_SHA)
+                )
+        with self.subTest("lock branch selector rejected"):
+            with self.assertRaisesRegex(ValueError, "exactly one rev or tag selector matching"):
+                update_pins.extract_core_pin_from_sim(
+                    make_sim_pyproject("v0.9.8"),
+                    make_sim_lock("v0.9.8", CORE_SHA, selector="branch"),
                 )
         with self.subTest("missing dtcc-core package in lock"):
             with self.assertRaisesRegex(ValueError, "Expected 1 dtcc-core package"):
@@ -472,6 +533,8 @@ class WorkflowConfigurationTests(unittest.TestCase):
         self.assertIn("contents: read", engine_ci_text)
         self.assertIn("sh apps/engine/check-prod.sh", engine_ci_text)
         self.assertIn("df -h /", engine_ci_text)
+        self.assertIn("df -Pk /", engine_ci_text)
+        self.assertIn('exit "$rc"', engine_ci_text)
         self.assertNotIn("docker push", engine_ci_text)
         self.assertNotIn("upload-artifact", engine_ci_text)
         self.assertNotIn("cache-to", engine_ci_text)

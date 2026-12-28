@@ -11,6 +11,7 @@ import sys
 import time
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 
 
@@ -26,7 +27,16 @@ RELEASE_TAG_RE = re.compile(r"^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9]
 SEMVER_RE = re.compile(r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$")
 CORE_ARG_RE = re.compile(r"^(ARG DTCC_CORE_COMMIT=)(\S+)\s*$", re.MULTILINE)
 SIM_ARG_RE = re.compile(r"^(ARG DTCC_SIM_COMMIT=)(\S+)\s*$", re.MULTILINE)
+ARG_LINE_RE = re.compile(r"^[ \t]*arg[ \t]+(.+)$", re.MULTILINE | re.IGNORECASE)
 CORE_REQ_NAME_RE = re.compile(r"^dtcc-core(?:\[[^\]\n]+\])?(?:\s|@|[<>=!~;]|$)")
+CORE_BASE_GIT_TAG_RE = re.compile(
+    r"^dtcc-core\s*@\s*git\+https://github\.com/dtcc-platform/dtcc-core\.git@"
+    r"(v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$"
+)
+CORE_VOLUME_GIT_TAG_RE = re.compile(
+    r"^dtcc-core\[volume\]\s*@\s*git\+https://github\.com/dtcc-platform/dtcc-core\.git@"
+    r"(v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$"
+)
 CORE_GIT_TAG_RE = re.compile(
     r"^dtcc-core(?:\[[^\]\n]+\])?\s*@\s*git\+https://github\.com/dtcc-platform/dtcc-core\.git@"
     r"(v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$"
@@ -204,28 +214,61 @@ def extract_core_pin_from_sim(pyproject_text: str, lock_text: str) -> tuple[str,
     if not isinstance(project, dict):
         raise ValueError("dtcc-sim pyproject.toml is missing [project]")
 
-    raw_requirements: list[str] = []
     deps = project.get("dependencies", [])
-    if isinstance(deps, list):
-        raw_requirements.extend(item for item in deps if isinstance(item, str))
+    if not isinstance(deps, list):
+        raise ValueError("dtcc-sim pyproject.toml [project].dependencies must be a list")
+    base_core_reqs = [item.strip() for item in deps if isinstance(item, str) and CORE_REQ_NAME_RE.match(item.strip())]
+    if len(base_core_reqs) != 1:
+        raise ValueError(
+            f"Expected exactly 1 base dtcc-core dependency in dtcc-sim pyproject.toml, found {len(base_core_reqs)}"
+        )
+    base_match = CORE_BASE_GIT_TAG_RE.fullmatch(base_core_reqs[0])
+    if not base_match:
+        raise ValueError(
+            "dtcc-sim pyproject.toml base dtcc-core dependency must pin a release tag vX.Y.Z, "
+            f"got {base_core_reqs[0]!r}"
+        )
+    tags: set[str] = {base_match.group(1)}
+
     opt_deps = project.get("optional-dependencies", {})
-    if isinstance(opt_deps, dict):
-        for group in opt_deps.values():
-            if isinstance(group, list):
-                raw_requirements.extend(item for item in group if isinstance(item, str))
+    if not isinstance(opt_deps, dict):
+        raise ValueError("dtcc-sim pyproject.toml [project.optional-dependencies] must be a table")
+    helmholtz_deps = opt_deps.get("helmholtz-mesh")
+    if not isinstance(helmholtz_deps, list):
+        raise ValueError("dtcc-sim pyproject.toml is missing [project.optional-dependencies].helmholtz-mesh")
+    volume_core_reqs = [
+        item.strip() for item in helmholtz_deps if isinstance(item, str) and CORE_REQ_NAME_RE.match(item.strip())
+    ]
+    if len(volume_core_reqs) != 1:
+        raise ValueError(
+            "Expected exactly 1 dtcc-core[volume] dependency in helmholtz-mesh, "
+            f"found {len(volume_core_reqs)}"
+        )
+    volume_match = CORE_VOLUME_GIT_TAG_RE.fullmatch(volume_core_reqs[0])
+    if not volume_match:
+        raise ValueError(
+            "dtcc-sim pyproject.toml helmholtz-mesh must pin dtcc-core[volume] to a release tag vX.Y.Z, "
+            f"got {volume_core_reqs[0]!r}"
+        )
+    tags.add(volume_match.group(1))
 
-    core_reqs = [req.strip() for req in raw_requirements if CORE_REQ_NAME_RE.match(req.strip())]
-    if not core_reqs:
-        raise ValueError("No dtcc-core dependencies found in dtcc-sim pyproject.toml")
+    for group_name, group in opt_deps.items():
+        if not isinstance(group, list):
+            continue
+        for item in group:
+            if not isinstance(item, str):
+                continue
+            req = item.strip()
+            if not CORE_REQ_NAME_RE.match(req):
+                continue
+            match = CORE_GIT_TAG_RE.fullmatch(req)
+            if not match:
+                raise ValueError(
+                    f"dtcc-sim pyproject.toml optional group {group_name!r} dtcc-core requirement must pin "
+                    f"a release tag vX.Y.Z, got {req!r}"
+                )
+            tags.add(match.group(1))
 
-    tags: set[str] = set()
-    for req in core_reqs:
-        match = CORE_GIT_TAG_RE.fullmatch(req)
-        if not match:
-            raise ValueError(
-                f"dtcc-sim pyproject.toml dtcc-core requirement must pin a release tag vX.Y.Z, got {req!r}"
-            )
-        tags.add(match.group(1))
     if len(tags) != 1:
         raise ValueError(
             f"dtcc-sim pyproject.toml pins conflicting dtcc-core tags: {', '.join(sorted(tags))}"
@@ -249,9 +292,16 @@ def extract_core_pin_from_sim(pyproject_text: str, lock_text: str) -> tuple[str,
     base_url, has_query, query = base_and_query.partition("?")
     if base_url != "https://github.com/dtcc-platform/dtcc-core.git":
         raise ValueError(f"Unexpected dtcc-core repository URL in dtcc-sim uv.lock: {base_url!r}")
-    if has_query and f"tag={core_tag}" not in query.split("&"):
+    if not has_query or not query:
         raise ValueError(
-            f"dtcc-sim uv.lock dtcc-core source {git_url!r} does not match pyproject.toml tag {core_tag!r}"
+            f"dtcc-sim uv.lock dtcc-core source {git_url!r} is missing a rev or tag selector"
+        )
+    params = urllib.parse.parse_qsl(query, keep_blank_values=True)
+    selectors = [(key, value) for key, value in params if key in ("rev", "tag")]
+    if len(selectors) != 1 or selectors[0][1] != core_tag:
+        raise ValueError(
+            f"dtcc-sim uv.lock dtcc-core source {git_url!r} must have exactly one rev or tag selector "
+            f"matching {core_tag!r}"
         )
 
     return core_tag, locked_sha
@@ -309,14 +359,33 @@ def resolve_sim_release_pins(
     }
 
 
+def _count_dockerfile_arg_declarations(dockerfile_text: str, name: str) -> int:
+    """Count all Dockerfile ARG declarations of `name`, regardless of indentation, casing, or spacing."""
+    count = 0
+    for match in ARG_LINE_RE.finditer(dockerfile_text):
+        for token in match.group(1).split():
+            if token.startswith("#"):
+                break
+            if token.split("=", 1)[0] == name:
+                count += 1
+    return count
+
+
 def parse_dockerfile_pins(dockerfile_text: str) -> tuple[str, str]:
-    """Parse and require exactly one DTCC_CORE_COMMIT and one DTCC_SIM_COMMIT ARG."""
+    """Parse and require exactly one canonical DTCC_CORE_COMMIT and DTCC_SIM_COMMIT ARG declaration."""
+    core_decls = _count_dockerfile_arg_declarations(dockerfile_text, "DTCC_CORE_COMMIT")
+    sim_decls = _count_dockerfile_arg_declarations(dockerfile_text, "DTCC_SIM_COMMIT")
+    if core_decls != 1:
+        raise ValueError(f"Expected exactly 1 ARG DTCC_CORE_COMMIT declaration, found {core_decls}")
+    if sim_decls != 1:
+        raise ValueError(f"Expected exactly 1 ARG DTCC_SIM_COMMIT declaration, found {sim_decls}")
+
     core_matches = CORE_ARG_RE.findall(dockerfile_text)
     sim_matches = SIM_ARG_RE.findall(dockerfile_text)
     if len(core_matches) != 1:
-        raise ValueError(f"Expected exactly 1 ARG DTCC_CORE_COMMIT line, found {len(core_matches)}")
+        raise ValueError("DTCC_CORE_COMMIT must be declared as a single canonical 'ARG DTCC_CORE_COMMIT=<sha>' line")
     if len(sim_matches) != 1:
-        raise ValueError(f"Expected exactly 1 ARG DTCC_SIM_COMMIT line, found {len(sim_matches)}")
+        raise ValueError("DTCC_SIM_COMMIT must be declared as a single canonical 'ARG DTCC_SIM_COMMIT=<sha>' line")
     core_commit = core_matches[0][1]
     sim_commit = sim_matches[0][1]
     if not SHA_RE.fullmatch(core_commit):

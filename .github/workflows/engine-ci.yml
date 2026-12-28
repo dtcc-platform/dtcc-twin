@@ -30,10 +30,36 @@ jobs:
       - name: Run Engine production checks
         run: |
           start_ts=$(date +%s)
+          min_kb_file=$(mktemp)
+          df -Pk / | awk 'NR==2 {print $4}' > "$min_kb_file"
+          (
+            while true; do
+              avail=$(df -Pk / | awk 'NR==2 {print $4}')
+              cur=$(cat "$min_kb_file")
+              if [ "$avail" -lt "$cur" ]; then
+                printf '%s\n' "$avail" > "$min_kb_file"
+              fi
+              sleep 5
+            done
+          ) &
+          sampler_pid=$!
+          set +e
           sh apps/engine/check-prod.sh
+          rc=$?
+          set -e
+          kill "$sampler_pid" 2>/dev/null || true
+          wait "$sampler_pid" 2>/dev/null || true
           elapsed=$(( $(date +%s) - start_ts ))
-          echo "Engine prod check elapsed: ${elapsed}s"
-          echo "- **Elapsed:** ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+          min_kb=$(cat "$min_kb_file")
+          rm -f "$min_kb_file"
+          min_gib=$(awk -v kb="$min_kb" 'BEGIN { printf "%.2f", kb / 1048576 }')
+          echo "Engine prod check exit=${rc} elapsed=${elapsed}s min_root_free=${min_gib} GiB"
+          {
+            echo "- **Exit code:** ${rc}"
+            echo "- **Elapsed:** ${elapsed}s"
+            echo "- **Minimum free space on \`/\` during run:** ${min_gib} GiB (${min_kb} KiB)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
       - name: Record post-build disk usage
         if: always()
         run: |
