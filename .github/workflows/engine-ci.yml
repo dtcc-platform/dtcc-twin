@@ -1,0 +1,44 @@
+name: Engine prod check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  engine-prod-check:
+    name: Engine prod check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify Engine pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/update_engine_pins.py --check --verify-upstream
+      - name: Record pre-build disk usage
+        run: |
+          echo "### Disk before Engine prod check" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          df -h / | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Run Engine production checks
+        run: |
+          start_ts=$(date +%s)
+          sh apps/engine/check-prod.sh
+          elapsed=$(( $(date +%s) - start_ts ))
+          echo "Engine prod check elapsed: ${elapsed}s"
+          echo "- **Elapsed:** ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record post-build disk usage
+        if: always()
+        run: |
+          echo "### Disk after Engine prod check" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          df -h / | tee -a "$GITHUB_STEP_SUMMARY"
+          docker system df | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
