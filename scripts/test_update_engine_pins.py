@@ -90,14 +90,55 @@ class DockerfileAndVersionsParsingTests(unittest.TestCase):
         duplicate_core = make_dockerfile(CORE_SHA, SIM_SHA) + f"ARG DTCC_CORE_COMMIT={CORE_SHA}\n"
         with self.assertRaisesRegex(ValueError, "Expected exactly 1 ARG DTCC_CORE_COMMIT"):
             update_pins.parse_dockerfile_pins(duplicate_core)
-        for shadowed in (
-            make_dockerfile(CORE_SHA, SIM_SHA) + f"  arg  DTCC_CORE_COMMIT={'9' * 40}\n",
-            make_dockerfile(CORE_SHA, SIM_SHA) + f"\targ DTCC_SIM_COMMIT={'9' * 40}\n",
-            make_dockerfile(CORE_SHA, SIM_SHA) + f"ARG FOO=1 DTCC_CORE_COMMIT={'9' * 40}\n",
+        other = "9" * 40
+        for label, shadowed in (
+            ("indented lowercase core", make_dockerfile(CORE_SHA, SIM_SHA) + f"  arg  DTCC_CORE_COMMIT={other}\n"),
+            ("tabbed lowercase sim", make_dockerfile(CORE_SHA, SIM_SHA) + f"\targ DTCC_SIM_COMMIT={other}\n"),
+            ("multi-arg core", make_dockerfile(CORE_SHA, SIM_SHA) + f"ARG FOO=1 DTCC_CORE_COMMIT={other}\n"),
+            ("inline hash before core", make_dockerfile(CORE_SHA, SIM_SHA) + f"ARG FOO=#bar DTCC_CORE_COMMIT={other}\n"),
+            (
+                "continued multi-line core",
+                make_dockerfile(CORE_SHA, SIM_SHA) + f"ARG FOO=1 \\\n    DTCC_CORE_COMMIT={other}\n",
+            ),
+            (
+                "continued multi-line sim with comment",
+                make_dockerfile(CORE_SHA, SIM_SHA) + f"ARG FOO=1 \\\n    # override\n    DTCC_SIM_COMMIT={other}\n",
+            ),
+            (
+                "split identifier continuation",
+                make_dockerfile(CORE_SHA, SIM_SHA) + f"ARG DTCC_CORE_\\\nCOMMIT={other}\n",
+            ),
+            (
+                "backtick escape directive continuation",
+                "# syntax=docker/dockerfile:1\n# escape=`\n"
+                + make_dockerfile(CORE_SHA, SIM_SHA)
+                + f"ARG FOO=1 `\n    DTCC_CORE_COMMIT={other}\n",
+            ),
+            (
+                "double backslash ends RUN before arg",
+                make_dockerfile(CORE_SHA, SIM_SHA) + f"RUN echo \\\\\narg DTCC_CORE_COMMIT={other}\n",
+            ),
+            (
+                "triple backslash ends RUN before arg",
+                make_dockerfile(CORE_SHA, SIM_SHA) + f"RUN echo \\\\\\\narg DTCC_CORE_COMMIT={other}\n",
+            ),
         ):
-            with self.subTest(shadowed=shadowed):
+            with self.subTest(case=label):
                 with self.assertRaisesRegex(ValueError, "Expected exactly 1 ARG DTCC_"):
                     update_pins.parse_dockerfile_pins(shadowed)
+
+        with self.subTest("canonical line swallowed by RUN plus continued ARG"):
+            swallowed = (
+                "FROM condaforge/miniforge3:26.7.2-0 AS builder\n"
+                "RUN echo \\\n"
+                f"ARG DTCC_CORE_COMMIT={CORE_SHA}\n"
+                "ARG FOO=1 \\\n"
+                f"    DTCC_CORE_COMMIT={other}\n"
+                f"ARG DTCC_SIM_COMMIT={SIM_SHA}\n"
+            )
+            with self.assertRaisesRegex(ValueError, "single canonical"):
+                update_pins.parse_dockerfile_pins(swallowed)
+
         with self.assertRaisesRegex(ValueError, "single canonical"):
             update_pins.parse_dockerfile_pins(
                 f"  arg  DTCC_CORE_COMMIT={CORE_SHA}\nARG DTCC_SIM_COMMIT={SIM_SHA}\n"
@@ -202,11 +243,17 @@ class SimMetadataExtractionTests(unittest.TestCase):
                     make_sim_pyproject("v0.9.8"), make_sim_lock("v0.9.9", CORE_SHA)
                 )
         with self.subTest("lock branch selector rejected"):
-            with self.assertRaisesRegex(ValueError, "exactly one rev or tag selector matching"):
-                update_pins.extract_core_pin_from_sim(
-                    make_sim_pyproject("v0.9.8"),
-                    make_sim_lock("v0.9.8", CORE_SHA, selector="branch"),
-                )
+            for query in (
+                "?branch=v0.9.8",
+                "?rev=v0.9.8&branch=develop",
+                "?branch=develop&rev=v0.9.8",
+                "?tag=v0.9.8&branch=develop",
+                "?rev=v0.9.8&branch=",
+            ):
+                with self.subTest(query=query):
+                    bad_lock = make_sim_lock("v0.9.8", CORE_SHA, selector="rev").replace("?rev=v0.9.8#", f"{query}#")
+                    with self.assertRaisesRegex(ValueError, "exactly one rev or tag selector matching"):
+                        update_pins.extract_core_pin_from_sim(make_sim_pyproject("v0.9.8"), bad_lock)
         with self.subTest("missing dtcc-core package in lock"):
             with self.assertRaisesRegex(ValueError, "Expected 1 dtcc-core package"):
                 update_pins.extract_core_pin_from_sim(make_sim_pyproject(), "version = 1\n")

@@ -27,7 +27,10 @@ RELEASE_TAG_RE = re.compile(r"^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9]
 SEMVER_RE = re.compile(r"^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$")
 CORE_ARG_RE = re.compile(r"^(ARG DTCC_CORE_COMMIT=)(\S+)\s*$", re.MULTILINE)
 SIM_ARG_RE = re.compile(r"^(ARG DTCC_SIM_COMMIT=)(\S+)\s*$", re.MULTILINE)
-ARG_LINE_RE = re.compile(r"^[ \t]*arg[ \t]+(.+)$", re.MULTILINE | re.IGNORECASE)
+CORE_ARG_LINE_RE = re.compile(r"^ARG DTCC_CORE_COMMIT=(\S+)[ \t]*$")
+SIM_ARG_LINE_RE = re.compile(r"^ARG DTCC_SIM_COMMIT=(\S+)[ \t]*$")
+PARSER_DIRECTIVE_RE = re.compile(r"^[ \t]*#[ \t]*([a-zA-Z0-9_.-]+)[ \t]*=[ \t]*(.*?)[ \t]*$")
+ARG_LINE_RE = re.compile(r"^[ \t]*arg[ \t]+(.+)$", re.IGNORECASE)
 CORE_REQ_NAME_RE = re.compile(r"^dtcc-core(?:\[[^\]\n]+\])?(?:\s|@|[<>=!~;]|$)")
 CORE_BASE_GIT_TAG_RE = re.compile(
     r"^dtcc-core\s*@\s*git\+https://github\.com/dtcc-platform/dtcc-core\.git@"
@@ -297,11 +300,11 @@ def extract_core_pin_from_sim(pyproject_text: str, lock_text: str) -> tuple[str,
             f"dtcc-sim uv.lock dtcc-core source {git_url!r} is missing a rev or tag selector"
         )
     params = urllib.parse.parse_qsl(query, keep_blank_values=True)
-    selectors = [(key, value) for key, value in params if key in ("rev", "tag")]
-    if len(selectors) != 1 or selectors[0][1] != core_tag:
+    selectors = [(key, value) for key, value in params if key in ("rev", "tag", "branch")]
+    if len(selectors) != 1 or selectors[0][0] not in ("rev", "tag") or selectors[0][1] != core_tag:
         raise ValueError(
             f"dtcc-sim uv.lock dtcc-core source {git_url!r} must have exactly one rev or tag selector "
-            f"matching {core_tag!r}"
+            f"matching {core_tag!r} (and no branch selector)"
         )
 
     return core_tag, locked_sha
@@ -359,35 +362,103 @@ def resolve_sim_release_pins(
     }
 
 
-def _count_dockerfile_arg_declarations(dockerfile_text: str, name: str) -> int:
-    """Count all Dockerfile ARG declarations of `name`, regardless of indentation, casing, or spacing."""
-    count = 0
-    for match in ARG_LINE_RE.finditer(dockerfile_text):
-        for token in match.group(1).split():
-            if token.startswith("#"):
+def _ends_with_continuation(line: str, escape: str) -> tuple[bool, str]:
+    """Match BuildKit's setEscapeToken continuation rule: final escape alone, not preceded by another escape."""
+    trimmed = line.rstrip(" \t")
+    if trimmed.endswith(escape) and not trimmed.endswith(escape * 2):
+        return True, trimmed[:-1]
+    return False, line
+
+
+def _iter_dockerfile_instructions(dockerfile_text: str) -> list[tuple[str, str, bool]]:
+    """Return (logical_text, raw_first_line, was_continued) tuples honoring Docker parser directives and continuations."""
+    lines = dockerfile_text.splitlines()
+    escape = "\\"
+    idx = 0
+    seen_directives: set[str] = set()
+    while idx < len(lines):
+        match = PARSER_DIRECTIVE_RE.fullmatch(lines[idx])
+        if not match:
+            break
+        directive = match.group(1).lower()
+        if directive in seen_directives:
+            break
+        seen_directives.add(directive)
+        if directive == "escape":
+            value = match.group(2)
+            if value not in ("\\", "`"):
+                raise ValueError(f"Unsupported Dockerfile escape directive: {value!r}")
+            escape = value
+        idx += 1
+
+    instructions: list[tuple[str, str, bool]] = []
+    while idx < len(lines):
+        line = lines[idx]
+        if not line.strip() or line.lstrip(" \t").startswith("#"):
+            idx += 1
+            continue
+        raw_first_line = line
+        was_continued = False
+        parts: list[str] = []
+        cont, piece = _ends_with_continuation(line, escape)
+        idx += 1
+        while cont:
+            was_continued = True
+            parts.append(piece)
+            while idx < len(lines) and (not lines[idx].strip() or lines[idx].lstrip(" \t").startswith("#")):
+                idx += 1
+            if idx >= len(lines):
+                piece = ""
                 break
+            cont, piece = _ends_with_continuation(lines[idx], escape)
+            idx += 1
+        if piece:
+            parts.append(piece)
+        instructions.append(("".join(parts), raw_first_line, was_continued))
+    return instructions
+
+
+def _find_pin_arg_instructions(
+    instructions: list[tuple[str, str, bool]], name: str
+) -> list[tuple[str, bool]]:
+    """Find every logical ARG instruction that declares `name`, returning (raw_first_line, was_continued)."""
+    found: list[tuple[str, bool]] = []
+    for logical_text, raw_first_line, was_continued in instructions:
+        match = ARG_LINE_RE.match(logical_text)
+        if not match:
+            continue
+        for token in match.group(1).split():
             if token.split("=", 1)[0] == name:
-                count += 1
-    return count
+                found.append((raw_first_line, was_continued))
+    return found
 
 
 def parse_dockerfile_pins(dockerfile_text: str) -> tuple[str, str]:
-    """Parse and require exactly one canonical DTCC_CORE_COMMIT and DTCC_SIM_COMMIT ARG declaration."""
-    core_decls = _count_dockerfile_arg_declarations(dockerfile_text, "DTCC_CORE_COMMIT")
-    sim_decls = _count_dockerfile_arg_declarations(dockerfile_text, "DTCC_SIM_COMMIT")
-    if core_decls != 1:
-        raise ValueError(f"Expected exactly 1 ARG DTCC_CORE_COMMIT declaration, found {core_decls}")
-    if sim_decls != 1:
-        raise ValueError(f"Expected exactly 1 ARG DTCC_SIM_COMMIT declaration, found {sim_decls}")
+    """Parse and require exactly one canonical single-line DTCC_CORE_COMMIT and DTCC_SIM_COMMIT ARG."""
+    instructions = _iter_dockerfile_instructions(dockerfile_text)
+    core_decls = _find_pin_arg_instructions(instructions, "DTCC_CORE_COMMIT")
+    sim_decls = _find_pin_arg_instructions(instructions, "DTCC_SIM_COMMIT")
+    if len(core_decls) != 1:
+        raise ValueError(f"Expected exactly 1 ARG DTCC_CORE_COMMIT declaration, found {len(core_decls)}")
+    if len(sim_decls) != 1:
+        raise ValueError(f"Expected exactly 1 ARG DTCC_SIM_COMMIT declaration, found {len(sim_decls)}")
 
-    core_matches = CORE_ARG_RE.findall(dockerfile_text)
-    sim_matches = SIM_ARG_RE.findall(dockerfile_text)
-    if len(core_matches) != 1:
+    core_raw, core_continued = core_decls[0]
+    sim_raw, sim_continued = sim_decls[0]
+    core_match = None if core_continued else CORE_ARG_LINE_RE.fullmatch(core_raw)
+    sim_match = None if sim_continued else SIM_ARG_LINE_RE.fullmatch(sim_raw)
+    if not core_match:
         raise ValueError("DTCC_CORE_COMMIT must be declared as a single canonical 'ARG DTCC_CORE_COMMIT=<sha>' line")
-    if len(sim_matches) != 1:
+    if not sim_match:
         raise ValueError("DTCC_SIM_COMMIT must be declared as a single canonical 'ARG DTCC_SIM_COMMIT=<sha>' line")
-    core_commit = core_matches[0][1]
-    sim_commit = sim_matches[0][1]
+
+    if len(CORE_ARG_RE.findall(dockerfile_text)) != 1:
+        raise ValueError("DTCC_CORE_COMMIT canonical line must appear exactly once in raw Dockerfile text")
+    if len(SIM_ARG_RE.findall(dockerfile_text)) != 1:
+        raise ValueError("DTCC_SIM_COMMIT canonical line must appear exactly once in raw Dockerfile text")
+
+    core_commit = core_match.group(1)
+    sim_commit = sim_match.group(1)
     if not SHA_RE.fullmatch(core_commit):
         raise ValueError(f"DTCC_CORE_COMMIT must be a full lowercase 40-character SHA, got {core_commit!r}")
     if not SHA_RE.fullmatch(sim_commit):
