@@ -1,0 +1,70 @@
+name: Engine prod check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  engine-prod-check:
+    name: Engine prod check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify Engine pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/update_engine_pins.py --check --verify-upstream
+      - name: Record pre-build disk usage
+        run: |
+          echo "### Disk before Engine prod check" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          df -h / | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Run Engine production checks
+        run: |
+          start_ts=$(date +%s)
+          min_kb_file=$(mktemp)
+          df -Pk / | awk 'NR==2 {print $4}' > "$min_kb_file"
+          (
+            while true; do
+              avail=$(df -Pk / | awk 'NR==2 {print $4}')
+              cur=$(cat "$min_kb_file")
+              if [ "$avail" -lt "$cur" ]; then
+                printf '%s\n' "$avail" > "$min_kb_file"
+              fi
+              sleep 5
+            done
+          ) &
+          sampler_pid=$!
+          set +e
+          sh apps/engine/check-prod.sh
+          rc=$?
+          set -e
+          kill "$sampler_pid" 2>/dev/null || true
+          wait "$sampler_pid" 2>/dev/null || true
+          elapsed=$(( $(date +%s) - start_ts ))
+          min_kb=$(cat "$min_kb_file")
+          rm -f "$min_kb_file"
+          min_gib=$(awk -v kb="$min_kb" 'BEGIN { printf "%.2f", kb / 1048576 }')
+          echo "Engine prod check exit=${rc} elapsed=${elapsed}s min_root_free=${min_gib} GiB"
+          {
+            echo "- **Exit code:** ${rc}"
+            echo "- **Elapsed:** ${elapsed}s"
+            echo "- **Minimum free space on \`/\` during run:** ${min_gib} GiB (${min_kb} KiB)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+      - name: Record post-build disk usage
+        if: always()
+        run: |
+          echo "### Disk after Engine prod check" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          df -h / | tee -a "$GITHUB_STEP_SUMMARY"
+          docker system df | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

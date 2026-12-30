@@ -1,0 +1,32 @@
+name: Engine pins
+
+on:
+  pull_request:
+    paths:
+      - apps/engine/Dockerfile
+      - apps/engine/versions.json
+      - scripts/update_engine_pins.py
+      - scripts/test_update_engine_pins.py
+      - .github/workflows/engine-pins.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-pins-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-engine-pins:
+    name: Verify Engine pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify Engine pins against upstream releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/update_engine_pins.py --check --verify-upstream
+      - name: Run Engine pin unit tests
+        run: python3 -B -m unittest discover -s scripts -p test_update_engine_pins.py -v
